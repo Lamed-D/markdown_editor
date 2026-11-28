@@ -5,6 +5,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
+### Context menus
+- Replaced the native Electron context menu with a context-aware HTML menu drawn by the renderer. The developer-only "Inspect Element" item is gone; right-clicking the toolbar, status bar or empty panes no longer shows a menu (DevTools stay available via View → Shift+F12).
+- Editor menu: cut / copy / paste / delete icon row, Copy/Paste As submenu (Markdown, HTML code, without theme, plain text, MS Word, MathML/TeX on math, paste as plain text), a 2×4 format grid with active-state highlighting (bold, italic, code, link, quote, ordered/bullet/task list), list indent/outdent, Table submenu (insert/move/delete rows and columns, column alignment, copy, delete), Paragraph submenu (headings with a check on the current level, heading level up/down), Insert submenu (image, table, code fence, math block, diagrams, alerts, footnote, horizontal rule, TOC, YAML front matter, paragraph before/after), "Delete <block>" for code/table/quote/list/math blocks, spelling suggestions, link and image actions (zoom, Markdown/HTML syntax switch, delete), and web search for the selection.
+- Source code mode, sidebar file panel (file / folder / blank area: open, open in new window, rename, duplicate, move to Recycle Bin, new file, new folder, properties, copy path, reveal, list/tree view), outline panel and document tab menus.
+- Keyboard navigation (↑ ↓ ← → Enter Esc), viewport clamping, theme-aware styling (night theme included); shortcut hints follow user key bindings.
+
+### UI
+- Custom tooltips with shortcut chips replace native `title` bubbles in the toolbar, tabs, sidebar and status bar.
+- New original SVG icon set for the status bar, sidebar footer, file tree and recent folders (replacing text/emoji glyphs).
+
+### Fixes
+- Renaming a file no longer retargets the window to that file when it is not the active document.
+
+### Internal
+- New file-system IPC: trash, create folder, rename/duplicate any path, open a file in a new window, native edit commands, spell-check replacement.
+- Tests for menu definitions, the menu component and editor context info (`tests/context-menu.test.ts`).
+
 ## [0.1.0] - 2026-11-28
 
 First public release.

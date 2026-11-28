@@ -103,7 +103,52 @@ export interface MarkdownEditorController {
   insertPlainText: (text: string) => void;
   /** Inserts (or applies to the selection) a link with the given URL (문단 → 링크 참조). */
   insertLink: (payload: { text?: string; href: string; title?: string }) => void;
+  /** Moves the caret to the viewport point unless it already falls inside the selection. */
+  placeCursorAtCoords: (x: number, y: number) => void;
+  /** Describes the right-clicked spot so the context menu can show matching items. */
+  getContextInfo: (target?: Element | null) => EditorContextInfo;
+  /** Deletes the block node starting at `pos` (code/table/quote/list/math...). */
+  deleteBlockAt: (pos: number) => void;
+  /** Updates attributes of the image node at `pos` (zoom, syntax). */
+  setImageAttrs: (pos: number, attrs: Record<string, unknown>) => void;
+  /** Removes the image node at `pos`. */
+  deleteImageAt: (pos: number) => void;
   destroy: () => void;
+}
+
+/** Block types the context menu can delete as a whole ("%@ 삭제"). */
+export const DELETABLE_BLOCK_LABELS: Record<string, string> = {
+  code_block: '코드 블록',
+  math_block: '수식 블록',
+  html_block: 'HTML 블록',
+  table: '표',
+  blockquote: '인용구',
+  callout: '알림 블록',
+  bullet_list: '목록',
+  ordered_list: '목록',
+  task_list: '작업 목록',
+  toc: '목차',
+  front_matter: 'YAML 머리말'
+};
+
+export interface EditorContextInfo {
+  readOnly: boolean;
+  hasSelection: boolean;
+  /** Mark names active at the caret / selection start (strong, em, code, link...). */
+  marks: string[];
+  /** Type name of the block holding the caret or clicked node (paragraph, heading, code_block...). */
+  blockType: string;
+  headingLevel: number;
+  inTable: boolean;
+  inCodeBlock: boolean;
+  inMath: boolean;
+  inList: boolean;
+  listType: 'bullet_list' | 'ordered_list' | 'task_list' | null;
+  inQuote: boolean;
+  /** Innermost deletable block around the caret / clicked node. */
+  outerBlock: { name: string; label: string; pos: number } | null;
+  image: { pos: number; src: string; zoom: string | null; useHtml: boolean } | null;
+  linkHref: string | null;
 }
 
 export type EditorAction =
@@ -1064,6 +1109,112 @@ export function createMarkdownEditor(
       }
       view.focus();
       return null;
+    },
+    placeCursorAtCoords: (x: number, y: number) => {
+      const hit = view.posAtCoords({ left: x, top: y });
+      if (!hit) return;
+      const { from, to } = view.state.selection;
+      if (hit.pos >= from && hit.pos <= to) return;
+      try {
+        view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(hit.pos))));
+      } catch {
+        // Positions inside atom node views cannot hold a text caret; keep the selection
+      }
+    },
+    getContextInfo: (target?: Element | null): EditorContextInfo => {
+      const state = view.state;
+      const { $from, empty } = state.selection;
+      type Hit = { node: { type: { name: string }; attrs: Record<string, unknown> }; pos: number };
+      const findNodeForDom = (dom: Element | null): Hit | null => {
+        if (!dom) return null;
+        let found: Hit | null = null;
+        state.doc.descendants((node, pos) => {
+          if (found) return false;
+          if (view.nodeDOM(pos) === dom) {
+            found = { node, pos };
+            return false;
+          }
+          return true;
+        });
+        return found;
+      };
+
+      // Node views (code / math / html / image / toc) own their DOM, so map the clicked element back
+      const blockHit = findNodeForDom(target?.closest('.pm-fences, .pm-math-block, .pm-html-block, .pm-toc-box') ?? null);
+      const imageHit = findNodeForDom(target?.closest('.pm-image') ?? null);
+
+      const ancestors: { name: string; pos: number }[] = [];
+      for (let d = $from.depth; d > 0; d--) ancestors.push({ name: $from.node(d).type.name, pos: $from.before(d) });
+      const has = (name: string) => ancestors.some((a) => a.name === name);
+      const listAncestor = ancestors.find(
+        (a) => a.name === 'bullet_list' || a.name === 'ordered_list' || a.name === 'task_list'
+      );
+
+      let outerBlock: EditorContextInfo['outerBlock'] = null;
+      if (blockHit && DELETABLE_BLOCK_LABELS[blockHit.node.type.name]) {
+        const name = blockHit.node.type.name;
+        outerBlock = { name, label: DELETABLE_BLOCK_LABELS[name], pos: blockHit.pos };
+      } else {
+        const a = ancestors.find((x) => DELETABLE_BLOCK_LABELS[x.name]);
+        if (a) outerBlock = { name: a.name, label: DELETABLE_BLOCK_LABELS[a.name], pos: a.pos };
+      }
+
+      const markSet = empty
+        ? (state.storedMarks ?? $from.marks())
+        : state.doc.resolve(Math.min(state.selection.from + 1, state.selection.to)).marks();
+      const linkMark = $from.marks().find((m) => m.type.name === 'link');
+      const blockName = blockHit?.node.type.name ?? $from.parent.type.name;
+
+      return {
+        readOnly: isReadOnly,
+        hasSelection: !empty,
+        marks: markSet.map((m) => m.type.name),
+        blockType: blockName,
+        headingLevel: !blockHit && $from.parent.type.name === 'heading' ? Number($from.parent.attrs.level) : 0,
+        inTable: has('table'),
+        inCodeBlock: blockName === 'code_block' || has('code_block'),
+        inMath: blockName === 'math_block' || Boolean(target?.closest('.pm-inline-math')),
+        inList: Boolean(listAncestor),
+        listType: (listAncestor?.name as EditorContextInfo['listType']) ?? null,
+        inQuote: has('blockquote') || has('callout'),
+        outerBlock,
+        image: imageHit
+          ? {
+              pos: imageHit.pos,
+              src: String(imageHit.node.attrs.src ?? ''),
+              zoom: (imageHit.node.attrs.zoom as string | null) ?? null,
+              useHtml: Boolean(imageHit.node.attrs.useHtml)
+            }
+          : null,
+        linkHref: linkMark ? String(linkMark.attrs.href ?? '') : null
+      };
+    },
+    deleteBlockAt: (pos: number) => {
+      if (isReadOnly) return;
+      const node = view.state.doc.resolve(pos).nodeAfter;
+      if (!node) return;
+      const tr = view.state.tr;
+      if (view.state.doc.childCount <= 1 && pos === 0) {
+        tr.replaceWith(pos, pos + node.nodeSize, editorSchema.nodes.paragraph.create());
+      } else {
+        tr.delete(pos, pos + node.nodeSize);
+      }
+      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size))));
+      view.dispatch(tr.scrollIntoView());
+      view.focus();
+    },
+    setImageAttrs: (pos: number, attrs: Record<string, unknown>) => {
+      if (isReadOnly) return;
+      const node = view.state.doc.resolve(pos).nodeAfter;
+      if (!node || node.type.name !== 'image') return;
+      view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs }));
+    },
+    deleteImageAt: (pos: number) => {
+      if (isReadOnly) return;
+      const node = view.state.doc.resolve(pos).nodeAfter;
+      if (!node || node.type.name !== 'image') return;
+      view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize).scrollIntoView());
+      view.focus();
     },
     destroy: () => {
       view.destroy();

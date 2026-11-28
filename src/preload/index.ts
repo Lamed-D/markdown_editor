@@ -4,12 +4,12 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import type { FileTreeNode, FolderSearchHit, PandocExportFormat } from '../main/index';
+import type { ContextMenuPayload, FileTreeNode, FolderSearchHit, PandocExportFormat } from '../main/index';
 import type { HelpGuideId } from '../shared/helpGuides';
 import type { AppSettings } from '../shared/settings';
 import type { ShortcutEntry } from '../shared/shortcuts';
 
-export type { FileTreeNode, FolderSearchHit, PandocExportFormat };
+export type { ContextMenuPayload, FileTreeNode, FolderSearchHit, PandocExportFormat };
 
 export interface OpenedFile {
   filePath: string;
@@ -120,6 +120,17 @@ export interface EditorAPI {
   onMenuAction: (cb: (action: string, arg?: unknown) => void) => void;
   onQueryClose: (cb: () => void) => void;
   onFileChangedOnDisk: (cb: (info: { filePath: string; deleted: boolean }) => void) => void;
+  // ---- Context menu (HTML menu drawn by the renderer) ----
+  onContextMenu: (cb: (payload: ContextMenuPayload) => void) => void;
+  nativeEdit: (cmd: 'cut' | 'copy' | 'paste' | 'delete' | 'selectAll') => Promise<void>;
+  replaceMisspelling: (word: string) => Promise<void>;
+  addWordToDictionary: (word: string) => Promise<void>;
+  copyImageAt: (x: number, y: number) => Promise<void>;
+  trashPath: (targetPath: string) => Promise<{ ok?: boolean; cancelled?: boolean; error?: string }>;
+  createFolder: (parentPath: string, name: string) => Promise<{ dirPath?: string; error?: string }>;
+  renamePath: (filePath: string, newName: string) => Promise<{ filePath?: string; error?: string }>;
+  duplicatePath: (filePath: string) => Promise<{ filePath?: string; error?: string }>;
+  openFileInNewWindow: (filePath: string) => Promise<void>;
 }
 
 const api: EditorAPI = {
@@ -229,7 +240,19 @@ const api: EditorAPI = {
   },
   onFileChangedOnDisk: (cb) => {
     ipcRenderer.on('file:changedOnDisk', (_e, info: { filePath: string; deleted: boolean }) => cb(info));
-  }
+  },
+  onContextMenu: (cb) => {
+    ipcRenderer.on('context:open', (_e, payload: ContextMenuPayload) => cb(payload));
+  },
+  nativeEdit: (cmd) => ipcRenderer.invoke('edit:native', cmd),
+  replaceMisspelling: (word) => ipcRenderer.invoke('spell:replace', word),
+  addWordToDictionary: (word) => ipcRenderer.invoke('spell:addWord', word),
+  copyImageAt: (x, y) => ipcRenderer.invoke('image:copyAt', { x, y }),
+  trashPath: (targetPath) => ipcRenderer.invoke('fs:trash', targetPath),
+  createFolder: (parentPath, name) => ipcRenderer.invoke('folder:createDir', { parentPath, name }),
+  renamePath: (filePath, newName) => ipcRenderer.invoke('file:renamePath', { filePath, newName }),
+  duplicatePath: (filePath) => ipcRenderer.invoke('file:duplicatePath', filePath),
+  openFileInNewWindow: (filePath) => ipcRenderer.invoke('window:openFile', filePath)
 };
 
 contextBridge.exposeInMainWorld('editorAPI', api);

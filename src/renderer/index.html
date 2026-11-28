@@ -99,10 +99,10 @@
 
           <!-- sidebar footer: ＋ / folder name / ⋮ / outline toggle -->
           <div class="sidebar-footer">
-            <button id="btn-tree-new-file" class="sb-icon-btn" type="button" title="새 파일">＋</button>
+            <button id="btn-tree-new-file" class="sb-icon-btn" type="button" title="새 파일" data-icon="plus">＋</button>
             <button id="sidebar-footer-folder" class="sb-folder-name" type="button" title="폴더 열기">폴더 열기</button>
-            <button id="btn-sb-more" class="sb-icon-btn" type="button" title="더 보기" aria-haspopup="true">⋮</button>
-            <button id="btn-sb-outline" class="sb-icon-btn" type="button" title="개요 / 파일 전환">☰</button>
+            <button id="btn-sb-more" class="sb-icon-btn" type="button" title="더 보기" aria-haspopup="true" data-icon="more">⋮</button>
+            <button id="btn-sb-outline" class="sb-icon-btn" type="button" title="개요 / 파일 전환" data-icon="outline">☰</button>
 
             <div id="sidebar-more-menu" class="sb-popover" role="menu" hidden>
               <div class="sb-pop-head">
@@ -162,8 +162,8 @@
 
       <footer class="app-footer">
         <div class="app-footer-left">
-          <button id="btn-status-sidebar" class="status-icon-btn" type="button" title="사이드바 (Ctrl+Shift+L)">‹</button>
-          <button id="btn-status-source" class="status-icon-btn status-source-btn" type="button" title="소스 코드 모드 (Ctrl+/)">&lt;/&gt;</button>
+          <button id="btn-status-sidebar" class="status-icon-btn" type="button" title="사이드바 토글 (Ctrl+Shift+L)" data-icon="chevronLeft">‹</button>
+          <button id="btn-status-source" class="status-icon-btn status-source-btn" type="button" title="소스 코드 모드 토글 (Ctrl+/)" data-icon="sourceCode">&lt;/&gt;</button>
           <span id="file-path-label" class="status-path">제목 없음.md</span>
           <span class="footer-badges">
             <button id="badge-focus" class="footer-badge" type="button" title="포커스 모드 끄기 (F8)">포커스 ×</button>

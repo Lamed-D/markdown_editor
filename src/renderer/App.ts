@@ -39,6 +39,9 @@ import { createMarkdownEditor, type EditorAction, type MarkdownEditorController 
 import { THEME_CHANGED_EVENT } from './editor/nodeviews/codeBlockView';
 import { createShortcutController } from './shortcutEditor';
 import { showPromptDialog } from './promptDialog';
+import { installContextMenus } from './contextMenus';
+import { installTooltips } from './ui/tooltip';
+import { iconSvg, type IconName } from './ui/icons';
 import { texToMathML } from './editor/math/mathjaxEngine';
 import { autoIndentActiveCodeBlock } from './editor/nodeviews/codeBlockView';
 import { getLastActiveMath } from './editor/nodeviews/mathView';
@@ -335,6 +338,7 @@ function bootstrap(): void {
     for (const tab of tabs) {
       const item = document.createElement('div');
       item.className = `tab-item ${tab.id === activeTabId ? 'is-active' : ''}`;
+      item.dataset.tabId = tab.id;
       item.title = tab.filePath ?? tab.title;
 
       const label = document.createElement('span');
@@ -384,6 +388,7 @@ function bootstrap(): void {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `outline-item ${h.pos === activePos ? 'is-active' : ''}`;
+      btn.dataset.pos = String(h.pos);
       btn.style.paddingLeft = `${10 + (h.level - minLevel) * 14}px`;
       btn.textContent = h.text;
       btn.title = h.text;
@@ -682,10 +687,16 @@ function bootstrap(): void {
       row.type = 'button';
       row.className = `file-tree-row ${node.path === getActiveTab().filePath ? 'is-selected' : ''}`;
       row.style.paddingLeft = `${8 + depth * 14}px`;
+      row.dataset.path = node.path;
+      row.dataset.kind = node.isDirectory ? 'dir' : 'file';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'file-tree-name';
+      nameSpan.textContent = node.name;
 
       if (node.isDirectory) {
         const isCollapsed = collapsedDirs.has(node.path);
-        row.textContent = `${isCollapsed ? '▸' : '▾'} 📁 ${node.name}`;
+        row.innerHTML = `<span class="file-tree-caret">${iconSvg(isCollapsed ? 'caretRight' : 'caretDown', 13)}</span>${iconSvg(isCollapsed ? 'folder' : 'folderOpen', 15)}`;
+        row.appendChild(nameSpan);
         row.addEventListener('click', () => {
           if (collapsedDirs.has(node.path)) collapsedDirs.delete(node.path);
           else collapsedDirs.add(node.path);
@@ -696,7 +707,8 @@ function bootstrap(): void {
           li.appendChild(renderFileTreeNodes(node.children, depth + 1));
         }
       } else {
-        row.textContent = `📄 ${node.name}`;
+        row.innerHTML = `<span class="file-tree-caret"></span>${iconSvg('file', 15)}`;
+        row.appendChild(nameSpan);
         row.title = node.path;
         row.addEventListener('click', () => void openFolderItem(node.path));
         li.appendChild(row);
@@ -725,6 +737,8 @@ function bootstrap(): void {
       row.type = 'button';
       row.className = `md-path-item ${item.fullPath === activePath ? 'is-selected' : ''}`;
       row.title = item.fullPath;
+      row.dataset.path = item.fullPath;
+      row.dataset.kind = 'file';
 
       const titleEl = document.createElement('div');
       titleEl.className = 'md-path-title';
@@ -816,7 +830,7 @@ function bootstrap(): void {
     if (sidebarResizerEl) sidebarResizerEl.style.display = visible ? 'block' : 'none';
     const statusSidebarBtn = document.getElementById('btn-status-sidebar');
     if (statusSidebarBtn) {
-      statusSidebarBtn.textContent = visible ? '‹' : '›';
+      statusSidebarBtn.innerHTML = iconSvg(visible ? 'chevronLeft' : 'chevronRight', 16);
       statusSidebarBtn.title = visible ? '사이드바 숨기기 (Ctrl+Shift+L)' : '사이드바 보이기 (Ctrl+Shift+L)';
     }
     syncUiState();
@@ -1101,6 +1115,22 @@ function bootstrap(): void {
       renderFileTree();
     }
   });
+  const createFileIn = async (dir: string) => {
+    if (!window.editorAPI?.createFolderFile) return;
+    const res = await showPromptDialog({
+      title: '새 파일',
+      fields: [{ name: 'name', label: '파일 이름', value: '새 문서.md' }],
+      okLabel: '만들기',
+      required: 'name'
+    });
+    const name = res?.name.trim();
+    if (!name) return;
+    const created = await window.editorAPI.createFolderFile(dir, name);
+    if (currentFolderRoot) currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
+    collapsedDirs.delete(dir);
+    renderFileTree();
+    openInTab({ title: baseNameOf(created.filePath), filePath: created.filePath, content: created.content });
+  };
   document.getElementById('btn-tree-new-file')?.addEventListener('click', async () => {
     if (!currentFolderRoot || !window.editorAPI?.createFolderFile) {
       openInTab({ title: '제목 없음.md', filePath: null, content: '' });
@@ -1244,7 +1274,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.0)');
+      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.1)');
     }
   });
 
@@ -1635,10 +1665,11 @@ function bootstrap(): void {
   });
   window.editorAPI?.onMenuRequestSave((saveAs) => void saveActiveTab(saveAs));
   window.editorAPI?.onMenuToggleSource(() => toggleSourceMode());
-  window.editorAPI?.onMenuFormat((command) => {
+  const dispatchFormat = (command: string) => {
     if (isSourceMode) toggleSourceMode();
     editor.applyFormatCommand(command);
-  });
+  };
+  window.editorAPI?.onMenuFormat(dispatchFormat);
   window.editorAPI?.onMenuFind((replaceMode) => openFindPanel(replaceMode));
   window.editorAPI?.onMenuInsertImage(() => void insertImageViaDialog());
   window.editorAPI?.onMenuSetTheme((theme) => {
@@ -1653,7 +1684,7 @@ function bootstrap(): void {
     applyAllSettings(nextSettings);
     void shortcutController.refresh();
   });
-  window.editorAPI?.onMenuViewAction((action) => {
+  const dispatchView = (action: string) => {
     if (action === 'toggleSidebar') {
       applySidebarVisibility(!sidebarVisible);
     } else if (action === 'sidebar:files') {
@@ -1687,7 +1718,8 @@ function bootstrap(): void {
       editor.setReadOnly(readOnlyMode);
       syncModeBadges();
     }
-  });
+  };
+  window.editorAPI?.onMenuViewAction(dispatchView);
   window.editorAPI?.onMenuExport(async (kind) => {
     if (isSourceMode) toggleSourceMode();
     const tab = getActiveTab();
@@ -1933,7 +1965,7 @@ function bootstrap(): void {
     }
   };
 
-  window.editorAPI?.onMenuAction?.(async (action, arg) => {
+  const dispatchAction = async (action: string, arg?: unknown) => {
     const tab = getActiveTab();
     switch (action) {
       case 'undo':
@@ -2203,7 +2235,8 @@ function bootstrap(): void {
       default:
         break;
     }
-  });
+  };
+  window.editorAPI?.onMenuAction?.(dispatchAction);
 
   // Theme options in the footer picker include user themes from <userData>/themes
   if (window.editorAPI?.listUserThemes && themeSelectEl) {
@@ -2275,7 +2308,8 @@ function bootstrap(): void {
       btn.title = dir;
       const name = document.createElement('span');
       name.className = 'sb-recent-name';
-      name.textContent = `📁 ${baseNameOf(dir)}`;
+      name.innerHTML = iconSvg('folder', 14);
+      name.append(` ${baseNameOf(dir)}`);
       btn.appendChild(name);
       btn.addEventListener('click', () => {
         closeSbMenu();
@@ -2342,10 +2376,89 @@ function bootstrap(): void {
     setSidebarTab(outlineActive ? 'files' : 'outline');
     document.getElementById('btn-sb-outline')?.classList.toggle('is-active', !outlineActive);
   });
+  // Static chrome buttons declare their glyph with data-icon; swap the text fallback for SVG
+  document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
+    el.innerHTML = iconSvg(el.dataset.icon as IconName, 16);
+  });
   document.getElementById('btn-status-sidebar')?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
   document.getElementById('btn-status-source')?.addEventListener('click', () => toggleSourceMode());
   applySidebarVisibility(sidebarVisible);
   renderFileTree();
+
+  // ---- HTML context menus (replaces the native menu and its "Inspect Element") & tooltips ----
+  const refreshFolderTree = async () => {
+    if (currentFolderRoot && window.editorAPI?.refreshFolder) {
+      currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
+    }
+    renderFileTree();
+  };
+  const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const isUnder = (p: string, dir: string) => p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
+  installTooltips();
+  installContextMenus({
+    editor,
+    isSourceMode: () => isSourceMode,
+    exitSourceMode: () => {
+      if (isSourceMode) toggleSourceMode();
+    },
+    isReadOnly: () => readOnlyMode,
+    sourceHasSelection: () => Boolean(sourceCm && !sourceCm.state.selection.main.empty),
+    dispatchFormat,
+    dispatchAction,
+    copyText: async (text) => {
+      await copyText(text);
+    },
+    notify,
+    insertImage: () => void insertImageViaDialog(),
+    getFolderRoot: () => currentFolderRoot,
+    getViewMode: () => fileViewMode,
+    setViewMode: (mode) => setFileViewMode(mode),
+    openFile: (path) => void openFolderItem(path),
+    newFileIn: createFileIn,
+    refreshFolder: refreshFolderTree,
+    openFolder: () => void triggerOpenFolder(),
+    showSidebarSearch: () => dispatchView('sidebar:search'),
+    showSidebarFiles: () => dispatchView('sidebar:files'),
+    onPathRenamed: (oldPath, newPath) => {
+      for (const t of tabs) {
+        if (!t.filePath) continue;
+        if (samePath(t.filePath, oldPath)) {
+          t.filePath = newPath;
+          t.title = baseNameOf(newPath);
+        } else if (isUnder(t.filePath, oldPath)) {
+          t.filePath = newPath + t.filePath.slice(oldPath.length);
+        }
+      }
+      syncWindowContext(getActiveTab());
+      renderTabs();
+    },
+    onPathTrashed: (path) => {
+      let affected = false;
+      for (const t of tabs) {
+        if (t.filePath && (samePath(t.filePath, path) || isUnder(t.filePath, path))) {
+          // Keep the content so it can be saved again elsewhere
+          t.filePath = null;
+          t.dirty = true;
+          affected = true;
+        }
+      }
+      if (affected) {
+        syncWindowContext(getActiveTab());
+        renderTabs();
+      }
+    },
+    getTabs: () => tabs.map((t) => ({ id: t.id, filePath: t.filePath, title: t.title })),
+    switchToTab,
+    closeTab,
+    newTab: () => openInTab({ title: '제목 없음.md', filePath: null, content: '' }),
+    canReopenClosed: () => closedTabs.length > 0,
+    getHeadings: () => editor.getHeadings(),
+    jumpToHeading: (pos) => {
+      if (isSourceMode) toggleSourceMode();
+      editor.scrollToPos(pos);
+    },
+    toggleOutlinePopover: () => toggleOutlinePopover()
+  });
 
   // Tell the main process the page is ready, so closing the window asks about unsaved work.
   void window.editorAPI?.rendererReady?.();

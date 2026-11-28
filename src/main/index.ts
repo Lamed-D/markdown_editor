@@ -142,95 +142,31 @@ function getAppIconPath(): string | undefined {
   return candidates.find((p) => existsSync(p));
 }
 
-function buildContextMenu(win: BrowserWindow, params: Electron.ContextMenuParams): Electron.MenuItemConstructorOptions[] {
-  const menuItems: Electron.MenuItemConstructorOptions[] = [];
+/** Payload forwarded to the renderer, which draws its own HTML context menu. */
+export interface ContextMenuPayload {
+  x: number;
+  y: number;
+  isEditable: boolean;
+  selectionText: string;
+  misspelledWord: string;
+  dictionarySuggestions: string[];
+  linkURL: string;
+  srcURL: string;
+  mediaType: string;
+}
 
-  if (params.misspelledWord) {
-    if (params.dictionarySuggestions.length > 0) {
-      for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
-        menuItems.push({
-          label: suggestion,
-          click: () => win.webContents.replaceMisspelling(suggestion)
-        });
-      }
-    } else {
-      menuItems.push({ label: '(추천 단어 없음)', enabled: false });
-    }
-    menuItems.push({
-      label: `"${params.misspelledWord}" 사전에 추가`,
-      click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord)
-    });
-    menuItems.push({ type: 'separator' });
-  }
-
-  const link = params.linkURL;
-  if (link) {
-    const isWeb = /^(https?:|mailto:)/i.test(link);
-    menuItems.push(
-      {
-        label: '링크 열기',
-        enabled: isWeb,
-        click: () => void shell.openExternal(link)
-      },
-      { label: '링크 주소 복사', click: () => clipboard.writeText(link) },
-      { type: 'separator' }
-    );
-  }
-
-  if (params.mediaType === 'image') {
-    menuItems.push(
-      { label: '이미지 복사', click: () => win.webContents.copyImageAt(params.x, params.y) },
-      {
-        label: '이미지 주소 복사',
-        click: () => {
-          const m = /[?&]path=([^&]+)/.exec(params.srcURL);
-          clipboard.writeText(m ? decodeURIComponent(m[1]) : params.srcURL);
-        }
-      },
-      { type: 'separator' }
-    );
-  }
-
-  if (params.isEditable) {
-    menuItems.push(
-      { role: 'cut', label: '잘라내기' },
-      { role: 'copy', label: '복사' },
-      { role: 'paste', label: '붙여넣기' },
-      {
-        label: '일반 텍스트로 붙여넣기',
-        click: () => win.webContents.send('menu:action', 'pastePlain')
-      },
-      {
-        label: '마크다운으로 복사',
-        enabled: Boolean(params.selectionText),
-        click: () => win.webContents.send('menu:action', 'copyAsMarkdown')
-      },
-      { type: 'separator' },
-      { role: 'selectAll', label: '전체 선택' }
-    );
-  } else if (params.selectionText) {
-    menuItems.push({ role: 'copy', label: '복사' });
-  }
-
-  const selected = params.selectionText.trim();
-  if (selected) {
-    menuItems.push(
-      { type: 'separator' },
-      {
-        label: `Google에서 "${selected.length > 24 ? `${selected.slice(0, 24)}…` : selected}" 검색`,
-        click: () =>
-          void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(selected)}`)
-      }
-    );
-  }
-
-  if (!app.isPackaged) {
-    menuItems.push(
-      { type: 'separator' },
-      { label: '요소 검사', click: () => win.webContents.inspectElement(params.x, params.y) }
-    );
-  }
-  return menuItems;
+function toContextPayload(params: Electron.ContextMenuParams): ContextMenuPayload {
+  return {
+    x: params.x,
+    y: params.y,
+    isEditable: params.isEditable,
+    selectionText: params.selectionText ?? '',
+    misspelledWord: params.misspelledWord ?? '',
+    dictionarySuggestions: (params.dictionarySuggestions ?? []).slice(0, 6),
+    linkURL: params.linkURL ?? '',
+    srcURL: params.srcURL ?? '',
+    mediaType: params.mediaType ?? 'none'
+  };
 }
 
 function createWindow(
@@ -267,11 +203,9 @@ function createWindow(
   applySpellcheckerState(win);
   if (!guideId) installCloseGuard(win);
 
+  // The renderer draws a context-aware HTML menu (no native menu, no "Inspect Element").
   win.webContents.on('context-menu', (_evt, params) => {
-    const menuItems = buildContextMenu(win, params);
-    if (menuItems.length > 0) {
-      Menu.buildFromTemplate(menuItems).popup({ window: win });
-    }
+    win.webContents.send('context:open', toContextPayload(params));
   });
 
   // Links clicked inside the document must never navigate the app window away
@@ -1802,7 +1736,8 @@ ipcMain.handle('file:rename', async (evt, payload: { filePath: string; newName: 
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
     const win = BrowserWindow.fromWebContents(evt.sender);
-    if (win) windowActivePaths.set(win.id, target);
+    // Only retarget the window when the renamed file is the one it is showing
+    if (win && windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
     noteRecentFile(target);
     return { filePath: target };
   } catch (err) {
@@ -1918,6 +1853,120 @@ ipcMain.handle('app:closeCancelled', async () => {
 
 ipcMain.handle('app:newWindow', async () => {
   createWindow(undefined, { blank: true });
+});
+
+ipcMain.handle('window:openFile', async (_evt, filePath: string) => {
+  if (typeof filePath === 'string' && existsSync(filePath)) createWindow(undefined, { filePath });
+});
+
+// ---- Context menu support (HTML menu in the renderer) ----
+
+ipcMain.handle('edit:native', async (evt, cmd: string) => {
+  const wc = evt.sender;
+  switch (cmd) {
+    case 'cut':
+      wc.cut();
+      break;
+    case 'copy':
+      wc.copy();
+      break;
+    case 'paste':
+      wc.paste();
+      break;
+    case 'delete':
+      wc.delete();
+      break;
+    case 'selectAll':
+      wc.selectAll();
+      break;
+  }
+});
+
+ipcMain.handle('spell:replace', async (evt, word: string) => {
+  if (typeof word === 'string') evt.sender.replaceMisspelling(word);
+});
+
+ipcMain.handle('spell:addWord', async (evt, word: string) => {
+  if (typeof word === 'string' && word) evt.sender.session.addWordToSpellCheckerDictionary(word);
+});
+
+ipcMain.handle('image:copyAt', async (evt, payload: { x: number; y: number }) => {
+  evt.sender.copyImageAt(Math.round(payload.x), Math.round(payload.y));
+});
+
+ipcMain.handle('fs:trash', async (evt, targetPath: string) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const name = basename(targetPath);
+  const opts: Electron.MessageBoxOptions = {
+    type: 'warning',
+    buttons: ['삭제', '취소'],
+    defaultId: 1,
+    cancelId: 1,
+    title: '삭제',
+    message: `정말로 "${name}"을(를) 삭제하시겠습니까?`,
+    detail: '휴지통에서 복구할 수 있습니다.'
+  };
+  const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+  if (res.response !== 0) return { cancelled: true };
+  try {
+    markSelfWrite(targetPath);
+    await shell.trashItem(targetPath);
+    return { ok: true };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('folder:createDir', async (_evt, payload: { parentPath: string; name: string }) => {
+  const name = payload.name.trim();
+  if (!name || /[\\/:*?"<>|]/.test(name)) return { error: '폴더 이름에 사용할 수 없는 문자가 있습니다.' };
+  const target = join(payload.parentPath, name);
+  if (existsSync(target)) return { error: `이미 같은 이름이 있습니다: ${name}` };
+  try {
+    await mkdir(target);
+    return { dirPath: target };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('file:renamePath', async (evt, payload: { filePath: string; newName: string }) => {
+  const newName = payload.newName.trim();
+  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: '이름에 사용할 수 없는 문자가 있습니다.' };
+  let isDir = false;
+  try {
+    isDir = (await stat(payload.filePath)).isDirectory();
+  } catch {
+    return { error: '대상을 찾을 수 없습니다.' };
+  }
+  const finalName = isDir || extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
+  const target = join(dirname(payload.filePath), finalName);
+  if (resolve(target) === resolve(payload.filePath)) return { filePath: target };
+  if (existsSync(target)) return { error: `이미 같은 이름이 있습니다: ${finalName}` };
+  try {
+    markSelfWrite(payload.filePath);
+    await rename(payload.filePath, target);
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    if (win && windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
+    if (!isDir) noteRecentFile(target);
+    return { filePath: target };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('file:duplicatePath', async (_evt, filePath: string) => {
+  const ext = extname(filePath);
+  const stem = basename(filePath, ext);
+  const dir = dirname(filePath);
+  let target = join(dir, `${stem} 복사본${ext}`);
+  for (let i = 2; existsSync(target) && i < 1000; i++) target = join(dir, `${stem} 복사본 ${i}${ext}`);
+  try {
+    await copyFile(filePath, target);
+    return { filePath: target };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
 });
 
 ipcMain.handle('themes:list', async () => refreshUserThemes());
