@@ -3,6 +3,7 @@
  * and Inline HTML (`<span style=...>`, `<kbd>`, etc.) with sanitized rendering and click-to-edit source.
  */
 
+import { t } from '../../../shared/i18n';
 import { DocNode as PMNode, EditorView, NodeView, TextSelection } from '../../../core/editor';
 import { sanitizeRichHtml } from '../../../shared/htmlSanitize';
 
@@ -43,7 +44,7 @@ export class HtmlBlockView implements NodeView {
     this.editBtn = document.createElement('button');
     this.editBtn.type = 'button';
     this.editBtn.className = 'pm-html-edit-btn';
-    this.editBtn.textContent = 'HTML 편집';
+    this.editBtn.textContent = t('html.edit');
 
     header.append(badge, this.editBtn);
 
@@ -153,7 +154,7 @@ export class HtmlBlockView implements NodeView {
   private enterEdit(): void {
     this.editing = true;
     this.dom.classList.add('pm-md-focus', 'pm-md-expand');
-    this.editBtn.textContent = '미리보기';
+    this.editBtn.textContent = t('html.preview');
     this.textarea.value = String(this.node.attrs.html ?? '');
     this.textarea.rows = Math.max(2, this.textarea.value.split('\n').length);
     this.textarea.focus();
@@ -162,7 +163,7 @@ export class HtmlBlockView implements NodeView {
   private exitEdit(refocus: boolean): void {
     this.editing = false;
     this.dom.classList.remove('pm-md-focus', 'pm-md-expand');
-    this.editBtn.textContent = 'HTML 편집';
+    this.editBtn.textContent = t('html.edit');
     this.commitHtml(this.textarea.value);
     this.renderPreview();
     if (refocus) {

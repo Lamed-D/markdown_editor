@@ -10,6 +10,7 @@
  *   must reach the native menu instead of an editor keymap. A capture-phase listener enforces that.
  */
 
+import { t } from '../shared/i18n';
 import {
   acceleratorFromEvent,
   computeKeyOverrides,
@@ -70,6 +71,8 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
 
   // ---------------------------------------------------------------- editor helpers
   const entryFor = (label: string) => catalog.find((e) => e.label === label);
+  /** Translated command name for display; `label` stays the stable `keyBinding` key. */
+  const displayName = (label: string) => entryFor(label)?.display ?? label;
   const currentAcc = (entry: ShortcutEntry) => effectiveAccelerator(entry.label, entry.defaultAcc, draft);
   const isCustom = (entry: ShortcutEntry) => Object.prototype.hasOwnProperty.call(draft, entry.label);
 
@@ -114,7 +117,7 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
     cancelRecording?.();
     recordingLabel = label;
     keyBtn.classList.add('is-recording');
-    keyBtn.textContent = '키를 누르세요…';
+    keyBtn.textContent = t('kb.pressKey');
     setHint(row, '');
 
     const stop = () => {
@@ -149,12 +152,12 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       if (!acc) {
         // Only modifiers so far: show live preview
         const mods = [ev.ctrlKey && 'Ctrl', ev.altKey && 'Alt', ev.shiftKey && 'Shift', ev.metaKey && 'Super'].filter(Boolean);
-        keyBtn.textContent = mods.length ? `${mods.join('+')}+…` : '키를 누르세요…';
+        keyBtn.textContent = mods.length ? `${mods.join('+')}+…` : t('kb.pressKey');
         return;
       }
       if (isTypingKey(acc)) {
-        setHint(row, `"${acc}"는 글자 입력에 쓰이는 키입니다. Ctrl, Alt 또는 F1~F12와 함께 눌러 주세요.`);
-        keyBtn.textContent = '키를 누르세요…';
+        setHint(row, t('kb.typingKey', { key: acc }));
+        keyBtn.textContent = t('kb.pressKey');
         return;
       }
       stop();
@@ -180,11 +183,11 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       conflictsEl.innerHTML = '';
       if (conflicts.length > 0) {
         const title = document.createElement('div');
-        title.textContent = '⚠ 같은 단축키가 여러 메뉴에 지정되어 있습니다. 하나만 동작하니 바꿔 주세요.';
+        title.textContent = t('kb.conflicts');
         conflictsEl.appendChild(title);
         for (const c of conflicts) {
           const line = document.createElement('div');
-          line.textContent = `${c.acc}: ${c.labels.join(', ')}`;
+          line.textContent = `${c.acc}: ${c.labels.map(displayName).join(', ')}`;
           conflictsEl.appendChild(line);
         }
       }
@@ -200,6 +203,8 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       if (
         query &&
         !entry.path.toLowerCase().includes(query) &&
+        !entry.label.toLowerCase().includes(query) &&
+        !(entry.display ?? '').toLowerCase().includes(query) &&
         !normalizeAccelerator(acc).toLowerCase().includes(query.replace(/\s+/g, ''))
       ) {
         continue;
@@ -220,7 +225,7 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
 
       const nameWrap = document.createElement('div');
       nameWrap.className = 'kb-name';
-      nameWrap.textContent = entry.label;
+      nameWrap.textContent = entry.display ?? entry.label;
       if (segments.length > 2) {
         const sub = document.createElement('span');
         sub.className = 'kb-sub';
@@ -237,15 +242,19 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       const keyBtn = document.createElement('button');
       keyBtn.type = 'button';
       keyBtn.className = `kb-key${acc ? '' : ' is-empty'}`;
-      keyBtn.textContent = acc ? normalizeAccelerator(acc) : '없음';
-      keyBtn.title = entry.defaultAcc ? `기본값: ${normalizeAccelerator(entry.defaultAcc)}` : '기본 단축키 없음';
+      keyBtn.textContent = acc ? normalizeAccelerator(acc) : t('kb.none');
+      keyBtn.title = entry.defaultAcc
+        ? t('kb.defaultTip', { acc: normalizeAccelerator(entry.defaultAcc) })
+        : t('kb.noDefaultTip');
       keyBtn.addEventListener('click', () => startRecording(entry.label, keyBtn, row));
 
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
       resetBtn.className = 'kb-icon-btn';
       resetBtn.textContent = '↺';
-      resetBtn.title = entry.defaultAcc ? `기본값으로 (${normalizeAccelerator(entry.defaultAcc)})` : '기본값으로 (없음)';
+      resetBtn.title = entry.defaultAcc
+        ? t('kb.resetTip', { acc: normalizeAccelerator(entry.defaultAcc) })
+        : t('kb.resetTipNone');
       resetBtn.disabled = !custom;
       resetBtn.addEventListener('click', () => reset(entry.label));
 
@@ -253,7 +262,7 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       clearBtn.type = 'button';
       clearBtn.className = 'kb-icon-btn';
       clearBtn.textContent = '✕';
-      clearBtn.title = '단축키 없애기';
+      clearBtn.title = t('kb.clearTip');
       clearBtn.disabled = !acc;
       clearBtn.addEventListener('click', () => clear(entry.label));
 
@@ -265,7 +274,7 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       const empty = document.createElement('div');
       empty.className = 'sidebar-empty';
       empty.style.padding = '12px';
-      empty.textContent = catalog.length === 0 ? '단축키 목록은 데스크톱 앱에서만 표시됩니다.' : '일치하는 항목이 없습니다.';
+      empty.textContent = catalog.length === 0 ? t('kb.desktopOnly') : t('kb.noMatch');
       listEl.appendChild(empty);
     }
   };
@@ -274,7 +283,7 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
   onlyCustomEl?.addEventListener('change', render);
   document.getElementById('kb-reset-all')?.addEventListener('click', () => {
     if (Object.keys(draft).length === 0) return;
-    if (!window.confirm('변경한 단축키를 모두 기본값으로 되돌릴까요? ([저장 및 적용]을 눌러야 반영됩니다)')) return;
+    if (!window.confirm(t('kb.confirmResetAll'))) return;
     draft = {};
     syncJson();
     render();

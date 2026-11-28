@@ -19,6 +19,11 @@ files:
 
 asar: true
 
+# Ship only the Chromium locale packs for the supported UI languages (ko, en).
+electronLanguages:
+  - ko
+  - en-US
+
 extraResources:
   - from: build/icon.png
     to: icon.png

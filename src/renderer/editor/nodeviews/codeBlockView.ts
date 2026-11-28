@@ -4,6 +4,7 @@
  * arrow-key boundary escape, and IME isolation).
  */
 
+import { t } from '../../../shared/i18n';
 import { defaultKeymap, indentSelection, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
@@ -111,7 +112,7 @@ export class CodeBlockView implements NodeView {
     this.langInput = document.createElement('input');
     this.langInput.type = 'text';
     this.langInput.className = 'pm-fences-lang-input';
-    this.langInput.placeholder = '언어';
+    this.langInput.placeholder = t('code.languagePlaceholder');
     this.langInput.value = String(node.attrs.language ?? '');
 
     header.append(fenceOpen, this.langInput);

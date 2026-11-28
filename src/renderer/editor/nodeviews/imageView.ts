@@ -4,6 +4,7 @@
  * actions on click/error, supports drag-resizing width, and resolves `root-url` / relative paths.
  */
 
+import { t } from '../../../shared/i18n';
 import { DocNode as PMNode, EditorView, NodeView, TextSelection } from '../../../core/editor';
 
 export class ImageView implements NodeView {
@@ -50,7 +51,7 @@ export class ImageView implements NodeView {
     this.altInput = document.createElement('input');
     this.altInput.type = 'text';
     this.altInput.className = 'pm-image-input pm-image-alt';
-    this.altInput.placeholder = '대체 텍스트';
+    this.altInput.placeholder = t('image.altPlaceholder');
     this.altInput.value = String(node.attrs.alt ?? '');
 
     const mid = document.createElement('span');
@@ -58,7 +59,7 @@ export class ImageView implements NodeView {
     this.srcInput = document.createElement('input');
     this.srcInput.type = 'text';
     this.srcInput.className = 'pm-image-input pm-image-src';
-    this.srcInput.placeholder = '이미지 URL 또는 로컬 경로';
+    this.srcInput.placeholder = t('image.srcPlaceholder');
     this.srcInput.value = String(node.attrs.src ?? '');
 
     const suffix = document.createElement('span');
@@ -67,7 +68,7 @@ export class ImageView implements NodeView {
     this.pickBtn = document.createElement('button');
     this.pickBtn.type = 'button';
     this.pickBtn.className = 'pm-image-pick-btn';
-    this.pickBtn.textContent = '찾아보기';
+    this.pickBtn.textContent = t('image.browse');
 
     this.metaBar.append(prefix, this.altInput, mid, this.srcInput, suffix, this.pickBtn);
 
@@ -79,7 +80,7 @@ export class ImageView implements NodeView {
       zBtn.type = 'button';
       zBtn.className = 'pm-image-action-btn';
       zBtn.textContent = z;
-      zBtn.title = `이미지 크기 ${z}`;
+      zBtn.title = t('image.zoomTitle', { zoom: z });
       zBtn.addEventListener('mousedown', (e) => e.preventDefault());
       zBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -91,26 +92,26 @@ export class ImageView implements NodeView {
     this.syntaxToggleBtn = document.createElement('button');
     this.syntaxToggleBtn.type = 'button';
     this.syntaxToggleBtn.className = 'pm-image-action-btn';
-    this.syntaxToggleBtn.title = 'Markdown / HTML <img> 구문 전환';
+    this.syntaxToggleBtn.title = t('image.syntaxToggle');
     this.syncSyntaxBtnLabel();
 
     this.copyBtn = document.createElement('button');
     this.copyBtn.type = 'button';
     this.copyBtn.className = 'pm-image-action-btn';
-    this.copyBtn.textContent = '폴더 복사';
-    this.copyBtn.title = '문서 이미지 폴더로 복사';
+    this.copyBtn.textContent = t('image.copyToFolder');
+    this.copyBtn.title = t('image.copyToFolderTitle');
 
     this.uploadBtn = document.createElement('button');
     this.uploadBtn.type = 'button';
     this.uploadBtn.className = 'pm-image-action-btn';
-    this.uploadBtn.textContent = '업로드';
-    this.uploadBtn.title = '설정된 이미지 업로더 실행';
+    this.uploadBtn.textContent = t('image.upload');
+    this.uploadBtn.title = t('image.uploadTitle');
 
     this.revealBtn = document.createElement('button');
     this.revealBtn.type = 'button';
     this.revealBtn.className = 'pm-image-action-btn';
-    this.revealBtn.textContent = '위치';
-    this.revealBtn.title = '이미지 파일 위치 열기';
+    this.revealBtn.textContent = t('image.openFile');
+    this.revealBtn.title = t('image.openFileTitle');
 
     this.actionBar.append(this.syntaxToggleBtn, this.copyBtn, this.uploadBtn, this.revealBtn);
 
@@ -126,13 +127,13 @@ export class ImageView implements NodeView {
 
     this.resizeHandle = document.createElement('span');
     this.resizeHandle.className = 'pm-image-resize-handle';
-    this.resizeHandle.title = '드래그하여 이미지 크기 조절';
+    this.resizeHandle.title = t('image.resizeHandle');
 
     this.imgWrap.append(this.imgEl, this.resizeHandle);
 
     this.errorLabel = document.createElement('span');
     this.errorLabel.className = 'pm-image-error-label';
-    this.errorLabel.textContent = '이미지를 불러올 수 없습니다';
+    this.errorLabel.textContent = t('image.loadError');
 
     this.dom.append(this.metaBar, this.actionBar, this.imgWrap, this.errorLabel);
 

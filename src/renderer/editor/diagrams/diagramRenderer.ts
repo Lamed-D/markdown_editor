@@ -3,6 +3,8 @@
  * and `flow` / `flowchart` (flowchart.js) fenced code blocks.
  */
 
+import { t } from '../../../shared/i18n';
+
 const diagramCache = new Map<string, string>();
 let mermaidInitializedTheme: string | null = null;
 let renderCounter = 0;
@@ -119,7 +121,7 @@ export function renderSequenceDiagramSvg(code: string): string {
   }
 
   if (participants.length === 0) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="60"><text x="16" y="34" fill="#64748b" font-size="13">시퀀스 다이어그램 문법을 입력하세요 (예: Alice->Bob: Hello)</text></svg>';
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="60"><text x="16" y="34" fill="#64748b" font-size="13">${escapeXml(t('diagram.sequenceHint'))}</text></svg>`;
   }
 
   const colGap = 170;
@@ -252,7 +254,7 @@ export function renderFlowchartSvg(code: string): string {
   }
 
   if (nodes.size === 0) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="60"><text x="16" y="34" fill="#64748b" font-size="13">플로우차트 문법을 입력하세요 (예: st=>start: Start)</text></svg>';
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="60"><text x="16" y="34" fill="#64748b" font-size="13">${escapeXml(t('diagram.flowHint'))}</text></svg>`;
   }
 
   // Simple BFS/topological grid placement
@@ -384,7 +386,7 @@ export async function renderDiagramToSvg(
   const normLang = lang.trim().toLowerCase();
   const trimmed = code.trim();
   if (!trimmed) {
-    return { svg: '<div class="pm-diagram-empty">&lt;빈 다이어그램&gt;</div>' };
+    return { svg: `<div class="pm-diagram-empty">&lt;${escapeXml(t('diagram.empty'))}&gt;</div>` };
   }
 
   const key = `${theme}:${normLang}:${trimmed}`;
@@ -431,7 +433,7 @@ export async function renderDiagramToSvg(
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return {
-          svg: `<pre class="pm-diagram-error">Mermaid 렌더링 오류:\n${escapeXml(msg)}</pre>`,
+          svg: `<pre class="pm-diagram-error">${escapeXml(t('diagram.mermaidError'))}\n${escapeXml(msg)}</pre>`,
           error: msg
         };
       } finally {

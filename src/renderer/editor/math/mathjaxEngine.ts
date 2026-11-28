@@ -4,6 +4,8 @@
  * and lightweight `\xymatrix` commutative diagram rendering.
  */
 
+import { t } from '../../../shared/i18n';
+
 export interface MathJaxGlobal {
   tex2svg?: (tex: string, options?: { display?: boolean }) => HTMLElement;
   tex2svgPromise?: (tex: string, options?: { display?: boolean }) => Promise<HTMLElement>;
@@ -382,7 +384,7 @@ export async function renderMathToSvgHtml(
 ): Promise<{ html: string; error?: string }> {
   const clean = tex.replace(/\u200B+/g, '').trim();
   if (!clean) {
-    return { html: '<span class="pm-math-empty">&lt;빈 수식&gt;</span>' };
+    return { html: `<span class="pm-math-empty">&lt;${t('math.empty')}&gt;</span>` };
   }
 
   const numbered = autoNumberingEnabled && display;

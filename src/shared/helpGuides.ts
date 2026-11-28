@@ -1,7 +1,22 @@
 /**
- * @fileoverview Built-in Korean help guides (Quick Start, Markdown Reference,
- * Shortcuts, and Tables/Math/Code guide) opened via the Help menu or toolbar.
+ * @fileoverview Built-in help guides (Quick Start, Markdown Reference, Shortcuts, and
+ * Tables/Math/Code guide) and the sample document, in Korean and English.
+ *
+ * The documents are plain Markdown files under `docs/<locale>/` bundled with `?raw`, so they
+ * work in Main, Renderer and tests without any file I/O. The UI language picks the file.
  */
+
+import { getLocale, type Locale } from './i18n';
+import koQuickStart from './docs/ko/quick-start.md?raw';
+import koMarkdownReference from './docs/ko/markdown-reference.md?raw';
+import koShortcuts from './docs/ko/shortcuts.md?raw';
+import koTableMathCode from './docs/ko/table-math-code.md?raw';
+import koSample from './docs/ko/sample.md?raw';
+import enQuickStart from './docs/en/quick-start.md?raw';
+import enMarkdownReference from './docs/en/markdown-reference.md?raw';
+import enShortcuts from './docs/en/shortcuts.md?raw';
+import enTableMathCode from './docs/en/table-math-code.md?raw';
+import enSample from './docs/en/sample.md?raw';
 
 export type HelpGuideId = 'quick-start' | 'markdown-reference' | 'shortcuts' | 'table-math-code';
 
@@ -12,238 +27,64 @@ export interface HelpGuide {
   content: string;
 }
 
-export const HELP_GUIDES: Record<HelpGuideId, HelpGuide> = {
-  'quick-start': {
-    id: 'quick-start',
-    title: '빠른 시작 가이드',
-    description: '실시간 렌더링 마크다운 에디터, 사이드바, 다중 탭, 보기 모드 사용법',
-    content: `# 빠른 시작 가이드
+interface GuideMeta {
+  title: string;
+  description: string;
+}
 
-환영합니다! 이 앱은 **실시간 렌더링 마크다운 뷰어 · 에디터**입니다. 별도의 미리보기 창을 나누지 않고, 작성 중인 문서 안에서 마크다운 서식을 즉시 렌더링하여 보여줍니다.
-
----
-
-## 1. 실시간 인라인 편집 방식
-
-- **기호 자동 숨김**: 커서가 서식 밖에 있으면 \`**\`, \`*\`, \`\` \` \`\`, \`[텍스트](주소)\`, \`^\`, \`~\` 같은 문법 기호가 숨겨지고 깔끔한 결과물만 보입니다.
-- **커서 진입 시 기호 표시**: 제목이나 **굵은 글씨**, *기울임*, [링크](https://example.com) 안으로 커서를 옮기면 숨겨져 있던 마크다운 기호가 즉시 나타나 바로 수정할 수 있습니다.
-- **한글 IME 안전 입력**: 한글 자소를 조합하는 동안에는 DOM 기호를 흔들지 않고 조합이 끝난 뒤에 마커를 갱신하므로, 한글 입력 중 글자가 깨지거나 커서가 튀지 않습니다.
-
-## 2. 사이드바 · 다중 탭 · 찾기/바꾸기
-
-- **사이드바 (\`Ctrl+Shift+L\`)**: 좌측 사이드바의 **파일**, **개요**, **검색** 탭으로 폴더 내 마크다운 문서 탐색, 문서 제목 목차(Outline) 점프, 전체 폴더 문자열·정규식 검색을 사용할 수 있습니다.
-- **다중 탭 (\`Ctrl+T\` / \`Ctrl+W\`)**: 상단 탭 바에서 여러 문서를 동시에 열어 전환하며 편집할 수 있고, 저장하지 않고 종료해도 다음 실행 시 임시 저장 초안 복구 배너가 표시됩니다.
-- **찾기 및 바꾸기 (\`Ctrl+F\` / \`Ctrl+H\`)**: 대소문자 구분(\`Aa\`), 단어 단위(\`W\`), 정규식(\`.*\`) 검색 및 일괄 바꾸기를 지원합니다.
-
-## 3. 포커스 모드 · 타자기 모드 · 테마
-
-- **포커스 모드 (\`F8\`)**: 현재 커서가 위치한 문단/블록만 선명하게 강조하고 나머지 블록을 흐리게 처리해 글쓰기에 집중할 수 있습니다.
-- **타자기 모드 (\`F9\`)**: 입력할 때마다 현재 줄을 화면 중앙 부근에 자동으로 유지합니다.
-- **테마 전환**: 상단 **테마** 메뉴 또는 하단 상태바에서 **기본 (GitHub)**, **세피아 (Newsprint)**, **다크 (Night)** 테마를 즉시 바꿀 수 있습니다.
-
-## 4. 파일 열기, 저장, 내보내기 및 소스 코드 모드
-
-- **새 창 / 새 탭**: \`Ctrl+N\` / \`Ctrl+T\`
-- **열기 / 폴더 열기**: \`Ctrl+O\` / \`Ctrl+Shift+O\`
-- **저장 / 다른 이름으로 저장**: \`Ctrl+S\` / \`Ctrl+Shift+S\`
-- **내보내기**: **파일 → 내보내기** 메뉴에서 독립 실행형 **HTML** 및 **PDF** 파일로 내보내거나 **인쇄(\`Ctrl+Shift+P\`)**할 수 있습니다.
-- **소스 코드 모드 (\`Ctrl+/\`)**: 마크다운 원문 편집기(CodeMirror 6)와 렌더링 화면을 즉시 오갈 수 있습니다.
-`
+const META: Record<Locale, Record<HelpGuideId, GuideMeta>> = {
+  ko: {
+    'quick-start': {
+      title: '빠른 시작 가이드',
+      description: '실시간 렌더링 마크다운 에디터, 사이드바, 다중 탭, 보기 모드 사용법'
+    },
+    'markdown-reference': {
+      title: '마크다운 문법 안내',
+      description: '지원하는 모든 마크다운 블록, 확장 문법 및 인라인 서식 요약'
+    },
+    shortcuts: {
+      title: '단축키 안내',
+      description: '파일, 탭, 검색, 서식, 보기 모드, 목록, 표, 코드 및 수식 편집 단축키 모음'
+    },
+    'table-math-code': {
+      title: '표·수식·코드 블록 가이드',
+      description: '표, MathJax 4 수식, CodeMirror 6 코드 블록 상세 사용법'
+    }
   },
-  'markdown-reference': {
-    id: 'markdown-reference',
-    title: '마크다운 문법 안내',
-    description: '지원하는 모든 마크다운 블록, 확장 문법 및 인라인 서식 요약',
-    content: `# 마크다운 문법 안내
+  en: {
+    'quick-start': {
+      title: 'Quick Start Guide',
+      description: 'Live-rendering Markdown editor, sidebar, multiple tabs and view modes'
+    },
+    'markdown-reference': {
+      title: 'Markdown Reference',
+      description: 'Every supported Markdown block, extended syntax and inline format at a glance'
+    },
+    shortcuts: {
+      title: 'Keyboard Shortcuts',
+      description: 'Shortcuts for files, tabs, search, formatting, view modes, lists, tables, code and math'
+    },
+    'table-math-code': {
+      title: 'Tables, Math & Code Blocks',
+      description: 'Tables, MathJax 4 math and CodeMirror 6 code blocks in detail'
+    }
+  }
+};
 
-이 편집기에서 지원하는 기본·확장 블록 요소와 인라인 서식 문법입니다. 각 요소에 커서를 올려 실제 동작을 바로 확인해 보세요.
-
----
-
-## 1. 블록 요소 (Block Elements)
-
-### 제목 (Headings)
-
-줄 시작 부분에 \`#\`을 1개에서 6개까지 입력한 뒤 공백(\`Space\`)을 누릅니다.
-
-# 제목 1 (\`# \`)
-## 제목 2 (\`## \`)
-### 제목 3 (\`### \`)
-
-### 인용구 및 알림 블록 (Blockquotes & Callouts)
-
-- 일반 인용구: 줄 시작에 \`> \` 입력
-- GitHub 스타일 알림 블록: \`> [!NOTE]\`, \`> [!TIP]\`, \`> [!IMPORTANT]\`, \`> [!WARNING]\`, \`> [!CAUTION]\` 입력 후 공백
-
-> [!NOTE]
-> 참고용 알림 블록입니다.
-
-> [!TIP]
-> 유용한 팁을 강조할 때 사용할 수 있습니다.
-
-### 목록 및 작업 목록 (Lists & Task Lists)
-
-- 순서 없는 목록: \`- \`, \`* \`, \`+ \` (\`Tab\` 들여쓰기, \`Shift+Tab\` 내어쓰기)
-- 순서 있는 목록: \`1. \`
-
-- [x] 완료된 할 일 (\`- [x] \`)
-- [ ] 미완료 할 일 (\`- [ ] \`, 체크박스를 클릭해 상태를 토글할 수 있습니다)
-
-### YAML 말머리 · 목차 · 각주 · 수평선
-
-- **YAML 말머리**: 문서 최상단에 \`---\` 입력 후 메타데이터 작성 (또는 **문단 → YAML 말머리**)
-- **목차**: \`[toc]\` 입력 후 공백을 누르면 문서의 모든 제목을 모아 실시간 목차를 생성합니다.
-- **각주**: 본문에 \`[^1]\` 입력 후 하단에 \`[^1]: 설명\` 작성
-- **수평선**: \`---\`, \`***\`, \`___\` 입력 후 공백
-
----
-
-## 2. 인라인 서식 (Inline Styles)
-
-| 서식 | 마크다운 문법 | 단축키 | 결과 예시 |
-| :--- | :--- | :--- | :--- |
-| 굵게 | \`**텍스트**\` 또는 \`__텍스트__\` | \`Ctrl+B\` | **굵은 글씨** |
-| 기울이기 | \`*텍스트*\` 또는 \`_텍스트_\` | \`Ctrl+I\` | *기울인 글씨* |
-| 밑줄 | \`<u>텍스트</u>\` | \`Ctrl+U\` | <u>밑줄 글씨</u> |
-| 인라인 코드 | \`\` \`코드\` \`\` | \`\` Ctrl+\` \`\` | \`const x = 1;\` |
-| 취소선 | \`~~텍스트~~\` | \`Alt+Shift+5\` | ~~취소선 텍스트~~ |
-| 강조(형광펜) | \`==텍스트==\` | \`Ctrl+Shift+H\` | ==강조된 텍스트== |
-| 위 첨자 | \`^텍스트^\` | 메뉴: 서식 → 위 첨자 | X^2^ |
-| 아래 첨자 | \`~텍스트~\` | 메뉴: 서식 → 아래 첨자 | H~2~O |
-| 하이퍼링크 | \`[이름](URL)\` | \`Ctrl+K\` | [예시 링크](https://example.com) |
-| 각주 참조 | \`[^1]\` | - | 예시[^1] |
-| 인라인 수식 | \`$LaTeX$\` | 메뉴: 서식 → 인라인 수식 | $E = mc^2$ |
-| 이모지 | \`:smile:\`, \`:rocket:\`, \`:fire:\` | - | 😄 🚀 🔥 |
-
-- \`Shift+Backspace\`를 누르면 커서가 놓인 인라인 서식을 즉시 해제할 수 있습니다.
-- \`Ctrl+\\\`(또는 **서식 → 서식 지우기**)로 선택한 구간의 모든 인라인 서식을 제거할 수 있습니다.
-
-[^1]: 각주 정의 예시입니다.
-`
+const CONTENT: Record<Locale, Record<HelpGuideId | 'sample', string>> = {
+  ko: {
+    'quick-start': koQuickStart,
+    'markdown-reference': koMarkdownReference,
+    shortcuts: koShortcuts,
+    'table-math-code': koTableMathCode,
+    sample: koSample
   },
-  shortcuts: {
-    id: 'shortcuts',
-    title: '단축키 안내',
-    description: '파일, 탭, 검색, 서식, 보기 모드, 목록, 표, 코드 및 수식 편집 단축키 모음',
-    content: `# 단축키 안내
-
-자주 사용하는 편집·서식·보기·탐색 단축키를 정리했습니다.
-
----
-
-## 1. 파일 · 탭 · 찾기/바꾸기
-
-| 동작 | 단축키 |
-| :--- | :--- |
-| 새 창 / 새 탭 | \`Ctrl+N\` / \`Ctrl+T\` |
-| 파일 열기 / 폴더 열기 | \`Ctrl+O\` / \`Ctrl+Shift+O\` |
-| 저장 / 다른 이름으로 저장 | \`Ctrl+S\` / \`Ctrl+Shift+S\` |
-| 현재 탭 닫기 | \`Ctrl+W\` |
-| 문서 내 찾기 / 찾기 및 바꾸기 | \`Ctrl+F\` / \`Ctrl+H\` |
-| 빠른 열기 / 닫은 파일 다시 열기 | \`Ctrl+P\` / \`Ctrl+Shift+T\` |
-| 인쇄 | \`Ctrl+Shift+P\` |
-| 다음 찾기 / 이전 찾기 | \`F3\` / \`Shift+F3\` |
-| 마크다운으로 복사 / 일반 텍스트로 붙여넣기 | \`Ctrl+Shift+C\` / \`Ctrl+Shift+V\` |
-| 스타일 범위 / 단어 / 줄·문장 선택 | \`Ctrl+E\` / \`Ctrl+D\` / \`Ctrl+L\` |
-| 단어 삭제 / 선택 영역으로 이동 | \`Ctrl+Shift+D\` / \`Ctrl+J\` |
-| 열린 문서 간 전환 | \`Ctrl+Tab\` / \`Ctrl+Shift+Tab\` |
-| 전체 화면 | \`F11\` |
-
-## 2. 보기 모드 및 사이드바
-
-| 동작 | 단축키 |
-| :--- | :--- |
-| 사이드바 토글 (파일·개요·검색) | \`Ctrl+Shift+L\` |
-| 소스 코드 모드 ↔ 렌더링 모드 전환 | \`Ctrl+/\` |
-| 포커스 모드 토글 | \`F8\` |
-| 타자기 모드 토글 | \`F9\` |
-| 빠른 시작 가이드 열기 | \`F1\` |
-
-## 3. 실행 취소 및 인라인 서식
-
-| 동작 | 단축키 |
-| :--- | :--- |
-| 실행 취소 / 다시 실행 | \`Ctrl+Z\` / \`Ctrl+Y\` (\`Ctrl+Shift+Z\`) |
-| 굵게 / 기울이기 / 밑줄 | \`Ctrl+B\` / \`Ctrl+I\` / \`Ctrl+U\` |
-| 인라인 코드 | \`\` Ctrl+\` \`\` |
-| 취소선 / 강조(형광펜) | \`Alt+Shift+5\` / \`Ctrl+Shift+H\` |
-| 하이퍼링크 삽입/편집 | \`Ctrl+K\` |
-| 커서 위치 인라인 서식 해제 / 선택 서식 지우기 | \`Shift+Backspace\` / \`Ctrl+\\\` |
-
-## 4. 문단 · 목록 · 표 · 코드 · 수식
-
-| 동작 | 단축키 |
-| :--- | :--- |
-| 본문 / 제목 1 ~ 6 | \`Ctrl+0\` / \`Ctrl+1\` ~ \`Ctrl+6\` |
-| 제목 수준 올리기 / 낮추기 | \`Ctrl+=\` / \`Ctrl+-\` |
-| 제목 맨 앞에서 본문으로 강등 | \`Backspace\` |
-| 강제 줄바꿈 (\`<br>\`) | \`Shift+Enter\` |
-| 목록 들여쓰기 / 내어쓰기 및 표 셀 이동 | \`Tab\` / \`Shift+Tab\` |
-| 코드/수식 블록 편집 종료 | \`Escape\` 또는 \`Ctrl+Enter\` |
-`
-  },
-  'table-math-code': {
-    id: 'table-math-code',
-    title: '표·수식·코드 블록 가이드',
-    description: '표, MathJax 4 수식, CodeMirror 6 코드 블록 상세 사용법',
-    content: `# 표·수식·코드 블록 가이드
-
-## 1. 표 (Tables)
-
-### 표 만들기
-- 빈 문단에서 \`|제목1|제목2|제목3|\`을 입력하고 공백(\`Space\`)을 누르면 즉시 표가 생성됩니다.
-- 또는 상단 도구 모음의 **표** 버튼(메뉴: **문단 → 표 삽입**)을 눌러 3×3 기본 표를 삽입할 수 있습니다.
-
-### 표 편집 도구 모음
-표 내부 셀을 클릭하면 표 위에 전용 플로팅 도구 모음이 나타납니다.
-
-- **+행 / -행**: 현재 행 아래에 행을 추가하거나 현재 행을 삭제합니다.
-- **+열 / -열**: 현재 열 오른쪽에 열을 추가하거나 현재 열을 삭제합니다.
-- **좌 / 중 / 우**: 현재 열의 정렬 방식을 왼쪽(\`:---\`), 가운데(\`:---:\`), 오른쪽(\`---:\`)으로 바꿉니다.
-- **표 삭제**: 표 전체를 삭제합니다.
-- **\`Tab\` / \`Shift+Tab\`**: 다음 셀과 이전 셀로 빠르게 이동합니다.
-
-| 기능 | 정렬 상태 | 설명 |
-| :--- | :---: | ---: |
-| 왼쪽 정렬 | 가운데 정렬 | 오른쪽 정렬 |
-| \`:---\` | \`:---:\` | \`---:\` |
-
----
-
-## 2. 수식 (MathJax 4)
-
-### 인라인 수식
-- \`$E = mc^2$\`처럼 \`$\` 기호로 수식을 감싸면 즉시 SVG 수식으로 렌더링됩니다.
-- 렌더링된 수식을 클릭하면 \`$ ... $\` 편집 상자와 함께 아래에 **실시간 미리보기 팝오버**가 표시됩니다.
-
-예시: 원의 넓이는 $A = \\pi r^2$ 이고, 오일러 등식은 $e^{i\\pi} + 1 = 0$ 입니다.
-
-### 수식 블록
-- 빈 줄에서 \`$$\` 입력 후 공백을 누르거나 상단 도구 모음의 **수식** 버튼을 누릅니다.
-- \`Escape\` 또는 \`Ctrl+Enter\`로 편집을 마칩니다.
-
-$$
-\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}
-$$
-
----
-
-## 3. 코드 블록 (CodeMirror 6)
-
-- 빈 줄에서 \`\`\`\` \`\`\`typescript \`\`\`\` 처럼 백틱 3개와 언어 이름을 입력하고 공백을 누릅니다.
-- 우측 상단의 언어 입력란을 클릭해 언어를 언제든 변경할 수 있습니다.
-- 코드 블록의 첫 줄·마지막 줄에서 방향키(\`↑\`, \`↓\`, \`←\`, \`→\`)로 바깥 문단으로 빠져나올 수 있고, \`Ctrl+Enter\`로 바로 아래 문단으로 나올 수도 있습니다.
-
-\`\`\`python
-def fib(n: int) -> list[int]:
-    a, b = 0, 1
-    out = []
-    for _ in range(n):
-        out.append(a)
-        a, b = b, a + b
-    return out
-\`\`\`
-`
+  en: {
+    'quick-start': enQuickStart,
+    'markdown-reference': enMarkdownReference,
+    shortcuts: enShortcuts,
+    'table-math-code': enTableMathCode,
+    sample: enSample
   }
 };
 
@@ -254,6 +95,29 @@ export const HELP_GUIDE_ORDER: HelpGuideId[] = [
   'table-math-code'
 ];
 
+/** A help guide in the given language (defaults to the current UI language). */
+export function getHelpGuide(id: HelpGuideId, locale: Locale = getLocale()): HelpGuide {
+  return { id, ...META[locale][id], content: CONTENT[locale][id] };
+}
+
+/**
+ * Stable command id of a guide's Help-menu item: its Korean title. User shortcuts in
+ * `conf.user.json` → `keyBinding` are keyed by it, so it must not change with the UI language.
+ */
+export function helpGuideCommandId(id: HelpGuideId): string {
+  return META.ko[id].title;
+}
+
+/** The sample document shown on first launch and via Help → Sample document. */
+export function getSampleDoc(locale: Locale = getLocale()): string {
+  return CONTENT[locale].sample;
+}
+
+/** Korean guides (kept for callers that predate localization). */
+export const HELP_GUIDES: Record<HelpGuideId, HelpGuide> = Object.fromEntries(
+  HELP_GUIDE_ORDER.map((id) => [id, getHelpGuide(id, 'ko')])
+) as Record<HelpGuideId, HelpGuide>;
+
 export function isHelpGuideId(value: string | null | undefined): value is HelpGuideId {
-  return Boolean(value && value in HELP_GUIDES);
+  return Boolean(value && (HELP_GUIDE_ORDER as string[]).includes(value));
 }

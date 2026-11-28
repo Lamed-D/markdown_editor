@@ -1,5 +1,5 @@
 /**
- * @fileoverview Electron main process managing BrowserWindows, Korean native menus,
+ * @fileoverview Electron main process managing BrowserWindows, localized (ko/en) native menus,
  * `conf.user.json` settings & shortcut overrides, Chromium Hunspell spellchecker,
  * file/folder tree IPC, image copy/upload via Node, HTML/PDF/Pandoc export & import,
  * and Help Guide windows.
@@ -26,13 +26,15 @@ protocol.registerSchemesAsPrivileged([
     }
   }
 ]);
-import { HELP_GUIDES, HELP_GUIDE_ORDER, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import { getHelpGuide, HELP_GUIDE_ORDER, helpGuideCommandId, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import { getLocale, menuLabel, resolveLocale, setLocale, t, type Locale } from '../shared/i18n';
 import {
   DEFAULT_SETTINGS,
   isSafeThemeName,
   mergeAppSettings,
   pushRecentPath,
   THEME_LABELS,
+  themeLabel,
   type AppSettings,
   type LineEnding,
   type ThemeId
@@ -109,8 +111,46 @@ async function saveUserSettings(next: Partial<AppSettings>): Promise<AppSettings
   await mkdir(dirname(settingsPath), { recursive: true });
   await writeFile(settingsPath, JSON.stringify(cachedSettings, null, 2), 'utf8');
   applySpellcheckerStateToAllWindows();
+  const prevLocale = getLocale();
+  const prevAppTitle = t('app.title');
+  const nextLocale = resolveSettingsLocale();
+  if (nextLocale !== prevLocale) setLocale(nextLocale);
   buildMenu();
+  if (nextLocale !== prevLocale) notifyLocaleChanged(prevAppTitle);
   return cachedSettings;
+}
+
+/** UI language for the current settings (`auto` follows the OS display language). */
+function resolveSettingsLocale(): Locale {
+  return resolveLocale(cachedSettings.language, app.getPreferredSystemLanguages());
+}
+
+/** Window title in the current UI language: "<name> - Markdown Editor", or the app name alone. */
+function windowTitle(name?: string | null): string {
+  return name ? t('app.windowTitle', { name }) : t('app.title');
+}
+
+/**
+ * After a UI language switch: retitle windows (help guides get their translated title; other
+ * windows swap the app-name suffix until the renderer reports its title again) and tell every
+ * renderer to reload its UI strings.
+ */
+function notifyLocaleChanged(prevAppTitle: string): void {
+  const guideByWindow = new Map<number, HelpGuideId>();
+  for (const [id, w] of helpWindows) if (!w.isDestroyed()) guideByWindow.set(w.id, id);
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    const guideId = guideByWindow.get(win.id);
+    if (guideId) {
+      win.setTitle(windowTitle(getHelpGuide(guideId).title));
+    } else {
+      const title = win.getTitle();
+      const suffix = ` - ${prevAppTitle}`;
+      if (title === prevAppTitle) win.setTitle(windowTitle());
+      else if (title.endsWith(suffix)) win.setTitle(windowTitle(title.slice(0, -suffix.length)));
+    }
+    win.webContents.send('locale:changed', getLocale());
+  }
 }
 
 function applySpellcheckerState(win: BrowserWindow): void {
@@ -173,7 +213,7 @@ function createWindow(
   guideId?: HelpGuideId,
   opts?: { blank?: boolean; filePath?: string }
 ): BrowserWindow {
-  const guide = guideId ? HELP_GUIDES[guideId] : undefined;
+  const guide = guideId ? getHelpGuide(guideId) : undefined;
   const icon = getAppIconPath();
   const win = new BrowserWindow({
     width: guide ? 960 : 1240,
@@ -181,7 +221,7 @@ function createWindow(
     minWidth: 680,
     minHeight: 500,
     show: false,
-    title: guide ? `${guide.title} - 마크다운 편집기` : '마크다운 편집기',
+    title: windowTitle(guide?.title),
     ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -220,7 +260,7 @@ function createWindow(
     if (/^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
   });
 
-  const query: Record<string, string> = {};
+  const query: Record<string, string> = { lang: getLocale() };
   if (guideId) query.guide = guideId;
   if (opts?.blank || opts?.filePath) query.blank = '1';
 
@@ -229,7 +269,7 @@ function createWindow(
     const qs = new URLSearchParams(query).toString();
     void win.loadURL(qs ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${qs}` : baseUrl);
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), Object.keys(query).length ? { query } : undefined);
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query });
   }
 
   if (opts?.filePath) {
@@ -279,16 +319,17 @@ function showAboutDialog(): void {
   const target = getTargetWindow();
   const options: Electron.MessageBoxOptions = {
     type: 'info',
-    title: '마크다운 편집기 정보',
-    message: '실시간 렌더링 마크다운 뷰어 · 에디터',
+    title: t('about.title'),
+    message: t('about.message'),
     detail:
-      `버전 ${app.getVersion()} · Electron ${process.versions.electron} · Chromium ${process.versions.chrome}\n` +
-      '자체 편집 코어 · Markdown 엔진 · CodeMirror 6 · MathJax 4 · Mermaid · Electron 기반\n\n' +
-      '실시간 마커 표시/숨김, 한글 IME 안전 처리, 다이어그램(Mermaid/Sequence/Flowchart),\n' +
-      'HTML/임베드 블록, 고급 표 조작, Pandoc 가져오기/내보내기, 빠른 열기(Ctrl+P),\n' +
-      '최근 파일, 외부 변경 감지, 인코딩 지정 열기, 자동 저장, 사용자 테마 폴더,\n' +
-      'GUI 환경설정(conf.user.json), 맞춤법 검사 및 기본 테마 5종을 지원합니다.',
-    buttons: ['확인']
+      t('about.version', {
+        version: app.getVersion(),
+        electron: process.versions.electron,
+        chrome: process.versions.chrome
+      }) +
+      '\n' +
+      t('about.detail'),
+    buttons: [t('dialog.ok')]
   };
   if (target) {
     void dialog.showMessageBox(target, options);
@@ -329,7 +370,7 @@ function applyCustomAccelerators(items: Electron.MenuItemConstructorOptions[], p
     if (item.type === 'separator' || !item.label) continue;
     if (Array.isArray(item.submenu)) {
       if (!NON_COMMAND_SUBMENUS.has(item.label)) {
-        applyCustomAccelerators(item.submenu as Electron.MenuItemConstructorOptions[], [...path, item.label]);
+        applyCustomAccelerators(item.submenu as Electron.MenuItemConstructorOptions[], [...path, displayLabel(item)]);
       }
       continue;
     }
@@ -350,8 +391,31 @@ function applyCustomAccelerators(items: Electron.MenuItemConstructorOptions[], p
       delete item.accelerator;
     }
     if (!shortcutCatalog.some((e) => e.label === label)) {
-      shortcutCatalog.push({ label, path: [...path, label].join(' › '), defaultAcc: def, acc });
+      const display = displayLabel(item);
+      shortcutCatalog.push({ label, display, path: [...path, display].join(' › '), defaultAcc: def, acc });
     }
+  }
+}
+
+/**
+ * Display text for menu items whose label is a data-derived id (e.g. themes), set while the
+ * template is built. Everything else is translated from its Korean id by `menuLabel`.
+ */
+const menuDisplayOverrides = new WeakMap<Electron.MenuItemConstructorOptions, string>();
+
+function displayLabel(item: Electron.MenuItemConstructorOptions): string {
+  return menuDisplayOverrides.get(item) ?? menuLabel(item.label ?? '');
+}
+
+/**
+ * Final pass after shortcuts are applied: replaces each Korean label id with its display text
+ * in the current UI language. Unmapped labels (file paths, encodings) stay as they are.
+ */
+function translateMenuLabels(items: Electron.MenuItemConstructorOptions[]): void {
+  for (const item of items) {
+    if (item.type === 'separator') continue;
+    if (item.label) item.label = displayLabel(item);
+    if (Array.isArray(item.submenu)) translateMenuLabels(item.submenu as Electron.MenuItemConstructorOptions[]);
   }
 }
 
@@ -366,6 +430,15 @@ function withAcc(
     ...(acc ? { accelerator: acc } : {}),
     ...opts
   };
+}
+
+/** Registers the display text of a menu item whose label is a data-derived id. */
+function withDisplay(
+  item: Electron.MenuItemConstructorOptions,
+  display: string
+): Electron.MenuItemConstructorOptions {
+  menuDisplayOverrides.set(item, display);
+  return item;
 }
 
 async function scanDirectoryTree(dirPath: string, depth = 0, counter = { count: 0 }): Promise<FileTreeNode[]> {
@@ -507,10 +580,10 @@ async function openPathInWindow(win: BrowserWindow | null, filePath: string, enc
     buildMenu();
     void dialog.showMessageBox(win, {
       type: 'warning',
-      title: '파일을 열 수 없음',
-      message: `파일을 열 수 없습니다: ${filePath}`,
+      title: t('file.cannotOpenTitle'),
+      message: t('file.cannotOpen', { path: filePath }),
       detail: err instanceof Error ? err.message : String(err),
-      buttons: ['확인']
+      buttons: [t('dialog.ok')]
     });
   }
 }
@@ -534,13 +607,7 @@ async function ensureThemesDir(): Promise<string> {
   } catch {
     await writeFile(
       readme,
-      [
-        '이 폴더에 .css 파일을 넣으면 [테마] 메뉴에 사용자 테마로 표시됩니다.',
-        '테마 CSS는 기본 테마 위에 덧붙여 적용됩니다. 편집 영역 루트는 #write 입니다.',
-        '예) #write { max-width: 860px; font-family: "Noto Serif KR", serif; }',
-        '    :root { --bg-color: #fdf6e3; --text-color: #333; }',
-        '파일을 추가한 뒤 [테마 → 테마 목록 새로고침]을 누르세요.'
-      ].join('\r\n'),
+      t('theme.readme').split('\n').join('\r\n'),
       'utf8'
     );
   }
@@ -585,8 +652,8 @@ async function openBundledDoc(relPath: string, title: string): Promise<void> {
     void dialog.showMessageBox(target, {
       type: 'info',
       title,
-      message: `${relPath} 파일을 찾을 수 없습니다.`,
-      buttons: ['확인']
+      message: t('file.notFound', { path: relPath }),
+      buttons: [t('dialog.ok')]
     });
   }
 }
@@ -735,25 +802,29 @@ async function toggleSetting(key: keyof AppSettings, value: unknown): Promise<vo
   }
 }
 
-const REOPEN_ENCODINGS: Array<{ label: string; encoding: string }> = [
-  { label: 'UTF-8', encoding: 'utf-8' },
-  { label: 'UTF-16 LE', encoding: 'utf-16le' },
-  { label: 'UTF-16 BE', encoding: 'utf-16be' },
-  { label: '한국어 (EUC-KR / CP949)', encoding: 'euc-kr' },
-  { label: '일본어 (Shift_JIS)', encoding: 'shift_jis' },
-  { label: '중국어 간체 (GB18030)', encoding: 'gb18030' },
-  { label: '중국어 번체 (Big5)', encoding: 'big5' },
-  { label: '서유럽 (Windows-1252)', encoding: 'windows-1252' }
-];
+/** Encodings offered by "Reopen with Encoding" (labels translated at use time). */
+function reopenEncodings(): Array<{ label: string; encoding: string }> {
+  return [
+    { label: 'UTF-8', encoding: 'utf-8' },
+    { label: 'UTF-16 LE', encoding: 'utf-16le' },
+    { label: 'UTF-16 BE', encoding: 'utf-16be' },
+    { label: t('encoding.euckr'), encoding: 'euc-kr' },
+    { label: t('encoding.shiftJis'), encoding: 'shift_jis' },
+    { label: t('encoding.gb18030'), encoding: 'gb18030' },
+    { label: t('encoding.big5'), encoding: 'big5' },
+    { label: t('encoding.windows1252'), encoding: 'windows-1252' }
+  ];
+}
 
 function buildMenu(): void {
   const win = getTargetWindow();
   const ui = getUiState(win);
   const userThemes = cachedUserThemes;
 
+  // Label = Korean guide title (stable shortcut id); translated by translateMenuLabels.
   const helpGuideItems: Electron.MenuItemConstructorOptions[] = HELP_GUIDE_ORDER.map((id, idx) => ({
-    label: HELP_GUIDES[id].title,
-    ...(idx === 0 ? { accelerator: resolveAcc(HELP_GUIDES[id].title, 'F1') } : {}),
+    label: helpGuideCommandId(id),
+    ...(idx === 0 ? { accelerator: resolveAcc(helpGuideCommandId(id), 'F1') } : {}),
     click: () => openHelpGuideWindow(id)
   }));
 
@@ -822,7 +893,7 @@ function buildMenu(): void {
         {
           label: '인코딩 지정하여 다시 열기',
           enabled: ui.hasFile,
-          submenu: REOPEN_ENCODINGS.map((e) => ({
+          submenu: reopenEncodings().map((e) => ({
             label: e.label,
             click: () => sendAction('reloadFromDisk', e.encoding)
           }))
@@ -1282,19 +1353,31 @@ function buildMenu(): void {
     {
       label: '테마',
       submenu: [
-        ...builtinThemes.map(([id, label]) => ({
-          label,
-          type: 'radio' as const,
-          checked: !cachedSettings.customTheme && cachedSettings.theme === id,
-          click: () => sendMenuAction('menu:setTheme', id)
-        })),
+        // Label = Korean THEME_LABELS entry (stable shortcut id); shown as themeLabel(id)
+        ...builtinThemes.map(([id, label]) =>
+          withDisplay(
+            {
+              label,
+              type: 'radio' as const,
+              checked: !cachedSettings.customTheme && cachedSettings.theme === id,
+              click: () => sendMenuAction('menu:setTheme', id)
+            },
+            themeLabel(id)
+          )
+        ),
         ...(userThemes.length > 0 ? [{ type: 'separator' as const }] : []),
-        ...userThemes.map((name) => ({
-          label: `${name} (사용자 테마)`,
-          type: 'radio' as const,
-          checked: cachedSettings.customTheme === name,
-          click: () => sendAction('setCustomTheme', name)
-        })),
+        // Label keeps the Korean "(사용자 테마)" form as the shortcut id; shown translated
+        ...userThemes.map((name) =>
+          withDisplay(
+            {
+              label: `${name} (사용자 테마)`,
+              type: 'radio' as const,
+              checked: cachedSettings.customTheme === name,
+              click: () => sendAction('setCustomTheme', name)
+            },
+            t('theme.userTheme', { name })
+          )
+        ),
         { type: 'separator' },
         {
           label: '테마 폴더 열기',
@@ -1317,8 +1400,8 @@ function buildMenu(): void {
       submenu: [
         ...helpGuideItems,
         { type: 'separator' },
-        { label: '변경 내역 (Change Log)', click: () => void openBundledDoc('CHANGELOG.md', '변경 내역') },
-        { label: 'exe 빌드 안내', click: () => void openBundledDoc('docs/BUILD.md', 'exe 빌드 안내') },
+        { label: '변경 내역 (Change Log)', click: () => void openBundledDoc('CHANGELOG.md', t('help.changelogTitle')) },
+        { label: 'exe 빌드 안내', click: () => void openBundledDoc('docs/BUILD.md', t('help.buildTitle')) },
         { type: 'separator' },
         withAcc('단축키 설정...', undefined, { click: () => sendAction('openSettingsPane', 'shortcuts') }),
         withAcc('환경설정 열기...', undefined, { click: () => sendMenuAction('menu:openSettings') }),
@@ -1334,6 +1417,7 @@ function buildMenu(): void {
 
   shortcutCatalog = [];
   applyCustomAccelerators(template, []);
+  translateMenuLabels(template);
   try {
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   } catch (err) {
@@ -1360,15 +1444,15 @@ async function openMarkdownDialog(
     properties: ['openFile'],
     ...(activePath ? { defaultPath: dirname(activePath) } : {}),
     filters: [
-      { name: '마크다운 문서', extensions: ['md', 'markdown', 'mdown', 'mkd', 'txt'] },
-      { name: '모든 파일', extensions: ['*'] }
+      { name: t('filter.markdown'), extensions: ['md', 'markdown', 'mdown', 'mkd', 'txt'] },
+      { name: t('filter.allFiles'), extensions: ['*'] }
     ]
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const filePath = result.filePaths[0];
   const { text, encoding } = await readTextFile(filePath);
   windowActivePaths.set(targetWin.id, filePath);
-  targetWin.setTitle(`${basename(filePath)} - 마크다운 편집기`);
+  targetWin.setTitle(windowTitle(basename(filePath)));
   noteRecentFile(filePath);
   return { filePath, content: text, encoding };
 }
@@ -1464,10 +1548,10 @@ async function importDocumentWithPandoc(
     properties: ['openFile'],
     filters: [
       {
-        name: '가져오기 지원 문서',
+        name: t('filter.importable'),
         extensions: ['docx', 'epub', 'html', 'htm', 'tex', 'latex', 'rtf', 'odt', 'rst', 'org', 'wiki']
       },
-      { name: '모든 파일', extensions: ['*'] }
+      { name: t('filter.allFiles'), extensions: ['*'] }
     ]
   });
   if (result.canceled || result.filePaths.length === 0) return null;
@@ -1490,10 +1574,10 @@ async function importDocumentWithPandoc(
     const msg = err instanceof Error ? err.message : String(err);
     await dialog.showMessageBox(targetWin, {
       type: 'warning',
-      title: 'Pandoc 필요',
-      message: `${ext} 가져오기를 위해 Pandoc(>= 2.0)이 필요합니다.`,
-      detail: `Pandoc을 설치하거나 환경설정 → 내보내기에서 Pandoc 경로를 지정해 주세요.\n\n오류: ${msg}`,
-      buttons: ['확인']
+      title: t('pandoc.requiredTitle'),
+      message: t('pandoc.importRequired', { ext }),
+      detail: t('pandoc.installHint', { error: msg }),
+      buttons: [t('dialog.ok')]
     });
     return null;
   }
@@ -1512,8 +1596,8 @@ ipcMain.handle(
     let targetPath = payload.saveAs ? null : (payload.filePath ?? null);
     if (!targetPath) {
       const result = await dialog.showSaveDialog(win, {
-        defaultPath: payload.filePath ?? '제목 없음.md',
-        filters: [{ name: '마크다운 문서', extensions: ['md', 'markdown'] }]
+        defaultPath: payload.filePath ?? `${t('file.untitled')}.md`,
+        filters: [{ name: t('filter.markdown'), extensions: ['md', 'markdown'] }]
       });
       if (result.canceled || !result.filePath) return null;
       targetPath = result.filePath;
@@ -1526,7 +1610,7 @@ ipcMain.handle(
     await writeFile(targetPath, outContent, 'utf8');
     markSelfWrite(targetPath);
     windowActivePaths.set(win.id, targetPath);
-    win.setTitle(`${basename(targetPath)} - 마크다운 편집기`);
+    win.setTitle(windowTitle(basename(targetPath)));
     noteRecentFile(targetPath);
     return { filePath: targetPath };
   }
@@ -1537,7 +1621,7 @@ ipcMain.handle('file:setWindowContext', async (evt, payload: { title: string; fi
   if (!win) return;
   const prev = windowActivePaths.get(win.id) ?? null;
   windowActivePaths.set(win.id, payload.filePath);
-  win.setTitle(`${payload.title} - 마크다운 편집기`);
+  win.setTitle(windowTitle(payload.title));
   if (payload.filePath && payload.filePath !== prev) noteRecentFile(payload.filePath);
 });
 
@@ -1546,7 +1630,7 @@ ipcMain.handle('file:pickImage', async (evt) => {
   if (!win) return null;
   const result = await dialog.showOpenDialog(win, {
     properties: ['openFile'],
-    filters: [{ name: '이미지 파일', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }]
+    filters: [{ name: t('filter.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }]
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   return result.filePaths[0];
@@ -1641,7 +1725,7 @@ ipcMain.handle(
   async (evt, payload: { src?: string; dataUrl?: string; fileName?: string }) => {
     const cmdTemplate = cachedSettings.imageUploadCommand.trim();
     if (!cmdTemplate) {
-      return { error: '환경설정 → 이미지에서 업로더 명령(예: picgo upload)을 먼저 설정하세요.' };
+      return { error: t('image.uploaderNotSet') };
     }
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
@@ -1652,7 +1736,7 @@ ipcMain.handle(
     try {
       if (payload.dataUrl) {
         const m = /^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/.exec(payload.dataUrl);
-        if (!m) return { error: '유효하지 않은 이미지 데이터입니다.' };
+        if (!m) return { error: t('image.invalidData') };
         const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-z0-9]/gi, '');
         targetFile = join(tmpdir(), `md-upload-${Date.now()}.${ext || 'png'}`);
         await writeFile(targetFile, Buffer.from(m[2], 'base64'));
@@ -1661,7 +1745,7 @@ ipcMain.handle(
         if (/^https?:/i.test(payload.src)) return { url: payload.src };
         targetFile = isAbsolute(payload.src) ? payload.src : resolve(baseDir, payload.src);
       } else {
-        return { error: '업로드할 이미지가 없습니다.' };
+        return { error: t('image.nothingToUpload') };
       }
 
       const fullCmd = cmdTemplate.includes('{path}')
@@ -1672,9 +1756,9 @@ ipcMain.handle(
       if (urlMatch) {
         return { url: urlMatch[1] };
       }
-      return { error: `업로더 출력에서 URL을 찾지 못했습니다: ${stdout.trim() || stderr.trim()}` };
+      return { error: t('image.noUrlInOutput', { output: stdout.trim() || stderr.trim() }) };
     } catch (err) {
-      return { error: `이미지 업로드 실패: ${err instanceof Error ? err.message : String(err)}` };
+      return { error: t('image.uploadFailed', { error: err instanceof Error ? err.message : String(err) }) };
     } finally {
       if (tempCreated && targetFile) {
         await unlink(targetFile).catch(() => {});
@@ -1712,14 +1796,16 @@ function toDocImageSrc(absPath: string, baseDir: string, activeFile: string | nu
   return activeFile && cachedSettings.imageUseRelativePath ? relative(baseDir, absPath).replace(/\\/g, '/') : absPath;
 }
 
-const IMAGE_FILTERS = [{ name: '이미지 파일', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
+function imageFilters(): Electron.FileFilter[] {
+  return [{ name: t('filter.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
+}
 
 ipcMain.handle('image:moveTo', async (evt, rawSrc: string) => {
-  if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return { error: '웹 이미지는 이동할 수 없습니다.' };
+  if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return { error: t('image.webCannotMove') };
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const { absPath, baseDir, activeFile } = resolveDocImagePath(evt, rawSrc);
-  if (!existsSync(absPath)) return { error: `이미지 파일을 찾을 수 없습니다: ${absPath}` };
-  const opts: Electron.SaveDialogOptions = { title: '이미지 이동 / 이름 바꾸기', defaultPath: absPath, filters: IMAGE_FILTERS };
+  if (!existsSync(absPath)) return { error: t('image.notFound', { path: absPath }) };
+  const opts: Electron.SaveDialogOptions = { title: t('image.moveTitle'), defaultPath: absPath, filters: imageFilters() };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
   let target = res.filePath;
@@ -1749,9 +1835,9 @@ ipcMain.handle('image:saveAs', async (evt, rawSrc: string) => {
   if (local) defaultName = basename(local.absPath);
   else if (isWeb) defaultName = basename(new URL(rawSrc).pathname) || 'image.png';
   const opts: Electron.SaveDialogOptions = {
-    title: '다른 이름으로 이미지 저장',
+    title: t('image.saveAsTitle'),
     defaultPath: join(app.getPath('pictures'), defaultName),
-    filters: IMAGE_FILTERS
+    filters: imageFilters()
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
@@ -1760,11 +1846,11 @@ ipcMain.handle('image:saveAs', async (evt, rawSrc: string) => {
       await copyFile(local.absPath, res.filePath);
     } else if (isData) {
       const m = /^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/.exec(rawSrc);
-      if (!m) return { error: '이미지 데이터를 읽을 수 없습니다.' };
+      if (!m) return { error: t('image.unreadableData') };
       await writeFile(res.filePath, Buffer.from(m[1], 'base64'));
     } else {
       const resp = await net.fetch(rawSrc);
-      if (!resp.ok) return { error: `다운로드 실패: HTTP ${resp.status}` };
+      if (!resp.ok) return { error: t('image.downloadFailed', { status: resp.status }) };
       await writeFile(res.filePath, Buffer.from(await resp.arrayBuffer()));
     }
     return { filePath: res.filePath };
@@ -1813,7 +1899,7 @@ async function renderSvgToImage(payload: GraphicPayload, scale = 2): Promise<Ele
 ipcMain.handle('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
   try {
     const img = await renderSvgToImage(payload);
-    if (img.isEmpty()) return { error: '이미지를 만들 수 없습니다.' };
+    if (img.isEmpty()) return { error: t('image.renderFailed') };
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
     return { ok: true };
   } catch (err) {
@@ -1824,11 +1910,11 @@ ipcMain.handle('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
 ipcMain.handle('graphic:saveAs', async (evt, payload: GraphicPayload) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const opts: Electron.SaveDialogOptions = {
-    title: '다른 이름으로 저장',
+    title: t('file.saveAsTitle'),
     defaultPath: join(app.getPath('pictures'), payload.defaultName || 'diagram.png'),
     filters: [
-      { name: 'PNG 이미지', extensions: ['png'] },
-      { name: 'SVG 벡터 이미지', extensions: ['svg'] }
+      { name: t('filter.png'), extensions: ['png'] },
+      { name: t('filter.svg'), extensions: ['svg'] }
     ]
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
@@ -1893,10 +1979,10 @@ ipcMain.handle('file:read', async (_evt, payload: { filePath: string; encoding?:
 
 ipcMain.handle('file:rename', async (evt, payload: { filePath: string; newName: string }) => {
   const newName = payload.newName.trim();
-  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: '파일 이름에 사용할 수 없는 문자가 있습니다.' };
+  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidFileName') };
   const finalName = extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
   const target = join(dirname(payload.filePath), finalName);
-  if (existsSync(target)) return { error: `이미 같은 이름의 파일이 있습니다: ${finalName}` };
+  if (existsSync(target)) return { error: t('file.fileExists', { name: finalName }) };
   try {
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
@@ -1914,9 +2000,9 @@ ipcMain.handle('file:moveTo', async (evt, payload: { filePath: string }) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
-    title: '다음 위치로 이동',
+    title: t('file.moveToTitle'),
     defaultPath: payload.filePath,
-    filters: [{ name: '마크다운 문서', extensions: ['md', 'markdown'] }]
+    filters: [{ name: t('filter.markdown'), extensions: ['md', 'markdown'] }]
   });
   if (res.canceled || !res.filePath || resolve(res.filePath) === resolve(payload.filePath)) return null;
   try {
@@ -1965,7 +2051,7 @@ ipcMain.handle(
       title: payload.title,
       message: payload.message,
       detail: payload.detail,
-      buttons: ['확인']
+      buttons: [t('dialog.ok')]
     };
     if (win) await dialog.showMessageBox(win, opts);
     else await dialog.showMessageBox(opts);
@@ -1990,13 +2076,13 @@ ipcMain.handle('app:askUnsaved', async (evt, names: string[]) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   const opts: Electron.MessageBoxOptions = {
     type: 'warning',
-    title: '저장되지 않은 변경 사항',
+    title: t('unsaved.title'),
     message:
       names.length === 1
-        ? `"${names[0]}"의 변경 내용을 저장하시겠습니까?`
-        : `저장하지 않은 문서가 ${names.length}개 있습니다. 저장하시겠습니까?`,
-    detail: names.length > 1 ? names.map((n) => `• ${n}`).join('\n') : '저장하지 않으면 변경 내용이 사라집니다.',
-    buttons: ['저장', '저장 안 함', '취소'],
+        ? t('unsaved.messageOne', { name: names[0] })
+        : t('unsaved.messageMany', { count: names.length }),
+    detail: names.length > 1 ? names.map((n) => `• ${n}`).join('\n') : t('unsaved.detail'),
+    buttons: [t('unsaved.save'), t('unsaved.dontSave'), t('dialog.cancel')],
     defaultId: 0,
     cancelId: 2,
     noLink: true
@@ -2064,12 +2150,12 @@ ipcMain.handle('fs:trash', async (evt, targetPath: string) => {
   const name = basename(targetPath);
   const opts: Electron.MessageBoxOptions = {
     type: 'warning',
-    buttons: ['삭제', '취소'],
+    buttons: [t('trash.delete'), t('dialog.cancel')],
     defaultId: 1,
     cancelId: 1,
-    title: '삭제',
-    message: `정말로 "${name}"을(를) 삭제하시겠습니까?`,
-    detail: '휴지통에서 복구할 수 있습니다.'
+    title: t('trash.title'),
+    message: t('trash.confirm', { name }),
+    detail: t('trash.detail')
   };
   const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
   if (res.response !== 0) return { cancelled: true };
@@ -2084,9 +2170,9 @@ ipcMain.handle('fs:trash', async (evt, targetPath: string) => {
 
 ipcMain.handle('folder:createDir', async (_evt, payload: { parentPath: string; name: string }) => {
   const name = payload.name.trim();
-  if (!name || /[\\/:*?"<>|]/.test(name)) return { error: '폴더 이름에 사용할 수 없는 문자가 있습니다.' };
+  if (!name || /[\\/:*?"<>|]/.test(name)) return { error: t('file.invalidFolderName') };
   const target = join(payload.parentPath, name);
-  if (existsSync(target)) return { error: `이미 같은 이름이 있습니다: ${name}` };
+  if (existsSync(target)) return { error: t('file.nameExists', { name }) };
   try {
     await mkdir(target);
     return { dirPath: target };
@@ -2097,17 +2183,17 @@ ipcMain.handle('folder:createDir', async (_evt, payload: { parentPath: string; n
 
 ipcMain.handle('file:renamePath', async (evt, payload: { filePath: string; newName: string }) => {
   const newName = payload.newName.trim();
-  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: '이름에 사용할 수 없는 문자가 있습니다.' };
+  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidName') };
   let isDir = false;
   try {
     isDir = (await stat(payload.filePath)).isDirectory();
   } catch {
-    return { error: '대상을 찾을 수 없습니다.' };
+    return { error: t('file.targetNotFound') };
   }
   const finalName = isDir || extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
   const target = join(dirname(payload.filePath), finalName);
   if (resolve(target) === resolve(payload.filePath)) return { filePath: target };
-  if (existsSync(target)) return { error: `이미 같은 이름이 있습니다: ${finalName}` };
+  if (existsSync(target)) return { error: t('file.nameExists', { name: finalName }) };
   try {
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
@@ -2124,8 +2210,8 @@ ipcMain.handle('file:duplicatePath', async (_evt, filePath: string) => {
   const ext = extname(filePath);
   const stem = basename(filePath, ext);
   const dir = dirname(filePath);
-  let target = join(dir, `${stem} 복사본${ext}`);
-  for (let i = 2; existsSync(target) && i < 1000; i++) target = join(dir, `${stem} 복사본 ${i}${ext}`);
+  let target = join(dir, t('file.copyName', { stem, ext }));
+  for (let i = 2; existsSync(target) && i < 1000; i++) target = join(dir, t('file.copyNameN', { stem, n: i, ext }));
   try {
     await copyFile(filePath, target);
     return { filePath: target };
@@ -2146,7 +2232,7 @@ ipcMain.handle('themes:read', async (_evt, name: string) => {
 });
 
 ipcMain.handle('folder:createFile', async (_evt, payload: { dirPath: string; fileName: string }) => {
-  const safeName = payload.fileName.trim() || '새 문서.md';
+  const safeName = payload.fileName.trim() || `${t('file.newDocument')}.md`;
   const finalName = extname(safeName) ? safeName : `${safeName}.md`;
   const target = join(payload.dirPath, finalName);
   try {
@@ -2236,10 +2322,10 @@ ipcMain.handle('export:html', async (evt, payload: { title: string; html: string
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
   const activeFile = windowActivePaths.get(win.id);
-  const baseName = `${payload.title.replace(/\.[^.]+$/, '') || '문서'}.html`;
+  const baseName = `${payload.title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.html`;
   const result = await dialog.showSaveDialog(win, {
     defaultPath: activeFile ? join(dirname(activeFile), baseName) : baseName,
-    filters: [{ name: 'HTML 문서', extensions: ['html', 'htm'] }]
+    filters: [{ name: t('filter.html'), extensions: ['html', 'htm'] }]
   });
   if (result.canceled || !result.filePath) return null;
   await writeFile(result.filePath, await inlineLocalImages(payload.html), 'utf8');
@@ -2252,10 +2338,10 @@ ipcMain.handle('export:pdf', async (evt, payload: { title: string }) => {
   const result = await dialog.showSaveDialog(win, {
     defaultPath: (() => {
       const activeFile = windowActivePaths.get(win.id);
-      const name = `${payload.title.replace(/\.[^.]+$/, '') || '문서'}.pdf`;
+      const name = `${payload.title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.pdf`;
       return activeFile ? join(dirname(activeFile), name) : name;
     })(),
-    filters: [{ name: 'PDF 문서', extensions: ['pdf'] }]
+    filters: [{ name: t('filter.pdf'), extensions: ['pdf'] }]
   });
   if (result.canceled || !result.filePath) return null;
   const pdfBuffer = await win.webContents.printToPDF({
@@ -2267,13 +2353,14 @@ ipcMain.handle('export:pdf', async (evt, payload: { title: string }) => {
   return { filePath: result.filePath };
 });
 
-const PANDOC_FORMATS: Record<PandocExportFormat, { ext: string; label: string; target: string }> = {
-  docx: { ext: 'docx', label: 'Word 문서', target: 'docx' },
-  epub: { ext: 'epub', label: 'EPUB 전자책', target: 'epub' },
-  latex: { ext: 'tex', label: 'LaTeX 문서', target: 'latex' },
-  rtf: { ext: 'rtf', label: 'RTF 문서', target: 'rtf' },
-  odt: { ext: 'odt', label: 'OpenOffice 문서', target: 'odt' },
-  mediawiki: { ext: 'wiki', label: 'MediaWiki 문서', target: 'mediawiki' }
+/** Pandoc export targets; the display name is `t('exportFormat.<format>')` (translated at use time). */
+const PANDOC_FORMATS: Record<PandocExportFormat, { ext: string; target: string }> = {
+  docx: { ext: 'docx', target: 'docx' },
+  epub: { ext: 'epub', target: 'epub' },
+  latex: { ext: 'tex', target: 'latex' },
+  rtf: { ext: 'rtf', target: 'rtf' },
+  odt: { ext: 'odt', target: 'odt' },
+  mediawiki: { ext: 'wiki', target: 'mediawiki' }
 };
 
 ipcMain.handle('pandoc:check', async () => {
@@ -2292,11 +2379,12 @@ ipcMain.handle(
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     if (!win) return null;
     const spec = PANDOC_FORMATS[payload.format];
-    if (!spec) return { error: `지원하지 않는 내보내기 형식: ${payload.format}` };
+    if (!spec) return { error: t('pandoc.unsupportedFormat', { format: String(payload.format) }) };
+    const formatLabel = t(`exportFormat.${payload.format}` as const);
 
     const saveRes = await dialog.showSaveDialog(win, {
-      defaultPath: `${payload.title.replace(/\.[^.]+$/, '') || '문서'}.${spec.ext}`,
-      filters: [{ name: spec.label, extensions: [spec.ext] }]
+      defaultPath: `${payload.title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.${spec.ext}`,
+      filters: [{ name: formatLabel, extensions: [spec.ext] }]
     });
     if (saveRes.canceled || !saveRes.filePath) return null;
 
@@ -2325,10 +2413,10 @@ ipcMain.handle(
       const msg = err instanceof Error ? err.message : String(err);
       await dialog.showMessageBox(win, {
         type: 'warning',
-        title: 'Pandoc 내보내기 실패',
-        message: `${spec.label} 내보내기를 위해 Pandoc(>= 2.0)이 필요합니다.`,
-        detail: `Pandoc을 설치하거나 환경설정 → 내보내기에서 Pandoc 경로를 지정해 주세요.\n\n오류: ${msg}`,
-        buttons: ['확인']
+        title: t('pandoc.exportFailedTitle'),
+        message: t('pandoc.exportRequired', { format: formatLabel }),
+        detail: t('pandoc.installHint', { error: msg }),
+        buttons: [t('dialog.ok')]
       });
       return { error: msg };
     } finally {
@@ -2405,6 +2493,7 @@ app.whenReady().then(async () => {
     }
   });
   await loadUserSettings();
+  setLocale(resolveSettingsLocale());
   await loadRecentFiles();
   await loadRecentFolders();
   await refreshUserThemes();

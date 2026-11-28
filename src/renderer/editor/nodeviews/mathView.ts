@@ -3,6 +3,7 @@
  * MathJax 4 SVG rendering with floating live preview popover.
  */
 
+import { t } from '../../../shared/i18n';
 import { defaultKeymap, history as cmHistory, historyKeymap } from '@codemirror/commands';
 import { StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
@@ -269,11 +270,11 @@ export class MathBlockView implements NodeView {
     const label = document.createElement('div');
     label.className = 'pm-mathblock-label';
     const labelText = document.createElement('span');
-    labelText.textContent = '수식';
+    labelText.textContent = t('math.label');
     const doneBtn = document.createElement('button');
     doneBtn.type = 'button';
     doneBtn.className = 'pm-mathblock-done';
-    doneBtn.title = '편집 완료 (Esc / Ctrl+Enter)';
+    doneBtn.title = t('math.done');
     doneBtn.textContent = '✓';
     doneBtn.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -309,7 +310,7 @@ export class MathBlockView implements NodeView {
           syntaxHighlighting(lightHighlight),
           cmHistory(),
           CMView.lineWrapping,
-          cmPlaceholder('LaTeX 수식을 입력하세요...'),
+          cmPlaceholder(t('math.placeholder')),
           cmKeymap.of([...this.buildKeymap(), ...historyKeymap, ...defaultKeymap]),
           CMView.updateListener.of((update) => {
             if (update.docChanged && !this.updatingFromPM) {

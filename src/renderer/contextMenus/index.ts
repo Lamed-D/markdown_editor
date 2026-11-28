@@ -5,6 +5,7 @@
  * Clicks on other chrome (toolbar, status bar, blank panes) intentionally show no menu.
  */
 
+import { t } from '../../shared/i18n';
 import type { ContextMenuPayload } from '../../preload/index';
 import type { FileViewMode } from '../../shared/fileView';
 import type { MarkdownEditorController } from '../editor/createEditor';
@@ -93,27 +94,27 @@ export function installContextMenus(host: ContextMenuHost): void {
         uploadImage: async (pos, src) => {
           const res = await api()?.uploadImage({ src });
           if (res?.url) setImageSrc(pos, res.url);
-          else reportError('이미지 업로드', res);
+          else reportError(t('ctx.notify.uploadImage'), res);
         },
         copyImageToFolder: async (pos, src) => {
           const res = await api()?.copyImageToFolder({ src });
           if (res?.src) setImageSrc(pos, res.src);
-          else host.notify('이미지 복사', '이미지를 복사하지 못했습니다.');
+          else host.notify(t('ctx.notify.copyImage'), t('ctx.notify.copyImageFailed'));
         },
         moveImage: async (pos, src) => {
           const res = await api()?.moveImage(src);
           if (res?.src) setImageSrc(pos, res.src);
-          else reportError('이미지 이동', res);
+          else reportError(t('ctx.notify.moveImage'), res);
         },
-        saveImageAs: async (src) => reportError('이미지 저장', await api()?.saveImageAs(src)),
+        saveImageAs: async (src) => reportError(t('ctx.notify.saveImage'), await api()?.saveImageAs(src)),
         copyGraphic: async () => {
           if (!graphic) return;
-          reportError('이미지로 복사', await api()?.copyGraphicAsImage(toStandaloneSvg(graphic.svg)));
+          reportError(t('ctx.notify.copyAsImage'), await api()?.copyGraphicAsImage(toStandaloneSvg(graphic.svg)));
         },
         saveGraphic: async () => {
           if (!graphic) return;
           const name = graphic.kind === 'diagram' ? 'diagram.png' : 'math.png';
-          reportError('다른 이름으로 저장', await api()?.saveGraphicAs({ ...toStandaloneSvg(graphic.svg), defaultName: name }));
+          reportError(t('ctx.notify.saveAs'), await api()?.saveGraphicAs({ ...toStandaloneSvg(graphic.svg), defaultName: name }));
         },
         native: (cmd) => void api()?.nativeEdit(cmd),
         format: host.dispatchFormat,
@@ -126,7 +127,7 @@ export function installContextMenus(host: ContextMenuHost): void {
             document.getElementById(id)?.scrollIntoView({ block: 'start' });
           } else openExternal(href);
         },
-        copyText: (t) => void host.copyText(t),
+        copyText: (text) => void host.copyText(text),
         copyImage: () => void api()?.copyImageAt(payload.x, payload.y),
         revealImage: (src) => void api()?.revealImage(src),
         setImageZoom: (pos, zoom) => editor.setImageAttrs(pos, zoom ? { zoom, useHtml: true } : { zoom: null }),
@@ -175,18 +176,18 @@ export function installContextMenus(host: ContextMenuHost): void {
         openInNewWindow: (p) => void api()?.openFileInNewWindow(p),
         newFile: (dir) => void host.newFileIn(dir),
         newFolder: async (dir) => {
-          const name = await promptName('새 폴더', '폴더 이름', '새 폴더', '만들기');
+          const name = await promptName(t('ctx.notify.newFolder'), t('ctx.notify.folderName'), t('ctx.notify.newFolderDefault'), t('ctx.notify.create'));
           if (!name) return;
           const res = await api()?.createFolder(dir, name);
-          if (res?.error) host.notify('새 폴더', res.error);
+          if (res?.error) host.notify(t('ctx.notify.newFolder'), res.error);
           await host.refreshFolder();
         },
         rename: async (p) => {
-          const name = await promptName('이름 바꾸기', '새 이름', baseName(p), '바꾸기');
+          const name = await promptName(t('ctx.notify.rename'), t('ctx.notify.newName'), baseName(p), t('ctx.notify.renameOk'));
           if (!name || name === baseName(p)) return;
           const res = await api()?.renamePath(p, name);
           if (!res || res.error || !res.filePath) {
-            host.notify('이름 바꾸기 실패', res?.error ?? '알 수 없는 오류');
+            host.notify(t('ctx.notify.renameFailed'), res?.error ?? t('ctx.notify.unknownError'));
             return;
           }
           host.onPathRenamed(p, res.filePath);
@@ -194,14 +195,14 @@ export function installContextMenus(host: ContextMenuHost): void {
         },
         duplicate: async (p) => {
           const res = await api()?.duplicatePath(p);
-          if (res?.error) host.notify('복제 실패', res.error);
+          if (res?.error) host.notify(t('ctx.notify.duplicateFailed'), res.error);
           await host.refreshFolder();
         },
         trash: async (p) => {
           const res = await api()?.trashPath(p);
           if (!res || res.cancelled) return;
           if (res.error) {
-            host.notify('삭제 실패', res.error);
+            host.notify(t('ctx.notify.deleteFailed'), res.error);
             return;
           }
           host.onPathTrashed(p);
@@ -209,13 +210,13 @@ export function installContextMenus(host: ContextMenuHost): void {
         },
         properties: async (p) => {
           const st = await api()?.statFile(p);
-          const lines = [`경로: ${p}`];
+          const lines = [t('ctx.notify.propPath', { path: p })];
           if (st) {
-            lines.push(`크기: ${st.size.toLocaleString()} 바이트`);
-            lines.push(`만든 날짜: ${new Date(st.created).toLocaleString()}`);
-            lines.push(`수정한 날짜: ${new Date(st.modified).toLocaleString()}`);
+            lines.push(t('ctx.notify.propSize', { size: st.size.toLocaleString() }));
+            lines.push(t('ctx.notify.propCreated', { date: new Date(st.created).toLocaleString() }));
+            lines.push(t('ctx.notify.propModified', { date: new Date(st.modified).toLocaleString() }));
           }
-          host.notify('속성', baseName(p), lines.join('\n'));
+          host.notify(t('ctx.notify.properties'), baseName(p), lines.join('\n'));
         },
         copyPath: (p) => void host.copyText(p),
         reveal: (p) => void api()?.revealInFolder(p),
@@ -237,7 +238,7 @@ export function installContextMenus(host: ContextMenuHost): void {
       readOnly: host.isReadOnly(),
       actions: {
         jump: host.jumpToHeading,
-        copyText: (t) => void host.copyText(t),
+        copyText: (text) => void host.copyText(text),
         copyOutline: () => {
           const min = Math.min(...headings.map((h) => h.level));
           void host.copyText(headings.map((h) => `${'  '.repeat(h.level - min)}- ${h.text}`).join('\n'));
@@ -251,7 +252,7 @@ export function installContextMenus(host: ContextMenuHost): void {
 
   const tabMenu = (tabId: string): MenuEntry[] => {
     const tabs = host.getTabs();
-    const tab = tabs.find((t) => t.id === tabId);
+    const tab = tabs.find((x) => x.id === tabId);
     if (!tab) return [];
     return buildTabMenu({
       tab,
@@ -260,12 +261,12 @@ export function installContextMenus(host: ContextMenuHost): void {
       actions: {
         close: host.closeTab,
         closeOthers: (id) => {
-          for (const t of host.getTabs()) if (t.id !== id) host.closeTab(t.id);
+          for (const x of host.getTabs()) if (x.id !== id) host.closeTab(x.id);
         },
         closeRight: (id) => {
           const all = host.getTabs();
-          const idx = all.findIndex((t) => t.id === id);
-          for (const t of all.slice(idx + 1)) host.closeTab(t.id);
+          const idx = all.findIndex((x) => x.id === id);
+          for (const x of all.slice(idx + 1)) host.closeTab(x.id);
         },
         copyPath: (p) => void host.copyText(p),
         reveal: (p) => void api()?.revealInFolder(p),
@@ -292,6 +293,7 @@ export function installContextMenus(host: ContextMenuHost): void {
       return buildSourceMenu({
         hasSelection: Boolean(payload.selectionText),
         readOnly: false,
+        plainInput: true,
         payload,
         shortcut,
         actions: {
@@ -302,7 +304,7 @@ export function installContextMenus(host: ContextMenuHost): void {
           searchWeb: () => undefined,
           exitSource: () => undefined
         }
-      }).filter((e) => !(e.type === 'item' && (e.label.startsWith('소스 코드') || e.label.startsWith('일반 텍스트'))));
+      });
     }
 
     if (target.closest('#source-host')) return host.isSourceMode() ? sourceMenu(payload) : [];

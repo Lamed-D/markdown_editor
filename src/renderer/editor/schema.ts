@@ -3,16 +3,14 @@
  * and inline marks, backed by our self-implemented {@link Schema} and {@link tableNodes}.
  */
 
+import { hasMessage, t } from '../../shared/i18n';
 import { MarkSpec, NodeSpec, Schema, tableNodes } from '../../core/editor';
 
-/** Localized display headers rendered on GitHub-style Callout blocks. */
-export const CALLOUT_LABELS: Record<string, string> = {
-  NOTE: '참고 (NOTE)',
-  TIP: '팁 (TIP)',
-  IMPORTANT: '중요 (IMPORTANT)',
-  WARNING: '주의 (WARNING)',
-  CAUTION: '경고 (CAUTION)'
-};
+/** Localized display header rendered on a GitHub-style Callout block (falls back to the kind). */
+export function calloutLabel(kind: string): string {
+  const key = `callout.${kind}`;
+  return hasMessage(key) ? t(key) : kind;
+}
 
 const baseTableNodes = tableNodes({
   tableGroup: 'block',
@@ -72,7 +70,7 @@ const nodes: Record<string, NodeSpec> = {
     selectable: true,
     parseDOM: [{ tag: 'div[data-toc]' }],
     toDOM() {
-      return ['div', { class: 'pm-block pm-toc', 'data-toc': 'true', contenteditable: 'false' }, '목차'];
+      return ['div', { class: 'pm-block pm-toc', 'data-toc': 'true', contenteditable: 'false' }, t('toc.title')];
     }
   },
 
@@ -131,7 +129,7 @@ const nodes: Record<string, NodeSpec> = {
           class: `pm-block pm-callout pm-callout-${kind.toLowerCase()}`,
           'data-callout': kind
         },
-        ['div', { class: 'pm-callout-title', contenteditable: 'false' }, CALLOUT_LABELS[kind] ?? kind],
+        ['div', { class: 'pm-callout-title', contenteditable: 'false' }, calloutLabel(kind)],
         ['div', { class: 'pm-callout-body' }, 0]
       ];
     }

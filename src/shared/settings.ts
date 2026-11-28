@@ -3,11 +3,15 @@
  * and theme/shortcut definitions shared between Main, Preload, and Renderer.
  */
 
+import { t } from './i18n';
+
 export type ThemeId = 'default' | 'newsprint' | 'night' | 'pixyll' | 'whitey';
 export type FontFamilyPreset = 'default' | 'serif' | 'sansSerif' | 'monospace';
 export type ImageInsertAction = 'none' | 'copy' | 'upload';
 export type LineEnding = 'lf' | 'crlf';
 export type PdfPageSize = 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
+/** UI language preference: `auto` follows the OS display language (Korean → ko, anything else → en). */
+export type LanguageSetting = 'auto' | 'ko' | 'en';
 
 export interface TextReplacementRule {
   from: string;
@@ -15,6 +19,7 @@ export interface TextReplacementRule {
 }
 
 export interface AppSettings {
+  language: LanguageSetting;
   theme: ThemeId;
   fontSize: number;
   fontFamily: FontFamilyPreset;
@@ -48,6 +53,7 @@ export interface AppSettings {
   keyBinding: Record<string, string>;
 }
 
+/** Korean theme names (stable ids for menu shortcuts); use {@link themeLabel} for display. */
 export const THEME_LABELS: Record<ThemeId, string> = {
   default: '기본 (GitHub)',
   newsprint: '세피아 (Newsprint)',
@@ -56,7 +62,13 @@ export const THEME_LABELS: Record<ThemeId, string> = {
   whitey: '화이티 (Whitey)'
 };
 
+/** Theme name in the current UI language (`THEME_LABELS` stays Korean for compatibility). */
+export function themeLabel(id: ThemeId): string {
+  return t(`theme.${id}` as const);
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
+  language: 'auto',
   theme: 'default',
   fontSize: 16,
   fontFamily: 'default',
@@ -132,6 +144,7 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
     return { ...DEFAULT_SETTINGS, keyBinding: {}, textReplacements: [...DEFAULT_SETTINGS.textReplacements] };
   }
   return {
+    language: raw.language === 'ko' || raw.language === 'en' ? raw.language : 'auto',
     theme: normalizeThemeId(raw.theme),
     fontSize:
       typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize)

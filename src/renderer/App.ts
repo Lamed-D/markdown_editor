@@ -4,6 +4,8 @@
  * focus/typewriter/read-only/source modes, theme switching, and draft recovery.
  */
 
+// Must stay the first import: sets the UI language before other modules evaluate.
+import './initLocale';
 import { defaultKeymap, history as cmHistory, historyKeymap, redo as cmRedo, undo as cmUndo } from '@codemirror/commands';
 import { markdown as cmMarkdown } from '@codemirror/lang-markdown';
 import { EditorState as CMState } from '@codemirror/state';
@@ -24,7 +26,8 @@ import {
   type FileSortOptions,
   type FileViewMode
 } from '../shared/fileView';
-import { HELP_GUIDES, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import { getHelpGuide, getSampleDoc, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import { getLocale, isLocale, resolveLocale, t, type Locale } from '../shared/i18n';
 import {
   applyLineEnding,
   DEFAULT_SETTINGS,
@@ -32,9 +35,12 @@ import {
   mergeAppSettings,
   normalizeThemeId,
   pushRecentPath,
+  themeLabel,
   type AppSettings,
+  type LanguageSetting,
   type LineEnding
 } from '../shared/settings';
+import { applyDomI18n } from './i18nDom';
 import type { EditorState } from '../core/editor';
 import { createMarkdownEditor, type EditorAction, type MarkdownEditorController } from './editor/createEditor';
 import { THEME_CHANGED_EVENT } from './editor/nodeviews/codeBlockView';
@@ -86,6 +92,43 @@ interface DraftSnapshot {
 }
 
 const DRAFT_STORAGE_KEY = 'md_editor_unsaved_drafts_v1';
+
+/**
+ * Per-window snapshot of every open tab, written to sessionStorage right before a reload for a UI
+ * language change and consumed on the next boot, so the reload loses no work (dirty or not).
+ */
+const RELOAD_SESSION_KEY = 'md_editor_reload_session_v1';
+
+interface ReloadSessionSnapshot {
+  savedAt: number;
+  activeIndex: number;
+  folderRoot: string | null;
+  /** The "restore drafts" banner was still showing (its drafts are left untouched in localStorage). */
+  pendingDraftBanner?: boolean;
+  tabs: Array<{
+    title: string;
+    filePath: string | null;
+    content: string;
+    dirty: boolean;
+    lineEnding: LineEnding;
+    encoding?: string;
+  }>;
+}
+
+/** Reads and removes the reload snapshot (only honoured when fresh, i.e. written by this reload). */
+function takeReloadSession(): ReloadSessionSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(RELOAD_SESSION_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(RELOAD_SESSION_KEY);
+    const parsed = JSON.parse(raw) as ReloadSessionSnapshot;
+    if (!parsed || !Array.isArray(parsed.tabs)) return null;
+    if (Date.now() - (parsed.savedAt ?? 0) > 60_000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 const FILE_VIEW_MODE_STORAGE_KEY = 'md_editor_file_view_mode_v1';
 const FILE_SORT_STORAGE_KEY = 'md_editor_file_sort_v1';
 
@@ -109,47 +152,15 @@ function readStoredSortMode(): FileSortMode {
   }
 }
 
-const SAMPLE_DOC = `---
-title: 실시간 렌더링 마크다운 에디터
-author: markdown-editor
----
-
-[toc]
-
-# 실시간 렌더링 마크다운 에디터
-
-일반 문단에서는 **굵게**, *기울임*, <u>밑줄</u>, \`인라인 코드\`, ~~취소선~~, ==형광펜==, 위첨자^2^, 아래첨자~2~ 마크다운 기호가 숨겨지고, 커서가 들어가면 즉시 기호가 나타납니다.
-
-한글 IME 입력 테스트: **한글 조합 중**에도 자소가 깨지지 않고 조합 완료 후 마커가 유지됩니다.[^1]
-
-> [!NOTE]
-> \`Ctrl+F\`로 문서 내 찾기/바꾸기, \`Ctrl+Shift+L\`로 파일 트리·개요 사이드바, \`F8\`/\`F9\`로 포커스·타자기 모드를 사용할 수 있습니다.
-
-## 기능 예시
-
-- [x] 실시간 인라인 마커 표시/숨김 (\`**\`, \`*\`, \`\` \` \`\`, \`[텍스트](주소)\`)
-- [x] 다중 탭, 파일 트리·개요 사이드바, HTML/PDF 내보내기
-- [ ] 한글 IME 조합 안전 처리
-
-> 인용문과 [링크 예시](https://example.com), 그리고 인라인 수식 $E = mc^2$도 바로 편집할 수 있습니다.
-
-\`\`\`typescript
-function greet(name: string): string {
-  return \`안녕하세요, \${name}님!\`;
+/** Preferred OS/browser languages, used to resolve the `auto` language setting. */
+function systemLanguages(): string[] {
+  return typeof navigator !== 'undefined' ? [...(navigator.languages ?? []), navigator.language] : [];
 }
-\`\`\`
 
-| 항목 | 정렬 | 비고 |
-| :--- | :---: | ---: |
-| 자체 코어 엔진 | 가운데 | 100 |
-| MathJax 4 | 가운데 | 200 |
-
-$$
-\\int_{0}^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}
-$$
-
-[^1]: 각주 정의도 문서 안에서 바로 편집할 수 있습니다.
-`;
+/** "1분 5초" / "1 min 5 s" (minutes omitted when zero). */
+function formatReadingTime(minutes: number, seconds: number): string {
+  return minutes > 0 ? t('stats.minSec', { min: minutes, sec: seconds }) : t('stats.sec', { sec: seconds });
+}
 
 function baseNameOf(filePath: string): string {
   const parts = filePath.split(/[\\/]/);
@@ -160,27 +171,34 @@ function resolveInitialDocument(): { title: string; label: string; content: stri
   const params = new URLSearchParams(window.location.search);
   const guideParam = params.get('guide');
   if (params.get('blank') === '1') {
-    return { title: '제목 없음.md', label: '제목 없음.md', content: '', isGuide: false };
+    return { title: t('doc.untitled'), label: t('doc.untitled'), content: '', isGuide: false };
   }
   if (isHelpGuideId(guideParam)) {
-    const guide = HELP_GUIDES[guideParam];
-    document.title = `${guide.title} - 마크다운 편집기`;
+    const guide = getHelpGuide(guideParam);
+    document.title = t('doc.windowTitle', { title: guide.title, app: t('app.name') });
     return {
       title: guide.title,
-      label: `도움말 · ${guide.title}`,
+      label: t('help.tabLabel', { title: guide.title }),
       content: guide.content,
       isGuide: true
     };
   }
   return {
-    title: '제목 없음.md',
-    label: '제목 없음.md',
-    content: SAMPLE_DOC,
+    title: t('doc.untitled'),
+    label: t('doc.untitled'),
+    content: getSampleDoc(),
     isGuide: false
   };
 }
 
 function bootstrap(): void {
+  // Translate the static markup first: the tooltip system (installed further below) moves `title`
+  // attributes to `data-tip` on hover, so titles must already be in the UI language by then.
+  applyDomI18n();
+  document.querySelectorAll<HTMLOptionElement>('#set-theme option').forEach((opt) => {
+    opt.textContent = themeLabel(normalizeThemeId(opt.value));
+  });
+
   const writeEl = document.getElementById('write');
   const sourceHost = document.getElementById('source-host');
   const editorScrollEl = document.getElementById('editor-scroll');
@@ -217,25 +235,39 @@ function bootstrap(): void {
   if (!writeEl || !sourceHost) return;
 
   const initialDoc = resolveInitialDocument();
+  // Tabs carried over a reload for a UI language change (see reloadForLocale)
+  const reloadSession = initialDoc.isGuide ? null : takeReloadSession();
   let nextTabId = 1;
   const makeId = () => `tab-${nextTabId++}`;
 
-  const tabs: EditorTab[] = [
-    {
-      id: makeId(),
-      title: initialDoc.title,
-      filePath: null,
-      content: initialDoc.content,
-      dirty: false,
-      isGuide: initialDoc.isGuide,
-      lineEnding: 'lf'
-    }
-  ];
+  const tabs: EditorTab[] = reloadSession && reloadSession.tabs.length > 0
+    ? reloadSession.tabs.map((s) => ({
+        id: makeId(),
+        title: s.title,
+        filePath: s.filePath,
+        content: s.content,
+        dirty: s.dirty,
+        isGuide: false,
+        lineEnding: s.lineEnding === 'crlf' ? 'crlf' : 'lf',
+        encoding: s.encoding
+      }))
+    : [
+        {
+          id: makeId(),
+          title: initialDoc.title,
+          filePath: null,
+          content: initialDoc.content,
+          dirty: false,
+          isGuide: initialDoc.isGuide,
+          lineEnding: 'lf'
+        }
+      ];
   const closedTabs: ClosedTabRecord[] = [];
   let lastExportKind: string | null = null;
   let autoSaveTimer: number | null = null;
   let lastWatchedKey = '';
-  let activeTabId = tabs[0].id;
+  let activeTabId =
+    tabs[Math.min(Math.max(0, Math.trunc(Number(reloadSession?.activeIndex) || 0)), tabs.length - 1)].id;
 
   let isSourceMode = false;
   let sourceCm: CMView | null = null;
@@ -270,10 +302,10 @@ function bootstrap(): void {
 
   const syncWindowContext = (tab: EditorTab) => {
     if (filePathLabel) {
-      filePathLabel.textContent = tab.filePath ?? (tab.isGuide ? `도움말 · ${tab.title}` : tab.title);
+      filePathLabel.textContent = tab.filePath ?? (tab.isGuide ? t('help.tabLabel', { title: tab.title }) : tab.title);
     }
     if (dirtyIndicator) {
-      dirtyIndicator.textContent = tab.dirty ? '● 저장되지 않음' : '';
+      dirtyIndicator.textContent = tab.dirty ? t('status.unsaved') : '';
     }
     void window.editorAPI?.setWindowContext(tab.title, tab.filePath);
     syncUiState();
@@ -365,7 +397,7 @@ function bootstrap(): void {
         closeBtn.type = 'button';
         closeBtn.className = 'tab-close-btn';
         closeBtn.textContent = '×';
-        closeBtn.title = '탭 닫기 (Ctrl+W)';
+        closeBtn.title = t('tab.closeTip');
         closeBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           closeTab(tab.id);
@@ -387,7 +419,7 @@ function bootstrap(): void {
     if (headings.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sidebar-empty';
-      empty.textContent = '문서에 제목이 없습니다.';
+      empty.textContent = t('sidebar.noHeadings');
       outlineListEl.appendChild(empty);
       return;
     }
@@ -417,7 +449,7 @@ function bootstrap(): void {
   const updateStats = () => {
     const stats = editor.getStats();
     if (wordCountLabel) {
-      wordCountLabel.textContent = `${stats.words} 단어 · ${stats.charsNoSpace} 자`;
+      wordCountLabel.textContent = t('status.wordCount', { words: stats.words, chars: stats.charsNoSpace });
     }
     const setText = (id: string, val: string | number) => {
       const el = document.getElementById(id);
@@ -427,7 +459,7 @@ function bootstrap(): void {
     setText('wc-chars-nospace', stats.charsNoSpace);
     setText('wc-chars', stats.chars);
     setText('wc-lines', stats.lines);
-    setText('wc-reading-time', stats.minutes > 0 ? `${stats.minutes}분 ${stats.seconds}초` : `${stats.seconds}초`);
+    setText('wc-reading-time', formatReadingTime(stats.minutes, stats.seconds));
 
     const selSec = document.getElementById('wc-selection-section');
     if (selSec) {
@@ -447,7 +479,7 @@ function bootstrap(): void {
     searchCountEl.textContent = `${current} / ${total}`;
   };
 
-  const editor: MarkdownEditorController = createMarkdownEditor(writeEl, initialDoc.content, {
+  const editor: MarkdownEditorController = createMarkdownEditor(writeEl, getActiveTab().content, {
     scrollContainer: editorScrollEl,
     getActiveFilePath: () => getActiveTab().filePath,
     onChange: (md) => {
@@ -500,7 +532,7 @@ function bootstrap(): void {
         })
       });
       sourceCm.focus();
-      if (btnSourceToggle) btnSourceToggle.textContent = '렌더링 모드 (Ctrl+/)';
+      if (btnSourceToggle) btnSourceToggle.textContent = t('toolbar.renderedMode');
     } else {
       const md = sourceCm ? sourceCm.state.doc.toString() : editor.getMarkdown();
       sourceCm?.destroy();
@@ -512,7 +544,7 @@ function bootstrap(): void {
       updateStats();
       renderOutline();
       editor.view.focus();
-      if (btnSourceToggle) btnSourceToggle.textContent = '소스 코드 모드 (Ctrl+/)';
+      if (btnSourceToggle) btnSourceToggle.textContent = t('toolbar.sourceMode');
     }
     document.getElementById('btn-status-source')?.classList.toggle('is-active', isSourceMode);
     syncUiState();
@@ -600,7 +632,7 @@ function bootstrap(): void {
     const idx = tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
     const target = tabs[idx];
-    if (target.dirty && !window.confirm(`"${target.title}" 문서에 저장하지 않은 변경 사항이 있습니다. 닫으시겠습니까?`)) {
+    if (target.dirty && !window.confirm(t('dialog.closeUnsaved', { title: target.title }))) {
       return;
     }
     if (isSourceMode && tabId === activeTabId) toggleSourceMode();
@@ -612,7 +644,7 @@ function bootstrap(): void {
       }
     }
     if (tabs.length === 1) {
-      target.title = '제목 없음.md';
+      target.title = t('doc.untitled');
       target.filePath = null;
       target.content = '';
       target.dirty = false;
@@ -797,14 +829,14 @@ function bootstrap(): void {
     icon.innerHTML = iconSvg('folderOpen', 30);
     const msg = document.createElement('div');
     msg.className = 'sidebar-empty-msg';
-    msg.textContent = '열린 폴더가 없습니다.';
+    msg.textContent = t('sidebar.noFolder');
     const hint = document.createElement('div');
     hint.className = 'sidebar-empty-hint';
-    hint.textContent = '폴더를 열면 안의 마크다운 문서를 목록이나 트리로 볼 수 있습니다.';
+    hint.textContent = t('sidebar.noFolderHint');
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'sidebar-empty-btn';
-    openBtn.textContent = '폴더 열기...';
+    openBtn.textContent = t('sidebar.openFolder');
     openBtn.addEventListener('click', () => void triggerOpenFolder());
     const recent = document.createElement('div');
     recent.className = 'sidebar-empty-recent';
@@ -813,7 +845,7 @@ function bootstrap(): void {
       if (!folders || folders.length === 0) return;
       const title = document.createElement('div');
       title.className = 'sidebar-empty-recent-title';
-      title.textContent = '최근 위치';
+      title.textContent = t('sidebar.recentLocations');
       recent.appendChild(title);
       for (const dir of folders.slice(0, 5)) {
         const b = document.createElement('button');
@@ -836,8 +868,8 @@ function bootstrap(): void {
   const renderFileTree = () => {
     const footerFolder = document.getElementById('sidebar-footer-folder');
     if (footerFolder) {
-      footerFolder.textContent = currentFolderRoot ? baseNameOf(currentFolderRoot) : '폴더 열기...';
-      footerFolder.title = currentFolderRoot ?? '위치';
+      footerFolder.textContent = currentFolderRoot ? baseNameOf(currentFolderRoot) : t('sidebar.openFolder');
+      footerFolder.title = currentFolderRoot ?? t('sidebar.location');
     }
     document.querySelector('.sidebar-footer')?.classList.toggle('no-folder', !currentFolderRoot);
     if (!fileTreeHostEl) return;
@@ -855,7 +887,7 @@ function bootstrap(): void {
       if (!listEl) {
         const empty = document.createElement('div');
         empty.className = 'sidebar-empty';
-        empty.textContent = '마크다운 파일이 없습니다.';
+        empty.textContent = t('sidebar.noMarkdownFiles');
         fileTreeHostEl.appendChild(empty);
         return;
       }
@@ -869,7 +901,7 @@ function bootstrap(): void {
     if (currentTree.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sidebar-empty';
-      empty.textContent = '마크다운 파일이 없습니다.';
+      empty.textContent = t('sidebar.noMarkdownFiles');
       fileTreeHostEl.appendChild(empty);
       return;
     }
@@ -892,7 +924,7 @@ function bootstrap(): void {
     const statusSidebarBtn = document.getElementById('btn-status-sidebar');
     if (statusSidebarBtn) {
       statusSidebarBtn.innerHTML = iconSvg(visible ? 'chevronLeft' : 'chevronRight', 16);
-      statusSidebarBtn.title = visible ? '사이드바 숨기기 (Ctrl+Shift+L)' : '사이드바 보이기 (Ctrl+Shift+L)';
+      statusSidebarBtn.title = visible ? t('sidebar.hideTip') : t('sidebar.showTip');
     }
     syncUiState();
   };
@@ -913,7 +945,7 @@ function bootstrap(): void {
       if (hits.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'sidebar-empty';
-        empty.textContent = '일치하는 결과가 없습니다.';
+        empty.textContent = t('sidebar.noResults');
         sidebarSearchResultsEl.appendChild(empty);
         return;
       }
@@ -953,7 +985,7 @@ function bootstrap(): void {
     if (matches.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sidebar-empty';
-      empty.textContent = '현재 문서에서 일치하는 결과가 없습니다.';
+      empty.textContent = t('sidebar.noResultsInDoc');
       sidebarSearchResultsEl.appendChild(empty);
       return;
     }
@@ -962,7 +994,7 @@ function bootstrap(): void {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'sidebar-search-hit';
-      item.innerHTML = `<div class="hit-file">현재 문서</div><div class="hit-preview">${escapeHtml(snippet)}</div>`;
+      item.innerHTML = `<div class="hit-file">${escapeHtml(t('sidebar.currentDoc'))}</div><div class="hit-preview">${escapeHtml(snippet)}</div>`;
       item.addEventListener('click', () => {
         if (isSourceMode) toggleSourceMode();
         editor.scrollToPos(m.from - 1);
@@ -1060,7 +1092,7 @@ function bootstrap(): void {
       void window.editorAPI.openHelpGuide(guideId);
       return;
     }
-    const guide = HELP_GUIDES[guideId];
+    const guide = getHelpGuide(guideId);
     openInTab({
       title: guide.title,
       filePath: null,
@@ -1086,8 +1118,10 @@ function bootstrap(): void {
     }
   }
 
-  // Check unsaved draft snapshot
-  if (!initialDoc.isGuide) {
+  // Check unsaved draft snapshot. After a language-change reload the open tabs (including their
+  // unsaved edits) were already restored from the reload snapshot, so the banner is only shown
+  // again when it was still pending (not restored/dismissed) before the reload.
+  if (!initialDoc.isGuide && (!reloadSession || reloadSession.pendingDraftBanner)) {
     try {
       const rawDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
       if (rawDraft) {
@@ -1179,9 +1213,9 @@ function bootstrap(): void {
   const createFileIn = async (dir: string) => {
     if (!window.editorAPI?.createFolderFile) return;
     const res = await showPromptDialog({
-      title: '새 파일',
-      fields: [{ name: 'name', label: '파일 이름', value: '새 문서.md' }],
-      okLabel: '만들기',
+      title: t('dialog.newFile'),
+      fields: [{ name: 'name', label: t('dialog.fileName'), value: t('doc.newFileName') }],
+      okLabel: t('common.create'),
       required: 'name'
     });
     const name = res?.name.trim();
@@ -1194,13 +1228,13 @@ function bootstrap(): void {
   };
   document.getElementById('btn-tree-new-file')?.addEventListener('click', async () => {
     if (!currentFolderRoot || !window.editorAPI?.createFolderFile) {
-      openInTab({ title: '제목 없음.md', filePath: null, content: '' });
+      openInTab({ title: t('doc.untitled'), filePath: null, content: '' });
       return;
     }
     const res = await showPromptDialog({
-      title: '새 파일',
-      fields: [{ name: 'name', label: '파일 이름', value: '새 문서.md' }],
-      okLabel: '만들기',
+      title: t('dialog.newFile'),
+      fields: [{ name: 'name', label: t('dialog.fileName'), value: t('doc.newFileName') }],
+      okLabel: t('common.create'),
       required: 'name'
     });
     const name = res?.name.trim();
@@ -1294,7 +1328,7 @@ function bootstrap(): void {
 
   // Toolbar buttons
   document.getElementById('btn-new-tab')?.addEventListener('click', () => {
-    openInTab({ title: '제목 없음.md', filePath: null, content: '' });
+    openInTab({ title: t('doc.untitled'), filePath: null, content: '' });
   });
   document.getElementById('btn-find')?.addEventListener('click', () => openFindPanel(true));
 
@@ -1328,14 +1362,14 @@ function bootstrap(): void {
   });
   document.getElementById('btn-help-sample')?.addEventListener('click', () => {
     closeHelpMenu();
-    openInTab({ title: '예제 문서.md', filePath: null, content: SAMPLE_DOC });
+    openInTab({ title: t('doc.sample'), filePath: null, content: getSampleDoc() });
   });
   document.getElementById('btn-help-about')?.addEventListener('click', () => {
     closeHelpMenu();
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.3)');
+      window.alert(t('app.about', { version: '0.1.4' }));
     }
   });
 
@@ -1392,31 +1426,31 @@ function bootstrap(): void {
     const a = (name: string, arg?: unknown) => () => void dispatchAction(name, arg);
     openMenu(
       [
-        item('링크...', a('insertLinkByUrl'), { shortcut: 'Ctrl+Alt+K' }),
-        item('웹 이미지 (URL)...', a('insertImageByUrl'), { shortcut: 'Ctrl+Alt+I' }),
-        item('로컬 이미지...', () => void insertImageViaDialog(), { shortcut: 'Ctrl+Shift+I' }),
+        item(t('insert.link'), a('insertLinkByUrl'), { shortcut: 'Ctrl+Alt+K' }),
+        item(t('insert.webImage'), a('insertImageByUrl'), { shortcut: 'Ctrl+Alt+I' }),
+        item(t('insert.localImage'), () => void insertImageViaDialog(), { shortcut: 'Ctrl+Shift+I' }),
         sep(),
-        item('각주', a('insertFootnote')),
-        item('수평선', f('horizontal_rule')),
-        item('인라인 수식', f('inline_math'), { shortcut: 'Ctrl+Shift+E' }),
-        item('인용', f('blockquote'), { shortcut: 'Ctrl+Shift+Q' }),
-        item('작업 목록', f('task_list'), { shortcut: 'Ctrl+Shift+X' }),
-        submenu('알림', [
-          item('노트 (NOTE)', f('callout:NOTE')),
-          item('팁 (TIP)', f('callout:TIP')),
-          item('중요 (IMPORTANT)', f('callout:IMPORTANT')),
-          item('경고 (WARNING)', f('callout:WARNING')),
-          item('주의 (CAUTION)', f('callout:CAUTION'))
+        item(t('insert.footnote'), a('insertFootnote')),
+        item(t('insert.horizontalRule'), f('horizontal_rule')),
+        item(t('insert.inlineMath'), f('inline_math'), { shortcut: 'Ctrl+Shift+E' }),
+        item(t('insert.quote'), f('blockquote'), { shortcut: 'Ctrl+Shift+Q' }),
+        item(t('insert.taskList'), f('task_list'), { shortcut: 'Ctrl+Shift+X' }),
+        submenu(t('insert.callouts'), [
+          item(t('insert.calloutNote'), f('callout:NOTE')),
+          item(t('insert.calloutTip'), f('callout:TIP')),
+          item(t('insert.calloutImportant'), f('callout:IMPORTANT')),
+          item(t('insert.calloutWarning'), f('callout:WARNING')),
+          item(t('insert.calloutCaution'), f('callout:CAUTION'))
         ]),
-        submenu('다이어그램', [
+        submenu(t('insert.diagrams'), [
           item('mermaid', f('diagram:mermaid')),
-          item('시퀀스 (sequence)', f('diagram:sequence')),
-          item('순서도 (flowchart)', f('diagram:flow'))
+          item(t('insert.diagramSequence'), f('diagram:sequence')),
+          item(t('insert.diagramFlow'), f('diagram:flow'))
         ]),
         sep(),
-        item('HTML 블록', f('html_block')),
-        item('YAML 머리말', f('front_matter')),
-        item('주석', a('insertComment'))
+        item(t('insert.htmlBlock'), f('html_block')),
+        item(t('insert.frontMatter'), f('front_matter')),
+        item(t('insert.comment'), a('insertComment'))
       ],
       r.left,
       r.bottom + 4
@@ -1459,7 +1493,7 @@ function bootstrap(): void {
     if (quickOpenFiltered.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sidebar-empty';
-      empty.textContent = '일치하는 문서가 없습니다.';
+      empty.textContent = t('quickOpen.noMatch');
       quickOpenList.appendChild(empty);
       return;
     }
@@ -1492,12 +1526,12 @@ function bootstrap(): void {
     const seenPaths = new Set<string>();
     const candidates: QuickOpenCandidate[] = [];
 
-    for (const t of tabs) {
-      if (t.filePath) seenPaths.add(t.filePath);
+    for (const tab of tabs) {
+      if (tab.filePath) seenPaths.add(tab.filePath);
       candidates.push({
-        title: t.title,
-        subtitle: t.filePath ?? '열린 탭',
-        tabId: t.id
+        title: tab.title,
+        subtitle: tab.filePath ?? t('quickOpen.openTab'),
+        tabId: tab.id
       });
     }
     for (const p of recentFilePaths) {
@@ -1585,6 +1619,7 @@ function bootstrap(): void {
       const el = document.getElementById(id) as HTMLInputElement | null;
       if (el) el.checked = checked;
     };
+    setVal('set-language', currentSettings.language ?? 'auto');
     setVal('set-theme', currentSettings.theme);
     setVal('set-font-family', currentSettings.fontFamily);
     setVal('set-font-size', String(currentSettings.fontSize));
@@ -1631,12 +1666,14 @@ function bootstrap(): void {
   document.getElementById('btn-check-pandoc')?.addEventListener('click', async () => {
     const label = document.getElementById('pandoc-status-label');
     if (!window.editorAPI?.checkPandoc) {
-      if (label) label.textContent = 'Electron 환경에서만 확인 가능합니다.';
+      if (label) label.textContent = t('settings.pandocDesktopOnly');
       return;
     }
     const res = await window.editorAPI.checkPandoc();
     if (label) {
-      label.textContent = res.available ? `연결됨 (${res.version})` : 'Pandoc을 찾을 수 없습니다.';
+      label.textContent = res.available
+        ? t('settings.pandocConnected', { version: res.version ?? '' })
+        : t('settings.pandocNotFound');
     }
   });
   document.getElementById('btn-open-conf-file')?.addEventListener('click', () => {
@@ -1654,12 +1691,16 @@ function bootstrap(): void {
         keyBinding = parsed as Record<string, string>;
       }
     } catch {
-      window.alert('단축키 JSON 형식이 올바르지 않습니다.');
+      window.alert(t('settings.invalidKeyJson'));
       return;
     }
 
     const pickedTheme = getVal('set-theme');
+    const pickedLanguage = getVal('set-language');
+    const language: LanguageSetting = pickedLanguage === 'ko' || pickedLanguage === 'en' ? pickedLanguage : 'auto';
+    const previousLanguage = currentSettings.language ?? 'auto';
     const nextPayload: Partial<AppSettings> = {
+      language,
       theme: normalizeThemeId(pickedTheme),
       ...(pickedTheme !== currentSettings.theme ? { customTheme: '' } : {}),
       fontFamily: getVal('set-font-family') as AppSettings['fontFamily'],
@@ -1695,6 +1736,13 @@ function bootstrap(): void {
       applyAllSettings(merged);
     }
     if (settingsModal) settingsModal.hidden = true;
+    if (language !== previousLanguage) {
+      // Electron: the main process broadcasts `locale:changed` to every window (handled below).
+      // Browser / older preload without that event: reload this window ourselves.
+      if (typeof window.editorAPI?.onLocaleChanged !== 'function') {
+        void reloadForLocale(resolveLocale(language, systemLanguages()));
+      }
+    }
   });
 
   // Mode badges & theme switcher
@@ -1763,7 +1811,7 @@ function bootstrap(): void {
     void window.editorAPI?.newWindow();
   });
   window.editorAPI?.onMenuNewTab(() => {
-    openInTab({ title: '제목 없음.md', filePath: null, content: '' });
+    openInTab({ title: t('doc.untitled'), filePath: null, content: '' });
   });
   window.editorAPI?.onMenuCloseTab(() => closeTab(activeTabId));
   window.editorAPI?.onMenuOpened((file) => {
@@ -1875,7 +1923,7 @@ function bootstrap(): void {
     if (!tab.filePath || !window.editorAPI?.readFile) return;
     const res = await window.editorAPI.readFile(tab.filePath, encoding ?? null);
     if ('error' in res) {
-      notify('다시 불러오기 실패', `파일을 읽을 수 없습니다: ${tab.filePath}`, res.error);
+      notify(t('dialog.reloadFailed'), t('dialog.cannotReadFile', { path: tab.filePath }), res.error);
       return;
     }
     const incoming = normalizeIncoming(res.content);
@@ -1923,8 +1971,8 @@ function bootstrap(): void {
     changeBannerPath = filePath;
     if (changeBannerText) {
       changeBannerText.textContent = deleted
-        ? `"${tab.title}" 파일이 디스크에서 삭제되었거나 이동되었습니다. 저장하면 다시 만들어집니다.`
-        : `"${tab.title}" 파일이 다른 프로그램에서 변경되었습니다. 편집 중인 내용이 있습니다.`;
+        ? t('fileChange.deletedNamed', { title: tab.title })
+        : t('fileChange.changedNamed', { title: tab.title });
     }
     document.getElementById('btn-file-change-reload')?.toggleAttribute('hidden', deleted);
     if (changeBannerEl) changeBannerEl.hidden = false;
@@ -1957,6 +2005,83 @@ function bootstrap(): void {
     void window.editorAPI?.confirmClose();
   });
 
+  // ---- UI language change: reload the window without losing any open tab or unsaved edit ----
+  let reloadingForLocale = false;
+  const reloadForLocale = async (nextLocale?: Locale) => {
+    if (reloadingForLocale) return;
+    let target = nextLocale;
+    if (!target) {
+      let setting: LanguageSetting = currentSettings.language ?? 'auto';
+      try {
+        if (window.editorAPI?.getSettings) setting = (await window.editorAPI.getSettings()).language ?? setting;
+      } catch {
+        // keep the last known setting
+      }
+      target = resolveLocale(setting, systemLanguages());
+    }
+    if (target === getLocale()) return;
+
+    getActiveTab().content = getCurrentMarkdown();
+    const draftBannerPending = Boolean(draftBannerEl && !draftBannerEl.hidden);
+    // Help windows only hold guides; anything the user typed into another tab there is not
+    // covered by draft recovery, so ask for a restart instead of reloading in that case.
+    const hasUserWork = tabs.some((tab) => !tab.isGuide && tab.dirty);
+    if (initialDoc.isGuide && hasUserWork) {
+      notify(t('settings.language'), t('settings.languageRestart'));
+      return;
+    }
+    if (!initialDoc.isGuide) {
+      // Keep every real document; a clean untitled tab holds nothing worth carrying over
+      const kept = tabs.filter((tab) => !tab.isGuide && (tab.dirty || tab.filePath));
+      const activeTab = getActiveTab();
+      const snapshot: ReloadSessionSnapshot = {
+        savedAt: Date.now(),
+        activeIndex: Math.max(0, kept.indexOf(activeTab)),
+        folderRoot: currentFolderRoot,
+        pendingDraftBanner: draftBannerPending,
+        tabs: kept.map((tab) => ({
+          title: tab.title,
+          filePath: tab.filePath,
+          content: tab.content,
+          dirty: tab.dirty,
+          lineEnding: tab.lineEnding,
+          encoding: tab.encoding
+        }))
+      };
+      try {
+        const json = JSON.stringify(snapshot);
+        sessionStorage.setItem(RELOAD_SESSION_KEY, json);
+        if (sessionStorage.getItem(RELOAD_SESSION_KEY) !== json) throw new Error('session storage unavailable');
+      } catch {
+        // Cannot carry the tabs over safely: apply the language on the next start instead
+        notify(t('settings.language'), t('settings.languageRestart'));
+        return;
+      }
+      // Also flush the crash-recovery drafts now (scheduleDraftPersist is debounced), unless an
+      // older draft set is still waiting in the banner — overwriting it would lose those drafts.
+      if (!draftBannerPending) {
+        if (draftSaveTimer !== null) window.clearTimeout(draftSaveTimer);
+        draftSaveTimer = null;
+        try {
+          const unsaved = tabs
+            .filter((tab) => tab.dirty && !tab.isGuide)
+            .map((tab) => ({ title: tab.title, filePath: tab.filePath, content: tab.content }));
+          if (unsaved.length > 0) {
+            localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ savedAt: Date.now(), tabs: unsaved }));
+          }
+        } catch {
+          // The session snapshot above already holds the same content
+        }
+      }
+    }
+    reloadingForLocale = true;
+    // `?lang=` wins in initLocale, so point it at the new language before reloading
+    const url = new URL(window.location.href);
+    url.searchParams.set('lang', target);
+    window.location.replace(url.toString());
+  };
+  window.editorAPI?.onLocaleChanged?.((locale) => void reloadForLocale(isLocale(locale) ? locale : undefined));
+
   const runEditorAction = (action: EditorAction, arg?: unknown): string | null => {
     ensureRenderedView();
     return editor.runAction(action, arg);
@@ -1966,23 +2091,24 @@ function bootstrap(): void {
     const tab = getActiveTab();
     const stats = editor.getStats();
     const lines = [
-      `단어 수: ${stats.words}`,
-      `글자 수: ${stats.chars} (공백 제외 ${stats.charsNoSpace})`,
-      `줄 수: ${stats.lines}`,
-      `예상 읽기 시간: ${stats.minutes > 0 ? `${stats.minutes}분 ` : ''}${stats.seconds}초`,
-      `줄 끝: ${tab.lineEnding === 'crlf' ? 'Windows (CRLF)' : 'Unix (LF)'}`,
-      `인코딩: ${(tab.encoding ?? 'utf-8').toUpperCase()} (저장 시 UTF-8)`
+      t('props.words', { n: stats.words }),
+      t('props.chars', { chars: stats.chars, noSpace: stats.charsNoSpace }),
+      t('props.lines', { n: stats.lines }),
+      t('props.readingTime', { time: formatReadingTime(stats.minutes, stats.seconds) }),
+      t('props.lineEnding', { value: tab.lineEnding === 'crlf' ? 'Windows (CRLF)' : 'Unix (LF)' }),
+      t('props.encoding', { encoding: (tab.encoding ?? 'utf-8').toUpperCase() })
     ];
     if (tab.filePath) {
       const st = await window.editorAPI?.statFile?.(tab.filePath);
-      lines.unshift(`경로: ${tab.filePath}`);
+      lines.unshift(t('props.path', { path: tab.filePath }));
       if (st) {
-        lines.push(`파일 크기: ${st.size.toLocaleString()} 바이트`);
-        lines.push(`만든 날짜: ${new Date(st.created).toLocaleString()}`);
-        lines.push(`수정한 날짜: ${new Date(st.modified).toLocaleString()}`);
+        const locale = getLocale();
+        lines.push(t('props.size', { size: st.size.toLocaleString(locale) }));
+        lines.push(t('props.created', { date: new Date(st.created).toLocaleString(locale) }));
+        lines.push(t('props.modified', { date: new Date(st.modified).toLocaleString(locale) }));
       }
     }
-    notify('문서 속성', tab.title, lines.join('\n'));
+    notify(t('props.title'), tab.title, lines.join('\n'));
   };
 
   const openSettingsPane = async (pane: string) => {
@@ -2001,7 +2127,7 @@ function bootstrap(): void {
     if (headings.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sidebar-empty';
-      empty.textContent = '문서에 제목이 없습니다.';
+      empty.textContent = t('sidebar.noHeadings');
       list.appendChild(empty);
       return;
     }
@@ -2036,12 +2162,12 @@ function bootstrap(): void {
     outlinePopover.className = 'outline-popover';
     const head = document.createElement('div');
     head.className = 'outline-pop-head';
-    head.textContent = '개요';
+    head.textContent = t('sidebar.outline');
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'sb-pop-close';
     close.textContent = '✕';
-    close.title = '닫기 (Esc)';
+    close.title = t('common.closeEsc');
     close.addEventListener('click', closeOutlinePopover);
     head.appendChild(close);
     const list = document.createElement('div');
@@ -2074,7 +2200,7 @@ function bootstrap(): void {
       ]);
     } catch {
       await copyText(text);
-      notify('복사', '서식 있는 복사를 할 수 없어 일반 텍스트로 복사했습니다.');
+      notify(t('notify.copy'), t('notify.richCopyFallback'));
     }
   };
 
@@ -2103,7 +2229,7 @@ function bootstrap(): void {
       case 'copyTable': {
         const text = runEditorAction(action);
         if (text) await copyText(text);
-        else notify('복사', action === 'copyTable' ? '커서가 표 안에 있지 않습니다.' : '커서가 코드 블록 안에 있지 않습니다.');
+        else notify(t('notify.copy'), action === 'copyTable' ? t('notify.notInTable') : t('notify.notInCodeBlock'));
         break;
       }
       case 'copyAsMarkdown':
@@ -2168,29 +2294,29 @@ function bootstrap(): void {
       }
       case 'reloadFromDisk': {
         if (!tab.filePath) break;
-        if (tab.dirty && !window.confirm(`"${tab.title}"의 저장하지 않은 변경 내용을 버리고 디스크에서 다시 불러올까요?`)) break;
+        if (tab.dirty && !window.confirm(t('dialog.reloadDiscard', { title: tab.title }))) break;
         await reloadTabFromDisk(tab, typeof arg === 'string' ? arg : null);
         break;
       }
       case 'duplicate': {
         const md = getCurrentMarkdown();
         const stem = tab.title.replace(/\.[^.]+$/, '');
-        openInTab({ title: `${stem} 사본.md`, filePath: null, content: md, dirty: true });
+        openInTab({ title: t('doc.copyName', { stem }), filePath: null, content: md, dirty: true });
         break;
       }
       case 'rename': {
         if (!tab.filePath || !window.editorAPI?.renameFile) break;
         const answer = await showPromptDialog({
-          title: '이름 바꾸기',
-          fields: [{ name: 'name', label: '새 파일 이름', value: tab.title }],
-          okLabel: '바꾸기',
+          title: t('dialog.rename'),
+          fields: [{ name: 'name', label: t('dialog.newFileName'), value: tab.title }],
+          okLabel: t('dialog.renameOk'),
           required: 'name'
         });
         const name = answer?.name.trim();
         if (!name || name === tab.title) break;
         const res = await window.editorAPI.renameFile(tab.filePath, name);
         if (res.error || !res.filePath) {
-          notify('이름 바꾸기 실패', res.error ?? '알 수 없는 오류');
+          notify(t('dialog.renameFailed'), res.error ?? t('common.unknownError'));
           break;
         }
         tab.filePath = res.filePath;
@@ -2209,7 +2335,7 @@ function bootstrap(): void {
         const res = await window.editorAPI.moveFile(tab.filePath);
         if (!res) break;
         if (res.error || !res.filePath) {
-          notify('이동 실패', res.error ?? '알 수 없는 오류');
+          notify(t('dialog.moveFailed'), res.error ?? t('common.unknownError'));
           break;
         }
         tab.filePath = res.filePath;
@@ -2230,7 +2356,7 @@ function bootstrap(): void {
           else if (kind === 'pdf') await window.editorAPI?.exportPdf(tab.title);
           else await window.editorAPI?.exportPandoc(tab.title, getCurrentMarkdown(), kind as PandocExportFormat);
         } else {
-          notify('이전 설정으로 내보내기', '아직 이 창에서 내보낸 적이 없습니다. [파일 → 내보내기]에서 형식을 먼저 선택하세요.');
+          notify(t('notify.exportPrevious'), t('notify.noPreviousExport'));
         }
         break;
       case 'lineEnding': {
@@ -2263,7 +2389,7 @@ function bootstrap(): void {
       case 'copyTeX': {
         const math = getLastActiveMath();
         if (!math || !math.latex.trim()) {
-          notify('수식 복사', '먼저 복사할 수식을 클릭하세요.');
+          notify(t('notify.copyMath'), t('notify.clickMathFirst'));
           break;
         }
         if (action === 'copyTeX') {
@@ -2271,26 +2397,26 @@ function bootstrap(): void {
         } else {
           const mml = await texToMathML(math.latex, math.display);
           if (mml) await copyText(mml);
-          else notify('MathML로 복사', '수식을 MathML로 변환하지 못했습니다.');
+          else notify(t('notify.copyMathML'), t('notify.mathMLFailed'));
         }
         break;
       }
       case 'codeIndent':
         if (!autoIndentActiveCodeBlock(arg === 'all')) {
-          notify('자동 들여쓰기', '먼저 들여쓸 코드 블록을 클릭하세요.');
+          notify(t('notify.autoIndent'), t('notify.clickCodeFirst'));
         }
         break;
       case 'insertLinkByUrl': {
         ensureRenderedView();
         const selected = editor.getSelectionText();
         const res = await showPromptDialog({
-          title: '링크 삽입',
+          title: t('dialog.insertLink'),
           fields: [
-            { name: 'href', label: 'URL', placeholder: 'https://example.com 또는 ./문서.md 또는 #제목' },
-            { name: 'text', label: '표시할 텍스트', value: selected, placeholder: '비워 두면 URL을 표시' },
-            { name: 'title', label: '제목 (선택)', placeholder: '마우스를 올리면 보이는 설명' }
+            { name: 'href', label: 'URL', placeholder: t('dialog.linkUrlPlaceholder') },
+            { name: 'text', label: t('dialog.linkText'), value: selected, placeholder: t('dialog.linkTextPlaceholder') },
+            { name: 'title', label: t('dialog.linkTitle'), placeholder: t('dialog.linkTitlePlaceholder') }
           ],
-          okLabel: '삽입',
+          okLabel: t('common.insert'),
           required: 'href'
         });
         if (res) editor.insertLink({ href: res.href, text: res.text || undefined, title: res.title });
@@ -2299,15 +2425,15 @@ function bootstrap(): void {
       case 'insertImageByUrl': {
         ensureRenderedView();
         const res = await showPromptDialog({
-          title: '웹 이미지 삽입',
+          title: t('dialog.insertWebImage'),
           fields: [
-            { name: 'src', label: '이미지 URL', placeholder: 'https://example.com/image.png' },
-            { name: 'alt', label: '대체 텍스트', placeholder: '이미지 설명' }
+            { name: 'src', label: t('dialog.imageUrl'), placeholder: 'https://example.com/image.png' },
+            { name: 'alt', label: t('dialog.altText'), placeholder: t('dialog.altPlaceholder') }
           ],
-          okLabel: '삽입',
+          okLabel: t('common.insert'),
           required: 'src'
         });
-        if (res) await editor.insertImageFromSource({ src: res.src.trim(), alt: res.alt.trim() || '이미지' });
+        if (res) await editor.insertImageFromSource({ src: res.src.trim(), alt: res.alt.trim() || t('doc.imageAlt') });
         break;
       }
       case 'toggleOutlinePopover':
@@ -2329,7 +2455,7 @@ function bootstrap(): void {
       case 'openText': {
         const payload = arg as { title?: string; content?: string } | undefined;
         if (payload?.content) {
-          openInTab({ title: payload.title ?? '문서', filePath: null, content: payload.content, isGuide: true });
+          openInTab({ title: payload.title ?? t('doc.generic'), filePath: null, content: payload.content, isGuide: true });
         }
         break;
       }
@@ -2356,7 +2482,7 @@ function bootstrap(): void {
     void window.editorAPI.listUserThemes().then((names) => {
       if (names.length === 0) return;
       const group = document.createElement('optgroup');
-      group.label = '사용자 테마';
+      group.label = t('settings.userThemes');
       for (const name of names) {
         const opt = document.createElement('option');
         opt.value = `user:${name}`;
@@ -2388,10 +2514,10 @@ function bootstrap(): void {
     sbMoreBtn?.classList.remove('is-active');
   };
   const SORT_LABELS: Record<FileSortMode, [string, string, string]> = {
-    natural: ['자연 정렬', '1 → 9', '9 → 1'],
-    name: ['이름순 정렬', 'A → Z', 'Z → A'],
-    modified: ['수정한 날짜순 정렬', '최신 먼저', '오래된 것 먼저'],
-    created: ['만든 날짜순 정렬', '최신 먼저', '오래된 것 먼저']
+    natural: [t('sort.natural'), '1 → 9', '9 → 1'],
+    name: [t('sort.name'), 'A → Z', 'Z → A'],
+    modified: [t('sort.modified'), t('sort.newestFirst'), t('sort.oldestFirst')],
+    created: [t('sort.created'), t('sort.newestFirst'), t('sort.oldestFirst')]
   };
   const syncSortButtons = () => {
     document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn[data-sort]').forEach((b) => {
@@ -2402,14 +2528,14 @@ function bootstrap(): void {
       b.innerHTML = sortIconSvg(mode, reversed, 17);
       const [label, asc, desc] = SORT_LABELS[mode];
       b.removeAttribute('title');
-      b.dataset.tip = active ? `${label} (${reversed ? desc : asc}) · 다시 누르면 순서 반전` : label;
+      b.dataset.tip = active ? t('sort.activeTip', { label, direction: reversed ? desc : asc }) : label;
     });
     const groupBtn = document.getElementById('btn-sort-group');
     if (groupBtn) {
       groupBtn.innerHTML = iconSvg('groupFolders', 17);
       groupBtn.classList.toggle('is-active', fileSortOpts.groupFolders);
       groupBtn.removeAttribute('title');
-      groupBtn.dataset.tip = fileSortOpts.groupFolders ? '폴더별로 묶기 (켜짐)' : '폴더별로 묶기 (꺼짐)';
+      groupBtn.dataset.tip = fileSortOpts.groupFolders ? t('sidebar.groupFoldersOn') : t('sidebar.groupFoldersOff');
     }
   };
   const persistSort = () => {
@@ -2430,6 +2556,8 @@ function bootstrap(): void {
     renderFileTree();
   };
   openFolderAtRef.current = openFolderAt;
+  // Reopen the folder that was open before a language-change reload
+  if (reloadSession?.folderRoot) void openFolderAt(reloadSession.folderRoot);
   const locMenu = document.getElementById('sidebar-location-menu');
   const footerFolderBtn = document.getElementById('sidebar-footer-folder');
   const closeLocMenu = () => {
@@ -2444,7 +2572,7 @@ function bootstrap(): void {
     if (folders.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sb-recent-empty';
-      empty.textContent = '최근에 연 폴더가 없습니다.';
+      empty.textContent = t('sidebar.noRecentFolders');
       host.appendChild(empty);
       return;
     }
@@ -2637,7 +2765,7 @@ function bootstrap(): void {
       if (t.id !== activeTabId) switchToTab(t.id);
       void saveTab(getActiveTab(), true);
     },
-    newTab: () => openInTab({ title: '제목 없음.md', filePath: null, content: '' }),
+    newTab: () => openInTab({ title: t('doc.untitled'), filePath: null, content: '' }),
     canReopenClosed: () => closedTabs.length > 0,
     getHeadings: () => editor.getHeadings(),
     jumpToHeading: (pos) => {
@@ -2749,7 +2877,7 @@ function buildExportHtml(writeEl: HTMLElement, title: string): string {
   const safeTitle = escapeHtml(title.replace(/\.[^.]+$/, ''));
   const fontSize = writeEl.style.fontSize ? `#write { font-size: ${writeEl.style.fontSize}; }` : '';
   return `<!doctype html>
-<html lang="ko" data-theme="${theme}"${userTheme ? ` data-user-theme="${escapeHtml(userTheme)}"` : ''}>
+<html lang="${getLocale()}" data-theme="${theme}"${userTheme ? ` data-user-theme="${escapeHtml(userTheme)}"` : ''}>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />

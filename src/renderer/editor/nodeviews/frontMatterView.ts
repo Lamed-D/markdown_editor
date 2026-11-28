@@ -3,6 +3,7 @@
  * and click-to-edit expansion.
  */
 
+import { t } from '../../../shared/i18n';
 import { DocNode as PMNode, EditorView, NodeView, TextSelection } from '../../../core/editor';
 
 export class FrontMatterView implements NodeView {
@@ -25,11 +26,12 @@ export class FrontMatterView implements NodeView {
 
     const header = document.createElement('div');
     header.className = 'pm-front-matter-header';
-    header.innerHTML = '<span class="pm-md-meta">---</span><span class="pm-front-matter-badge">YAML 말머리</span>';
+    header.innerHTML = '<span class="pm-md-meta">---</span><span class="pm-front-matter-badge"></span>';
+    header.querySelector('.pm-front-matter-badge')!.textContent = t('frontMatter.badge');
 
     this.textarea = document.createElement('textarea');
     this.textarea.className = 'pm-front-matter-textarea';
-    this.textarea.placeholder = 'title: 문서 제목\nauthor: 작성자';
+    this.textarea.placeholder = t('frontMatter.placeholder');
     this.textarea.value = String(node.attrs.yaml ?? '');
     this.syncRows();
 
@@ -51,7 +53,7 @@ export class FrontMatterView implements NodeView {
 
   private renderPreview(): void {
     const raw = String(this.node.attrs.yaml ?? '').trim();
-    this.previewEl.textContent = raw || '(빈 YAML 말머리 - 클릭하여 편집)';
+    this.previewEl.textContent = raw || t('frontMatter.empty');
   }
 
   private bindEvents(): void {

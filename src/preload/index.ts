@@ -120,6 +120,9 @@ export interface EditorAPI {
   onMenuAction: (cb: (action: string, arg?: unknown) => void) => void;
   onQueryClose: (cb: () => void) => void;
   onFileChangedOnDisk: (cb: (info: { filePath: string; deleted: boolean }) => void) => void;
+  /** Fires when the UI language changes (Settings → language); returns an unsubscribe function. */
+  /** Fired after the UI language changed; `locale` is the language the main process resolved ('ko' | 'en'). */
+  onLocaleChanged: (cb: (locale?: string) => void) => () => void;
   // ---- Context menu (HTML menu drawn by the renderer) ----
   onContextMenu: (cb: (payload: ContextMenuPayload) => void) => void;
   nativeEdit: (cmd: 'cut' | 'copy' | 'paste' | 'delete' | 'selectAll') => Promise<void>;
@@ -253,6 +256,13 @@ const api: EditorAPI = {
   },
   onFileChangedOnDisk: (cb) => {
     ipcRenderer.on('file:changedOnDisk', (_e, info: { filePath: string; deleted: boolean }) => cb(info));
+  },
+  onLocaleChanged: (cb) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('locale:changed', listener);
+    return () => {
+      ipcRenderer.removeListener('locale:changed', listener);
+    };
   },
   onContextMenu: (cb) => {
     ipcRenderer.on('context:open', (_e, payload: ContextMenuPayload) => cb(payload));

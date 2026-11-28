@@ -4,6 +4,7 @@
  * anchored above the focused table, backed by our self-implemented table engine.
  */
 
+import { t } from '../../../shared/i18n';
 import {
   addColumnAfter,
   addColumnBefore,
@@ -64,20 +65,20 @@ export function createTableToolbarPlugin(): Plugin {
     bar.style.display = 'none';
 
     const buttons: Array<{ label: string; title: string; run: (v: EditorView) => void }> = [
-      { label: '↑행', title: '행 위로 이동', run: (v) => moveRowUp(v.state, v.dispatch) },
-      { label: '↓행', title: '행 아래로 이동', run: (v) => moveRowDown(v.state, v.dispatch) },
-      { label: '←열', title: '열 왼쪽으로 이동', run: (v) => moveColumnLeft(v.state, v.dispatch) },
-      { label: '→열', title: '열 오른쪽으로 이동', run: (v) => moveColumnRight(v.state, v.dispatch) },
-      { label: '+위행', title: '앞에 행 삽입', run: (v) => addRowBefore(v.state, v.dispatch) },
-      { label: '+아래행', title: '뒤에 행 삽입', run: (v) => addRowAfter(v.state, v.dispatch) },
-      { label: '-행', title: '행 삭제', run: (v) => deleteRow(v.state, v.dispatch) },
-      { label: '+앞열', title: '앞에 열 삽입', run: (v) => addColumnBefore(v.state, v.dispatch) },
-      { label: '+뒤열', title: '뒤에 열 삽입', run: (v) => addColumnAfter(v.state, v.dispatch) },
-      { label: '-열', title: '열 삭제', run: (v) => deleteColumn(v.state, v.dispatch) },
-      { label: '좌', title: '왼쪽 정렬', run: (v) => setColumnAlign('left')(v.state, v.dispatch) },
-      { label: '중', title: '가운데 정렬', run: (v) => setColumnAlign('center')(v.state, v.dispatch) },
-      { label: '우', title: '오른쪽 정렬', run: (v) => setColumnAlign('right')(v.state, v.dispatch) },
-      { label: '표 삭제', title: '표 삭제', run: (v) => deleteTable(v.state, v.dispatch) }
+      { label: t('table.btn.moveRowUp'), title: t('table.moveRowUp'), run: (v) => moveRowUp(v.state, v.dispatch) },
+      { label: t('table.btn.moveRowDown'), title: t('table.moveRowDown'), run: (v) => moveRowDown(v.state, v.dispatch) },
+      { label: t('table.btn.moveColLeft'), title: t('table.moveColLeft'), run: (v) => moveColumnLeft(v.state, v.dispatch) },
+      { label: t('table.btn.moveColRight'), title: t('table.moveColRight'), run: (v) => moveColumnRight(v.state, v.dispatch) },
+      { label: t('table.btn.addRowBefore'), title: t('table.addRowBefore'), run: (v) => addRowBefore(v.state, v.dispatch) },
+      { label: t('table.btn.addRowAfter'), title: t('table.addRowAfter'), run: (v) => addRowAfter(v.state, v.dispatch) },
+      { label: t('table.btn.deleteRow'), title: t('table.deleteRow'), run: (v) => deleteRow(v.state, v.dispatch) },
+      { label: t('table.btn.addColBefore'), title: t('table.addColBefore'), run: (v) => addColumnBefore(v.state, v.dispatch) },
+      { label: t('table.btn.addColAfter'), title: t('table.addColAfter'), run: (v) => addColumnAfter(v.state, v.dispatch) },
+      { label: t('table.btn.deleteCol'), title: t('table.deleteCol'), run: (v) => deleteColumn(v.state, v.dispatch) },
+      { label: t('table.btn.alignLeft'), title: t('table.alignLeft'), run: (v) => setColumnAlign('left')(v.state, v.dispatch) },
+      { label: t('table.btn.alignCenter'), title: t('table.alignCenter'), run: (v) => setColumnAlign('center')(v.state, v.dispatch) },
+      { label: t('table.btn.alignRight'), title: t('table.alignRight'), run: (v) => setColumnAlign('right')(v.state, v.dispatch) },
+      { label: t('table.btn.deleteTable'), title: t('table.deleteTable'), run: (v) => deleteTable(v.state, v.dispatch) }
     ];
 
     const resizeWrap = document.createElement('span');
@@ -87,7 +88,7 @@ export function createTableToolbarPlugin(): Plugin {
     rowsInput.min = '2';
     rowsInput.max = '50';
     rowsInput.className = 'pm-table-dim-input';
-    rowsInput.title = '행 수';
+    rowsInput.title = t('table.rows');
     const sep = document.createElement('span');
     sep.textContent = '×';
     const colsInput = document.createElement('input');
@@ -95,12 +96,12 @@ export function createTableToolbarPlugin(): Plugin {
     colsInput.min = '1';
     colsInput.max = '20';
     colsInput.className = 'pm-table-dim-input';
-    colsInput.title = '열 수';
+    colsInput.title = t('table.cols');
     const applyResizeBtn = document.createElement('button');
     applyResizeBtn.type = 'button';
     applyResizeBtn.className = 'pm-table-toolbar-btn';
-    applyResizeBtn.textContent = '크기';
-    applyResizeBtn.title = '행×열 크기 적용';
+    applyResizeBtn.textContent = t('table.resize');
+    applyResizeBtn.title = t('table.resizeTitle');
     applyResizeBtn.addEventListener('mousedown', (e) => e.preventDefault());
     applyResizeBtn.addEventListener('click', () => {
       const r = Number(rowsInput.value) || 2;

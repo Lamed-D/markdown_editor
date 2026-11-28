@@ -5,6 +5,7 @@
  * code tools → format grid → indent row → Table ▸ / Paragraph ▸ / Insert ▸ → delete block → web search.
  */
 
+import { t } from '../../shared/i18n';
 import type { ContextMenuPayload } from '../../preload/index';
 import type { EditorContextInfo } from '../editor/createEditor';
 import { icons, item, sep, submenu, type MenuEntry } from '../ui/menu';
@@ -62,8 +63,8 @@ function spellingGroup(ctx: EditorMenuContext): MenuEntry[] {
   if (!misspelledWord) return [];
   const out: MenuEntry[] = dictionarySuggestions.length
     ? dictionarySuggestions.slice(0, 6).map((w) => item(w, () => ctx.actions.replaceMisspelling(w)))
-    : [item('(추천 단어 없음)', () => undefined, { disabled: true })];
-  out.push(item(`"${truncate(misspelledWord, 20)}" 사전에 추가`, () => ctx.actions.addWord(misspelledWord)), sep());
+    : [item(t('ctx.spell.noSuggestions'), () => undefined, { disabled: true })];
+  out.push(item(t('ctx.spell.addToDictionary', { word: truncate(misspelledWord, 20) }), () => ctx.actions.addWord(misspelledWord)), sep());
   return out;
 }
 
@@ -71,8 +72,8 @@ function linkGroup(ctx: EditorMenuContext): MenuEntry[] {
   const href = ctx.info.linkHref || ctx.payload.linkURL;
   if (!href || ctx.info.image) return [];
   return [
-    item('링크 열기', () => ctx.actions.openLink(href), { shortcut: 'Ctrl+클릭', disabled: !isWebUrl(href) && !href.startsWith('#') }),
-    item('링크 주소 복사', () => ctx.actions.copyText(href)),
+    item(t('ctx.link.open'), () => ctx.actions.openLink(href), { shortcut: t('ctx.link.ctrlClick'), disabled: !isWebUrl(href) && !href.startsWith('#') }),
+    item(t('ctx.link.copyAddress'), () => ctx.actions.copyText(href)),
     sep()
   ];
 }
@@ -84,41 +85,41 @@ function imageGroup(ctx: EditorMenuContext): MenuEntry[] {
   const ro = ctx.info.readOnly;
   const currentZoom = img.zoom ?? '100%';
   return [
-    item('이미지 위치 열기', () => actions.revealImage(img.src), { disabled: isWebUrl(img.src) }),
-    item('이미지 복사', () => actions.copyImage()),
-    item('이미지 경로 복사', () => actions.copyText(displayImagePath(img.src))),
-    item('다른 이름으로 이미지 저장...', () => actions.saveImageAs(img.src)),
+    item(t('ctx.image.reveal'), () => actions.revealImage(img.src), { disabled: isWebUrl(img.src) }),
+    item(t('ctx.image.copy'), () => actions.copyImage()),
+    item(t('ctx.image.copyPath'), () => actions.copyText(displayImagePath(img.src))),
+    item(t('ctx.image.saveAs'), () => actions.saveImageAs(img.src)),
     sep(),
-    item('이미지 폴더로 복사', () => actions.copyImageToFolder(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
-    item('이미지 이동 / 이름 바꾸기...', () => actions.moveImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
-    item('이미지 업로드', () => actions.uploadImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    item(t('ctx.image.copyToFolder'), () => actions.copyImageToFolder(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    item(t('ctx.image.move'), () => actions.moveImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    item(t('ctx.image.upload'), () => actions.uploadImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
     sep(),
     submenu(
-      '이미지 확대/축소',
+      t('ctx.image.zoom'),
       IMAGE_ZOOM_STEPS.map((z) =>
         item(z, () => actions.setImageZoom(img.pos, z === '100%' ? null : z), { checked: currentZoom === z })
       ),
       { disabled: ro }
     ),
     submenu(
-      '이미지 구문 전환',
+      t('ctx.image.syntax'),
       [
         item('Markdown  ![](…)', () => actions.setImageSyntax(img.pos, false), { checked: !img.useHtml }),
         item('HTML  <img>', () => actions.setImageSyntax(img.pos, true), { checked: img.useHtml })
       ],
       { disabled: ro }
     ),
-    item('이미지 삭제', () => actions.deleteImage(img.pos), { disabled: ro, danger: true }),
+    item(t('ctx.image.delete'), () => actions.deleteImage(img.pos), { disabled: ro, danger: true }),
     sep()
   ];
 }
 
 function graphicGroup(ctx: EditorMenuContext): MenuEntry[] {
   if (!ctx.graphic) return [];
-  const what = ctx.graphic === 'diagram' ? '다이어그램' : '수식';
+  const diagram = ctx.graphic === 'diagram';
   return [
-    item(`${what}을 이미지로 복사`, () => ctx.actions.copyGraphic()),
-    item(`다른 이름으로 ${what} 저장 (PNG / SVG)...`, () => ctx.actions.saveGraphic()),
+    item(t(diagram ? 'ctx.graphic.copyDiagram' : 'ctx.graphic.copyMath'), () => ctx.actions.copyGraphic()),
+    item(t(diagram ? 'ctx.graphic.saveDiagram' : 'ctx.graphic.saveMath'), () => ctx.actions.saveGraphic()),
     sep()
   ];
 }
@@ -126,26 +127,26 @@ function graphicGroup(ctx: EditorMenuContext): MenuEntry[] {
 function copyPasteAsMenu(ctx: EditorMenuContext): MenuEntry {
   const { info, actions, shortcut } = ctx;
   const entries: MenuEntry[] = [
-    item('마크다운으로 복사', () => actions.action('copyAsMarkdown'), { shortcut: shortcut('마크다운으로 복사') }),
-    item('HTML 코드로 복사', () => actions.action('copyAsHtml')),
-    item('테마 스타일 없이 복사', () => actions.action('copyNoTheme')),
-    item('일반 텍스트로 복사', () => actions.action('copyAsPlain')),
-    item('MS Word로 복사', () => actions.action('copyToWord'))
+    item(t('ctx.copyAs.markdown'), () => actions.action('copyAsMarkdown'), { shortcut: shortcut('마크다운으로 복사') }),
+    item(t('ctx.copyAs.html'), () => actions.action('copyAsHtml')),
+    item(t('ctx.copyAs.noTheme'), () => actions.action('copyNoTheme')),
+    item(t('ctx.copyAs.plain'), () => actions.action('copyAsPlain')),
+    item(t('ctx.copyAs.word'), () => actions.action('copyToWord'))
   ];
   if (info.inMath) {
-    entries.push(sep(), item('MathML로 복사', () => actions.action('copyMathML')), item('TeX로 복사', () => actions.action('copyTeX')));
+    entries.push(sep(), item(t('ctx.copyAs.mathml'), () => actions.action('copyMathML')), item(t('ctx.copyAs.tex'), () => actions.action('copyTeX')));
   }
   if (ctx.graphic) {
-    entries.push(sep(), item('이미지로 복사', () => actions.copyGraphic()));
+    entries.push(sep(), item(t('ctx.copyAs.image'), () => actions.copyGraphic()));
   }
   entries.push(
     sep(),
-    item('일반 텍스트로 붙여넣기', () => actions.action('pastePlain'), {
+    item(t('ctx.pastePlain'), () => actions.action('pastePlain'), {
       shortcut: shortcut('일반 텍스트로 붙여넣기'),
       disabled: info.readOnly
     })
   );
-  return submenu('다음으로 복사/붙여넣기', entries);
+  return submenu(t('ctx.copyAs.menu'), entries);
 }
 
 function tableMenu(ctx: EditorMenuContext): MenuEntry[] {
@@ -154,28 +155,28 @@ function tableMenu(ctx: EditorMenuContext): MenuEntry[] {
   const ro = ctx.info.readOnly;
   return [
     submenu(
-      '표',
+      t('ctx.table.menu'),
       [
-        item('위에 행 삽입', () => f('table:addRowBefore')),
-        item('아래에 행 삽입', () => f('table:addRowAfter'), { shortcut: ctx.shortcut('아래에 행 추가') }),
-        item('왼쪽에 열 삽입', () => f('table:addColBefore')),
-        item('오른쪽에 열 삽입', () => f('table:addColAfter')),
+        item(t('ctx.table.insertRowAbove'), () => f('table:addRowBefore')),
+        item(t('ctx.table.insertRowBelow'), () => f('table:addRowAfter'), { shortcut: ctx.shortcut('아래에 행 추가') }),
+        item(t('ctx.table.insertColLeft'), () => f('table:addColBefore')),
+        item(t('ctx.table.insertColRight'), () => f('table:addColAfter')),
         sep(),
-        item('행 위로 이동', () => f('table:moveRowUp'), { shortcut: 'Alt+↑' }),
-        item('행 아래로 이동', () => f('table:moveRowDown'), { shortcut: 'Alt+↓' }),
-        item('열 왼쪽으로 이동', () => f('table:moveColLeft'), { shortcut: 'Alt+←' }),
-        item('열 오른쪽으로 이동', () => f('table:moveColRight'), { shortcut: 'Alt+→' }),
+        item(t('ctx.table.moveRowUp'), () => f('table:moveRowUp'), { shortcut: 'Alt+↑' }),
+        item(t('ctx.table.moveRowDown'), () => f('table:moveRowDown'), { shortcut: 'Alt+↓' }),
+        item(t('ctx.table.moveColLeft'), () => f('table:moveColLeft'), { shortcut: 'Alt+←' }),
+        item(t('ctx.table.moveColRight'), () => f('table:moveColRight'), { shortcut: 'Alt+→' }),
         sep(),
-        item('왼쪽 정렬', () => ctx.actions.setColumnAlign('left')),
-        item('가운데 정렬', () => ctx.actions.setColumnAlign('center')),
-        item('오른쪽 정렬', () => ctx.actions.setColumnAlign('right')),
+        item(t('ctx.table.alignLeft'), () => ctx.actions.setColumnAlign('left')),
+        item(t('ctx.table.alignCenter'), () => ctx.actions.setColumnAlign('center')),
+        item(t('ctx.table.alignRight'), () => ctx.actions.setColumnAlign('right')),
         sep(),
-        item('행 삭제', () => f('table:deleteRow'), { shortcut: ctx.shortcut('행 삭제') }),
-        item('열 삭제', () => f('table:deleteCol')),
+        item(t('ctx.table.deleteRow'), () => f('table:deleteRow'), { shortcut: ctx.shortcut('행 삭제') }),
+        item(t('ctx.table.deleteCol'), () => f('table:deleteCol')),
         sep(),
-        item('표 소스 정렬', () => f('table:togglePretty'), { checked: ctx.info.tablePretty }),
-        item('표 복사 (마크다운)', () => ctx.actions.action('copyTable')),
-        item('표 삭제', () => f('table:deleteTable'), { danger: true })
+        item(t('ctx.table.prettySource'), () => f('table:togglePretty'), { checked: ctx.info.tablePretty }),
+        item(t('ctx.table.copyMarkdown'), () => ctx.actions.action('copyTable')),
+        item(t('ctx.table.delete'), () => f('table:deleteTable'), { danger: true })
       ],
       { disabled: ro }
     )
@@ -185,23 +186,23 @@ function tableMenu(ctx: EditorMenuContext): MenuEntry[] {
 function paragraphMenu(ctx: EditorMenuContext): MenuEntry {
   const { info, actions, shortcut } = ctx;
   const levels = [1, 2, 3, 4, 5, 6].map((n) =>
-    item(`제목 ${n}`, () => actions.format(`heading:${n}`), {
+    item(t('ctx.para.heading', { n }), () => actions.format(`heading:${n}`), {
       shortcut: shortcut(`제목 ${n}`),
       checked: info.blockType === 'heading' && info.headingLevel === n
     })
   );
   return submenu(
-    '문단',
+    t('ctx.para.menu'),
     [
       ...levels,
       sep(),
-      item('본문', () => actions.format('paragraph'), {
+      item(t('ctx.para.paragraph'), () => actions.format('paragraph'), {
         shortcut: shortcut('본문'),
         checked: info.blockType === 'paragraph'
       }),
       sep(),
-      item('제목 수준 올리기', () => actions.format('heading:increase'), { shortcut: shortcut('제목 수준 올리기') }),
-      item('제목 수준 낮추기', () => actions.format('heading:decrease'), { shortcut: shortcut('제목 수준 낮추기') })
+      item(t('ctx.para.increaseHeading'), () => actions.format('heading:increase'), { shortcut: shortcut('제목 수준 올리기') }),
+      item(t('ctx.para.decreaseHeading'), () => actions.format('heading:decrease'), { shortcut: shortcut('제목 수준 낮추기') })
     ],
     { disabled: info.readOnly || info.inCodeBlock || info.inTable }
   );
@@ -211,33 +212,33 @@ function insertMenu(ctx: EditorMenuContext): MenuEntry {
   const { actions, shortcut, info } = ctx;
   const f = actions.format;
   return submenu(
-    '삽입',
+    t('ctx.insert.menu'),
     [
-      item('이미지', () => actions.insertImage(), { shortcut: shortcut('로컬 이미지 삽입...') }),
+      item(t('ctx.insert.image'), () => actions.insertImage(), { shortcut: shortcut('로컬 이미지 삽입...') }),
       sep(),
-      item('표', () => f('table'), { shortcut: shortcut('표 삽입') }),
-      item('코드 펜스', () => f('code_block'), { shortcut: shortcut('코드 펜스') }),
-      item('수식 블록', () => f('math_block'), { shortcut: shortcut('수식 블록') }),
-      submenu('다이어그램', [
+      item(t('ctx.insert.table'), () => f('table'), { shortcut: shortcut('표 삽입') }),
+      item(t('ctx.insert.codeFence'), () => f('code_block'), { shortcut: shortcut('코드 펜스') }),
+      item(t('ctx.insert.mathBlock'), () => f('math_block'), { shortcut: shortcut('수식 블록') }),
+      submenu(t('ctx.insert.diagram'), [
         item('mermaid', () => f('diagram:mermaid')),
-        item('시퀀스 (sequence)', () => f('diagram:sequence')),
-        item('순서도 (flowchart)', () => f('diagram:flow'))
+        item(t('ctx.insert.diagramSequence'), () => f('diagram:sequence')),
+        item(t('ctx.insert.diagramFlow'), () => f('diagram:flow'))
       ]),
-      submenu('알림', [
-        item('노트 (NOTE)', () => f('callout:NOTE')),
-        item('팁 (TIP)', () => f('callout:TIP')),
-        item('중요 (IMPORTANT)', () => f('callout:IMPORTANT')),
-        item('경고 (WARNING)', () => f('callout:WARNING')),
-        item('주의 (CAUTION)', () => f('callout:CAUTION'))
+      submenu(t('ctx.insert.callout'), [
+        item(t('ctx.insert.calloutNote'), () => f('callout:NOTE')),
+        item(t('ctx.insert.calloutTip'), () => f('callout:TIP')),
+        item(t('ctx.insert.calloutImportant'), () => f('callout:IMPORTANT')),
+        item(t('ctx.insert.calloutWarning'), () => f('callout:WARNING')),
+        item(t('ctx.insert.calloutCaution'), () => f('callout:CAUTION'))
       ]),
       sep(),
-      item('각주', () => actions.action('insertFootnote')),
-      item('수평선', () => f('horizontal_rule')),
-      item('목차', () => f('toc')),
-      item('YAML 머리말', () => f('front_matter')),
+      item(t('ctx.insert.footnote'), () => actions.action('insertFootnote')),
+      item(t('ctx.insert.hr'), () => f('horizontal_rule')),
+      item(t('ctx.insert.toc'), () => f('toc')),
+      item(t('ctx.insert.frontMatter'), () => f('front_matter')),
       sep(),
-      item('위에 문단 삽입', () => actions.action('insertParagraph', 'before')),
-      item('아래에 문단 삽입', () => actions.action('insertParagraph', 'after'))
+      item(t('ctx.insert.paragraphAbove'), () => actions.action('insertParagraph', 'before')),
+      item(t('ctx.insert.paragraphBelow'), () => actions.action('insertParagraph', 'after'))
     ],
     { disabled: info.readOnly }
   );
@@ -253,10 +254,10 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
 
   entries.push(
     icons([
-      { icon: 'cut', label: '잘라내기', shortcut: 'Ctrl+X', disabled: !sel || ro, run: () => actions.native('cut') },
-      { icon: 'copy', label: '복사', shortcut: 'Ctrl+C', disabled: !sel, run: () => actions.native('copy') },
-      { icon: 'paste', label: '붙여넣기', shortcut: 'Ctrl+V', disabled: ro, run: () => actions.native('paste') },
-      { icon: 'trash', label: '선택 영역 삭제', disabled: !sel || ro, run: () => actions.native('delete') }
+      { icon: 'cut', label: t('ctx.cut'), shortcut: 'Ctrl+X', disabled: !sel || ro, run: () => actions.native('cut') },
+      { icon: 'copy', label: t('ctx.copy'), shortcut: 'Ctrl+C', disabled: !sel, run: () => actions.native('copy') },
+      { icon: 'paste', label: t('ctx.paste'), shortcut: 'Ctrl+V', disabled: ro, run: () => actions.native('paste') },
+      { icon: 'trash', label: t('ctx.deleteSelection'), disabled: !sel || ro, run: () => actions.native('delete') }
     ]),
     copyPasteAsMenu(ctx)
   );
@@ -264,9 +265,9 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
   if (info.inCodeBlock) {
     entries.push(
       sep(),
-      item('코드 내용 복사', () => actions.action('copyCodeContent'), { shortcut: shortcut('코드 내용 복사') }),
-      item('선택 영역 자동 들여쓰기', () => actions.action('codeIndent', 'selection'), { disabled: ro }),
-      item('전체 코드 자동 들여쓰기', () => actions.action('codeIndent', 'all'), { disabled: ro })
+      item(t('ctx.code.copyContent'), () => actions.action('copyCodeContent'), { shortcut: shortcut('코드 내용 복사') }),
+      item(t('ctx.code.indentSelection'), () => actions.action('codeIndent', 'selection'), { disabled: ro }),
+      item(t('ctx.code.indentAll'), () => actions.action('codeIndent', 'all'), { disabled: ro })
     );
   }
 
@@ -274,32 +275,32 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
     const inline = info.inCodeBlock
       ? []
       : [
-          { icon: 'bold' as const, label: '굵게', shortcut: shortcut('굵게'), active: has('strong'), run: () => actions.format('strong') },
-          { icon: 'italic' as const, label: '기울임', shortcut: shortcut('기울임'), active: has('em'), run: () => actions.format('em') },
-          { icon: 'code' as const, label: '인라인 코드', shortcut: shortcut('코드'), active: has('code'), run: () => actions.format('code') },
-          { icon: 'link' as const, label: '하이퍼링크', shortcut: shortcut('하이퍼링크'), active: has('link'), run: () => actions.format('link') }
+          { icon: 'bold' as const, label: t('ctx.fmt.bold'), shortcut: shortcut('굵게'), active: has('strong'), run: () => actions.format('strong') },
+          { icon: 'italic' as const, label: t('ctx.fmt.italic'), shortcut: shortcut('기울임'), active: has('em'), run: () => actions.format('em') },
+          { icon: 'code' as const, label: t('ctx.fmt.inlineCode'), shortcut: shortcut('코드'), active: has('code'), run: () => actions.format('code') },
+          { icon: 'link' as const, label: t('ctx.fmt.hyperlink'), shortcut: shortcut('하이퍼링크'), active: has('link'), run: () => actions.format('link') }
         ];
     const blocks = info.inCodeBlock || info.inTable
       ? []
       : [
-          { icon: 'quote' as const, label: '인용', shortcut: shortcut('인용'), active: info.inQuote, run: () => actions.format('blockquote') },
+          { icon: 'quote' as const, label: t('ctx.fmt.blockquote'), shortcut: shortcut('인용'), active: info.inQuote, run: () => actions.format('blockquote') },
           {
             icon: 'orderedList' as const,
-            label: '순서 있는 목록',
+            label: t('ctx.fmt.orderedList'),
             shortcut: shortcut('순서 있는 목록'),
             active: info.listType === 'ordered_list',
             run: () => actions.format('ordered_list')
           },
           {
             icon: 'bulletList' as const,
-            label: '순서 없는 목록',
+            label: t('ctx.fmt.bulletList'),
             shortcut: shortcut('순서 없는 목록'),
             active: info.listType === 'bullet_list',
             run: () => actions.format('bullet_list')
           },
           {
             icon: 'taskList' as const,
-            label: '작업 목록',
+            label: t('ctx.fmt.taskList'),
             shortcut: shortcut('작업 목록'),
             active: info.listType === 'task_list',
             run: () => actions.format('task_list')
@@ -309,13 +310,13 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
     if (info.inList) {
       entries.push(
         icons([
-          { icon: 'outdent', label: '내어쓰기', shortcut: shortcut('내어쓰기') ?? 'Shift+Tab', run: () => actions.action('listIndent', -1) },
-          { icon: 'indent', label: '들여쓰기', shortcut: shortcut('들여쓰기') ?? 'Tab', run: () => actions.action('listIndent', 1) }
+          { icon: 'outdent', label: t('ctx.outdent'), shortcut: shortcut('내어쓰기') ?? 'Shift+Tab', run: () => actions.action('listIndent', -1) },
+          { icon: 'indent', label: t('ctx.indent'), shortcut: shortcut('들여쓰기') ?? 'Tab', run: () => actions.action('listIndent', 1) }
         ])
       );
     }
     if (info.listType === 'task_list') {
-      entries.push(item('작업 완료 토글', () => actions.action('task', 'toggle')));
+      entries.push(item(t('ctx.toggleTask'), () => actions.action('task', 'toggle')));
     }
   }
 
@@ -323,12 +324,12 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
 
   if (info.outerBlock && !ro) {
     const block = info.outerBlock;
-    entries.push(sep(), item(`${block.label} 삭제`, () => actions.deleteBlock(block.pos), { danger: true }));
+    entries.push(sep(), item(t('ctx.deleteBlock', { block: block.label }), () => actions.deleteBlock(block.pos), { danger: true }));
   }
 
   const selected = ctx.payload.selectionText.trim();
   if (selected) {
-    entries.push(sep(), item(`Google에서 "${truncate(selected, 18)}" 검색`, () => actions.searchWeb(selected)));
+    entries.push(sep(), item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected)));
   }
   return entries;
 }
@@ -336,6 +337,8 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
 export interface SourceMenuContext {
   hasSelection: boolean;
   readOnly: boolean;
+  /** Plain `<input>` / `<textarea>` (find bar, dialogs): omits Paste as Plain Text and Exit Source Mode. */
+  plainInput?: boolean;
   payload: Pick<ContextMenuPayload, 'selectionText' | 'misspelledWord' | 'dictionarySuggestions'>;
   actions: Pick<EditorMenuActions, 'native' | 'action' | 'replaceMisspelling' | 'addWord' | 'searchWeb'> & {
     exitSource: () => void;
@@ -352,27 +355,30 @@ export function buildSourceMenu(ctx: SourceMenuContext): MenuEntry[] {
     entries.push(
       ...(dictionarySuggestions.length
         ? dictionarySuggestions.slice(0, 6).map((w) => item(w, () => actions.replaceMisspelling(w)))
-        : [item('(추천 단어 없음)', () => undefined, { disabled: true })]),
-      item(`"${truncate(misspelledWord, 20)}" 사전에 추가`, () => actions.addWord(misspelledWord)),
+        : [item(t('ctx.spell.noSuggestions'), () => undefined, { disabled: true })]),
+      item(t('ctx.spell.addToDictionary', { word: truncate(misspelledWord, 20) }), () => actions.addWord(misspelledWord)),
       sep()
     );
   }
   entries.push(
     icons([
-      { icon: 'cut', label: '잘라내기', shortcut: 'Ctrl+X', disabled: !ctx.hasSelection || ctx.readOnly, run: () => actions.native('cut') },
-      { icon: 'copy', label: '복사', shortcut: 'Ctrl+C', disabled: !ctx.hasSelection, run: () => actions.native('copy') },
-      { icon: 'paste', label: '붙여넣기', shortcut: 'Ctrl+V', disabled: ctx.readOnly, run: () => actions.native('paste') },
-      { icon: 'trash', label: '선택 영역 삭제', disabled: !ctx.hasSelection || ctx.readOnly, run: () => actions.native('delete') }
+      { icon: 'cut', label: t('ctx.cut'), shortcut: 'Ctrl+X', disabled: !ctx.hasSelection || ctx.readOnly, run: () => actions.native('cut') },
+      { icon: 'copy', label: t('ctx.copy'), shortcut: 'Ctrl+C', disabled: !ctx.hasSelection, run: () => actions.native('copy') },
+      { icon: 'paste', label: t('ctx.paste'), shortcut: 'Ctrl+V', disabled: ctx.readOnly, run: () => actions.native('paste') },
+      { icon: 'trash', label: t('ctx.deleteSelection'), disabled: !ctx.hasSelection || ctx.readOnly, run: () => actions.native('delete') }
     ]),
-    item('일반 텍스트로 붙여넣기', () => actions.action('pastePlain'), {
-      shortcut: ctx.shortcut('일반 텍스트로 붙여넣기'),
-      disabled: ctx.readOnly
-    }),
-    item('전체 선택', () => actions.native('selectAll'), { shortcut: 'Ctrl+A' }),
-    sep(),
-    item('소스 코드 모드 종료', () => actions.exitSource(), { shortcut: 'Ctrl+/' })
+    ...(ctx.plainInput
+      ? []
+      : [
+          item(t('ctx.pastePlain'), () => actions.action('pastePlain'), {
+            shortcut: ctx.shortcut('일반 텍스트로 붙여넣기'),
+            disabled: ctx.readOnly
+          })
+        ]),
+    item(t('ctx.selectAll'), () => actions.native('selectAll'), { shortcut: 'Ctrl+A' })
   );
+  if (!ctx.plainInput) entries.push(sep(), item(t('ctx.exitSource'), () => actions.exitSource(), { shortcut: 'Ctrl+/' }));
   const selected = ctx.payload.selectionText.trim();
-  if (selected) entries.push(sep(), item(`Google에서 "${truncate(selected, 18)}" 검색`, () => actions.searchWeb(selected)));
+  if (selected) entries.push(sep(), item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected)));
   return entries;
 }

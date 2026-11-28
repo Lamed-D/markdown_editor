@@ -4,6 +4,8 @@
  * uses this instead. IME-safe: Enter while composing Hangul does not submit.
  */
 
+import { t } from '../shared/i18n';
+
 export interface PromptField {
   name: string;
   label: string;
@@ -63,11 +65,11 @@ export function showPromptDialog(options: PromptOptions): Promise<Record<string,
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'toolbar-btn';
-    cancelBtn.textContent = '취소';
+    cancelBtn.textContent = t('common.cancel');
     const okBtn = document.createElement('button');
     okBtn.type = 'button';
     okBtn.className = 'toolbar-btn settings-primary-btn';
-    okBtn.textContent = options.okLabel ?? '확인';
+    okBtn.textContent = options.okLabel ?? t('common.ok');
     actions.append(cancelBtn, okBtn);
     box.appendChild(actions);
 

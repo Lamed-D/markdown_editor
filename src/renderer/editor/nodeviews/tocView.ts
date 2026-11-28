@@ -3,6 +3,7 @@
  * and providing smooth-scroll jump links.
  */
 
+import { t } from '../../../shared/i18n';
 import { DocNode as PMNode, EditorView, NodeView, TextSelection } from '../../../core/editor';
 
 export interface HeadingItem {
@@ -17,7 +18,7 @@ export function extractHeadings(doc: PMNode): HeadingItem[] {
     if (node.type.name === 'heading') {
       headings.push({
         level: Number(node.attrs.level) || 1,
-        text: node.textContent.trim() || '(제목 없음)',
+        text: node.textContent.trim() || t('toc.untitled'),
         pos
       });
       return false;
@@ -41,7 +42,8 @@ export class TocView implements NodeView {
 
     const header = document.createElement('div');
     header.className = 'pm-toc-header';
-    header.innerHTML = '<span class="pm-toc-title">목차</span><span class="pm-md-meta">[toc]</span>';
+    header.innerHTML = '<span class="pm-toc-title"></span><span class="pm-md-meta">[toc]</span>';
+    header.querySelector('.pm-toc-title')!.textContent = t('toc.title');
 
     this.listEl = document.createElement('ul');
     this.listEl.className = 'pm-toc-list';
@@ -57,7 +59,7 @@ export class TocView implements NodeView {
     if (headings.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'pm-toc-empty';
-      empty.textContent = '문서에 제목이 없습니다.';
+      empty.textContent = t('toc.empty');
       this.listEl.appendChild(empty);
       return;
     }

@@ -3,6 +3,7 @@
  * (file, folder, blank area), outline panel and document tabs. Pure functions for testability.
  */
 
+import { t } from '../../shared/i18n';
 import type { FileViewMode } from '../../shared/fileView';
 import { item, sep, type MenuEntry } from '../ui/menu';
 
@@ -37,8 +38,8 @@ export interface SidebarMenuContext {
 
 function viewModeItems(ctx: SidebarMenuContext): MenuEntry[] {
   return [
-    item('문서 목록으로 보기 (리스트뷰)', () => ctx.actions.setViewMode('list'), { checked: ctx.viewMode === 'list' }),
-    item('파일 이름으로 보기 (트리뷰)', () => ctx.actions.setViewMode('tree'), { checked: ctx.viewMode === 'tree' })
+    item(t('ctx.sidebar.viewList'), () => ctx.actions.setViewMode('list'), { checked: ctx.viewMode === 'list' }),
+    item(t('ctx.sidebar.viewTree'), () => ctx.actions.setViewMode('tree'), { checked: ctx.viewMode === 'tree' })
   ];
 }
 
@@ -48,16 +49,16 @@ export function buildSidebarMenu(ctx: SidebarMenuContext): MenuEntry[] {
   if (target.kind === 'file') {
     const p = target.path;
     return [
-      item('열기', () => actions.open(p)),
-      item('새 창에서 열기', () => actions.openInNewWindow(p)),
+      item(t('ctx.sidebar.open'), () => actions.open(p)),
+      item(t('ctx.sidebar.openInNewWindow'), () => actions.openInNewWindow(p)),
       sep(),
-      item('이름 바꾸기...', () => actions.rename(p)),
-      item('복제', () => actions.duplicate(p)),
-      item('삭제', () => actions.trash(p), { danger: true }),
+      item(t('ctx.sidebar.rename'), () => actions.rename(p)),
+      item(t('ctx.sidebar.duplicate'), () => actions.duplicate(p)),
+      item(t('ctx.sidebar.delete'), () => actions.trash(p), { danger: true }),
       sep(),
-      item('속성', () => actions.properties(p)),
-      item('파일 경로 복사', () => actions.copyPath(p)),
-      item('파일 위치 열기', () => actions.reveal(p)),
+      item(t('ctx.sidebar.properties'), () => actions.properties(p)),
+      item(t('ctx.sidebar.copyFilePath'), () => actions.copyPath(p)),
+      item(t('ctx.sidebar.revealFile'), () => actions.reveal(p)),
       sep(),
       ...viewModeItems(ctx)
     ];
@@ -65,33 +66,33 @@ export function buildSidebarMenu(ctx: SidebarMenuContext): MenuEntry[] {
   if (target.kind === 'dir') {
     const p = target.path;
     return [
-      item('새 파일...', () => actions.newFile(p)),
-      item('새 폴더...', () => actions.newFolder(p)),
+      item(t('ctx.sidebar.newFile'), () => actions.newFile(p)),
+      item(t('ctx.sidebar.newFolder'), () => actions.newFolder(p)),
       sep(),
-      item('이름 바꾸기...', () => actions.rename(p)),
-      item('삭제', () => actions.trash(p), { danger: true }),
+      item(t('ctx.sidebar.rename'), () => actions.rename(p)),
+      item(t('ctx.sidebar.delete'), () => actions.trash(p), { danger: true }),
       sep(),
-      item('폴더 경로 복사', () => actions.copyPath(p)),
-      item('탐색기에서 열기', () => actions.reveal(p)),
+      item(t('ctx.sidebar.copyFolderPath'), () => actions.copyPath(p)),
+      item(t('ctx.sidebar.revealInExplorer'), () => actions.reveal(p)),
       sep(),
       ...viewModeItems(ctx)
     ];
   }
   if (!folderRoot) {
-    return [item('폴더 열기...', () => actions.openFolder()), sep(), ...viewModeItems(ctx)];
+    return [item(t('ctx.sidebar.openFolder'), () => actions.openFolder()), sep(), ...viewModeItems(ctx)];
   }
   return [
-    item('새 파일...', () => actions.newFile(folderRoot)),
-    item('새 폴더...', () => actions.newFolder(folderRoot)),
+    item(t('ctx.sidebar.newFile'), () => actions.newFile(folderRoot)),
+    item(t('ctx.sidebar.newFolder'), () => actions.newFolder(folderRoot)),
     sep(),
-    item('검색', () => actions.search()),
-    item('폴더 새로고침', () => actions.refresh()),
+    item(t('ctx.sidebar.search'), () => actions.search()),
+    item(t('ctx.sidebar.refresh'), () => actions.refresh()),
     sep(),
     ...viewModeItems(ctx),
     sep(),
-    item('폴더 경로 복사', () => actions.copyPath(folderRoot)),
-    item('탐색기에서 열기', () => actions.reveal(folderRoot)),
-    item('다른 폴더 열기...', () => actions.openFolder())
+    item(t('ctx.sidebar.copyFolderPath'), () => actions.copyPath(folderRoot)),
+    item(t('ctx.sidebar.revealInExplorer'), () => actions.reveal(folderRoot)),
+    item(t('ctx.sidebar.openOtherFolder'), () => actions.openFolder())
   ];
 }
 
@@ -113,13 +114,13 @@ export function buildOutlineMenu(ctx: OutlineMenuContext): MenuEntry[] {
   const { heading, actions } = ctx;
   return [
     ...(heading
-      ? [item('이 제목으로 이동', () => actions.jump(heading.pos)), item('제목 텍스트 복사', () => actions.copyText(heading.text)), sep()]
+      ? [item(t('ctx.outline.jump'), () => actions.jump(heading.pos)), item(t('ctx.outline.copyHeading'), () => actions.copyText(heading.text)), sep()]
       : []),
-    item('개요를 마크다운 목록으로 복사', () => actions.copyOutline(), { disabled: !ctx.hasHeadings }),
-    item('문서에 목차 삽입', () => actions.insertToc(), { disabled: ctx.readOnly }),
+    item(t('ctx.outline.copyOutline'), () => actions.copyOutline(), { disabled: !ctx.hasHeadings }),
+    item(t('ctx.outline.insertToc'), () => actions.insertToc(), { disabled: ctx.readOnly }),
     sep(),
-    item('개요 팝오버로 보기', () => actions.togglePopover()),
-    item('파일 목록으로 전환', () => actions.showFiles())
+    item(t('ctx.outline.popover'), () => actions.togglePopover()),
+    item(t('ctx.outline.showFiles'), () => actions.showFiles())
   ];
 }
 
@@ -144,21 +145,21 @@ export function buildTabMenu(ctx: TabMenuContext): MenuEntry[] {
   const { tab, actions } = ctx;
   const p = tab.filePath;
   return [
-    item('탭 닫기', () => actions.close(tab.id), { shortcut: 'Ctrl+W', disabled: ctx.tabCount <= 1 }),
-    item('다른 탭 모두 닫기', () => actions.closeOthers(tab.id), { disabled: ctx.tabCount <= 1 }),
-    item('오른쪽 탭 모두 닫기', () => actions.closeRight(tab.id), { disabled: ctx.tabCount <= 1 }),
+    item(t('ctx.tab.close'), () => actions.close(tab.id), { shortcut: 'Ctrl+W', disabled: ctx.tabCount <= 1 }),
+    item(t('ctx.tab.closeOthers'), () => actions.closeOthers(tab.id), { disabled: ctx.tabCount <= 1 }),
+    item(t('ctx.tab.closeRight'), () => actions.closeRight(tab.id), { disabled: ctx.tabCount <= 1 }),
     sep(),
     ...(p
       ? [
-          item('파일 경로 복사', () => actions.copyPath(p)),
-          item('파일 위치 열기', () => actions.reveal(p)),
-          item('이름 바꾸기...', () => actions.rename(tab.id)),
+          item(t('ctx.sidebar.copyFilePath'), () => actions.copyPath(p)),
+          item(t('ctx.sidebar.revealFile'), () => actions.reveal(p)),
+          item(t('ctx.sidebar.rename'), () => actions.rename(tab.id)),
           sep()
         ]
       : []),
-    item('다른 이름으로 저장...', () => actions.saveAs(tab.id), { shortcut: 'Ctrl+Shift+S' }),
+    item(t('ctx.tab.saveAs'), () => actions.saveAs(tab.id), { shortcut: 'Ctrl+Shift+S' }),
     sep(),
-    item('새 탭', () => actions.newTab(), { shortcut: 'Ctrl+T' }),
-    item('닫은 탭 다시 열기', () => actions.reopenClosed(), { shortcut: 'Ctrl+Shift+T', disabled: !ctx.canReopenClosed })
+    item(t('ctx.tab.newTab'), () => actions.newTab(), { shortcut: 'Ctrl+T' }),
+    item(t('ctx.tab.reopenClosed'), () => actions.reopenClosed(), { shortcut: 'Ctrl+Shift+T', disabled: !ctx.canReopenClosed })
   ];
 }

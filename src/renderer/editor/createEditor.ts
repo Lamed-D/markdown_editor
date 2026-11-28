@@ -5,6 +5,7 @@
  * and smart Markdown copy/paste.
  */
 
+import { t, type MessageKey } from '../../shared/i18n';
 import {
   addColumnAfter,
   addColumnBefore,
@@ -116,19 +117,19 @@ export interface MarkdownEditorController {
   destroy: () => void;
 }
 
-/** Block types the context menu can delete as a whole ("%@ 삭제"). */
-export const DELETABLE_BLOCK_LABELS: Record<string, string> = {
-  code_block: '코드 블록',
-  math_block: '수식 블록',
-  html_block: 'HTML 블록',
-  table: '표',
-  blockquote: '인용구',
-  callout: '알림 블록',
-  bullet_list: '목록',
-  ordered_list: '목록',
-  task_list: '작업 목록',
-  toc: '목차',
-  front_matter: 'YAML 머리말'
+/** Block types the context menu can delete as a whole ("Delete {block}") → message key of the block name. */
+export const DELETABLE_BLOCK_LABELS: Record<string, MessageKey> = {
+  code_block: 'block.codeBlock',
+  math_block: 'block.mathBlock',
+  html_block: 'block.htmlBlock',
+  table: 'block.table',
+  blockquote: 'block.blockquote',
+  callout: 'block.callout',
+  bullet_list: 'block.list',
+  ordered_list: 'block.list',
+  task_list: 'block.taskList',
+  toc: 'block.toc',
+  front_matter: 'block.frontMatter'
 };
 
 export interface EditorContextInfo {
@@ -278,12 +279,12 @@ function openLinkEditorPopover(view: EditorView, from: number, to: number): void
   const applyBtn = document.createElement('button');
   applyBtn.type = 'button';
   applyBtn.className = 'pm-link-popover-btn';
-  applyBtn.textContent = '적용';
+  applyBtn.textContent = t('link.apply');
 
   const removeBtn = document.createElement('button');
   removeBtn.type = 'button';
   removeBtn.className = 'pm-link-popover-btn pm-link-popover-remove';
-  removeBtn.textContent = '링크 제거';
+  removeBtn.textContent = t('link.remove');
 
   pop.append(input, applyBtn, removeBtn);
   document.body.appendChild(pop);
@@ -334,7 +335,7 @@ function openLinkEditorPopover(view: EditorView, from: number, to: number): void
 /** Ctrl+K with no selection: inserts placeholder link text and opens the URL editor on it. */
 function insertEmptyLink(view: EditorView): void {
   const { from, to } = view.state.selection;
-  const label = '링크 텍스트';
+  const label = t('template.linkText');
   const tr = view.state.tr.insertText(label, from, to);
   tr.addMark(from, from + label.length, editorSchema.marks.link.create({ href: '', title: '' }));
   tr.setSelection(TextSelection.create(tr.doc, from, from + label.length));
@@ -628,7 +629,7 @@ export function createMarkdownEditor(
           const reader = new FileReader();
           reader.onload = () => {
             if (typeof reader.result === 'string' && !v.isDestroyed) {
-              void insertImageFromSource({ dataUrl: reader.result, alt: '붙여넣은 이미지' });
+              void insertImageFromSource({ dataUrl: reader.result, alt: t('template.pastedImageAlt') });
             }
           };
           reader.readAsDataURL(blob);
@@ -668,7 +669,7 @@ export function createMarkdownEditor(
     const headerCells = Array.from({ length: cols }, (_, i) =>
       editorSchema.nodes.table_header.create(
         null,
-        editorSchema.nodes.paragraph.create(null, editorSchema.text(`제목 ${i + 1}`))
+        editorSchema.nodes.paragraph.create(null, editorSchema.text(t('template.tableHeader', { n: i + 1 })))
       )
     );
     const bodyRows = Array.from({ length: Math.max(1, rows - 1) }, () =>
@@ -718,7 +719,7 @@ export function createMarkdownEditor(
     if (!finalSrc || view.isDestroyed) return;
     const node = editorSchema.nodes.image.create({
       src: finalSrc,
-      alt: payload.alt ?? '이미지'
+      alt: payload.alt ?? t('template.imageAlt')
     });
     view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
     view.focus();
@@ -849,19 +850,19 @@ export function createMarkdownEditor(
           view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
         }
       } else if (command === 'diagram:mermaid') {
-        const sample = 'graph LR\n  A[시작] --> B{조건}\n  B -->|예| C[완료]\n  B -->|아니오| D[재시도]';
+        const sample = t('template.mermaid');
         const node = editorSchema.nodes.code_block.create({ language: 'mermaid' }, editorSchema.text(sample));
         view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
       } else if (command === 'diagram:sequence') {
-        const sample = 'Alice->Bob: 안녕하세요!\nNote right of Bob: 생각 중\nBob-->Alice: 반갑습니다!';
+        const sample = t('template.sequence');
         const node = editorSchema.nodes.code_block.create({ language: 'sequence' }, editorSchema.text(sample));
         view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
       } else if (command === 'diagram:flow') {
-        const sample = 'st=>start: 시작\nop=>operation: 작업 처리\ncond=>condition: 성공?\ne=>end: 종료\n\nst->op->cond\ncond(yes)->e\ncond(no)->op';
+        const sample = t('template.flow');
         const node = editorSchema.nodes.code_block.create({ language: 'flow' }, editorSchema.text(sample));
         view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
       } else if (command === 'html_block') {
-        const sample = '<div style="padding: 8px 12px; border-left: 3px solid #2563eb; background: #eff6ff;">\n  HTML / 비디오 / 임베드 블록\n</div>';
+        const sample = `<div style="padding: 8px 12px; border-left: 3px solid #2563eb; background: #eff6ff;">\n  ${t('template.htmlBlock')}\n</div>`;
         const node = editorSchema.nodes.html_block.create({ html: sample });
         view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
       } else if (command === 'math_block') {
@@ -926,7 +927,7 @@ export function createMarkdownEditor(
       } else if (command === 'front_matter') {
         const first = view.state.doc.firstChild;
         if (first?.type.name !== 'front_matter') {
-          const fm = editorSchema.nodes.front_matter.create({ yaml: 'title: 새 문서' });
+          const fm = editorSchema.nodes.front_matter.create({ yaml: `title: ${t('template.frontMatterTitle')}` });
           view.dispatch(view.state.tr.insert(0, fm).scrollIntoView());
         }
       } else if (command.startsWith('callout:')) {
@@ -1106,7 +1107,7 @@ export function createMarkdownEditor(
         view.dispatch(tr.scrollIntoView());
       } else if (action === 'insertComment') {
         if (isReadOnly) return null;
-        const inner = state.selection.empty ? ' 주석 ' : ` ${state.doc.textBetween(from, to, ' ')} `;
+        const inner = state.selection.empty ? ` ${t('template.comment')} ` : ` ${state.doc.textBetween(from, to, ' ')} `;
         const node = editorSchema.nodes.html_inline.create({ html: `<!--${inner}-->` });
         view.dispatch(state.tr.replaceSelectionWith(node).scrollIntoView());
       } else if (action === 'copyCodeContent') {
@@ -1164,10 +1165,10 @@ export function createMarkdownEditor(
       let outerBlock: EditorContextInfo['outerBlock'] = null;
       if (blockHit && DELETABLE_BLOCK_LABELS[blockHit.node.type.name]) {
         const name = blockHit.node.type.name;
-        outerBlock = { name, label: DELETABLE_BLOCK_LABELS[name], pos: blockHit.pos };
+        outerBlock = { name, label: t(DELETABLE_BLOCK_LABELS[name]), pos: blockHit.pos };
       } else {
         const a = ancestors.find((x) => DELETABLE_BLOCK_LABELS[x.name]);
-        if (a) outerBlock = { name: a.name, label: DELETABLE_BLOCK_LABELS[a.name], pos: a.pos };
+        if (a) outerBlock = { name: a.name, label: t(DELETABLE_BLOCK_LABELS[a.name]), pos: a.pos };
       }
 
       const markSet = empty

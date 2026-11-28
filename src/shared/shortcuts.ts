@@ -7,9 +7,11 @@
 
 /** One customizable menu command, as reported by the main process. */
 export interface ShortcutEntry {
-  /** Menu label; the key used in `keyBinding`. */
+  /** Stable command id (the Korean menu label); the key used in `keyBinding`. */
   label: string;
-  /** Menu path for display, e.g. "파일 › 저장". */
+  /** Label shown in the UI (translated); falls back to `label`. */
+  display?: string;
+  /** Menu path for display in the current UI language, e.g. "파일 › 저장" / "File › Save". */
   path: string;
   /** Built-in accelerator ('' when the command has none). */
   defaultAcc: string;
