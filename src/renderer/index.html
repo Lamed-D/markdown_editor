@@ -15,11 +15,13 @@
           <button id="btn-open-folder" class="toolbar-btn" type="button" title="폴더 열기 (Ctrl+Shift+O)">폴더</button>
           <button id="btn-save" class="toolbar-btn" type="button" title="저장 (Ctrl+S)">저장</button>
           <span class="toolbar-sep"></span>
-          <button id="btn-table" class="toolbar-btn" type="button">표</button>
-          <button id="btn-code" class="toolbar-btn" type="button">코드</button>
-          <button id="btn-math" class="toolbar-btn" type="button">수식</button>
-          <button id="btn-image" class="toolbar-btn" type="button">이미지</button>
-          <button id="btn-toc" class="toolbar-btn" type="button">목차</button>
+          <button id="btn-table" class="toolbar-btn" type="button" title="표 삽입">표</button>
+          <button id="btn-code" class="toolbar-btn" type="button" title="코드 블록 삽입">코드</button>
+          <button id="btn-math" class="toolbar-btn" type="button" title="수식 블록 삽입">수식</button>
+          <button id="btn-image" class="toolbar-btn" type="button" title="이미지 삽입 (Ctrl+Shift+I)">이미지</button>
+          <button id="btn-toc" class="toolbar-btn" type="button" title="목차 삽입">목차</button>
+          <button id="btn-link" class="toolbar-btn" type="button" title="링크 삽입 (Ctrl+K)">링크</button>
+          <button id="btn-insert-more" class="toolbar-btn" type="button" title="더 많은 삽입" aria-haspopup="true">삽입 ▾</button>
         </div>
         <div class="app-toolbar-right">
           <span id="dirty-indicator" class="dirty-indicator"></span>
@@ -100,14 +102,14 @@
           <!-- sidebar footer: ＋ / folder name / ⋮ / outline toggle -->
           <div class="sidebar-footer">
             <button id="btn-tree-new-file" class="sb-icon-btn" type="button" title="새 파일" data-icon="plus">＋</button>
-            <button id="sidebar-footer-folder" class="sb-folder-name" type="button" title="폴더 열기">폴더 열기</button>
+            <button id="sidebar-footer-folder" class="sb-folder-name" type="button" title="위치" aria-haspopup="true">폴더 열기...</button>
             <button id="btn-sb-more" class="sb-icon-btn" type="button" title="더 보기" aria-haspopup="true" data-icon="more">⋮</button>
             <button id="btn-sb-outline" class="sb-icon-btn" type="button" title="개요 / 파일 전환" data-icon="outline">☰</button>
 
             <div id="sidebar-more-menu" class="sb-popover" role="menu" hidden>
               <div class="sb-pop-head">
                 <span class="sb-pop-title">동작</span>
-                <button id="btn-sb-more-close" class="sb-pop-close" type="button" title="닫기">✕</button>
+                <button id="btn-sb-more-close" class="sb-pop-close" type="button" title="사이드바 메뉴 닫기" data-icon="closeCircle">✕</button>
               </div>
               <button class="sb-pop-item" type="button" data-sb-action="newFile">새 파일</button>
               <button class="sb-pop-item" type="button" data-sb-action="search">검색</button>
@@ -118,15 +120,27 @@
               <div class="sb-pop-row">
                 <span class="sb-pop-title">정렬</span>
                 <span class="sb-sort-btns">
-                  <button class="sb-sort-btn" type="button" data-sort="natural" title="자연 정렬 (숫자 인식)">1‥9</button>
-                  <button class="sb-sort-btn" type="button" data-sort="name" title="이름순">A‥Z</button>
-                  <button class="sb-sort-btn" type="button" data-sort="modified" title="수정한 날짜순 (최신 먼저)">수정</button>
-                  <button class="sb-sort-btn" type="button" data-sort="created" title="만든 날짜순 (최신 먼저)">생성</button>
+                  <button id="btn-sort-group" class="sb-sort-btn" type="button" data-sort-group="1" title="폴더별로 묶기"></button>
+                  <button class="sb-sort-btn" type="button" data-sort="natural" title="자연 정렬"></button>
+                  <button class="sb-sort-btn" type="button" data-sort="name" title="이름순 정렬"></button>
+                  <button class="sb-sort-btn" type="button" data-sort="modified" title="수정한 날짜순 정렬"></button>
+                  <button class="sb-sort-btn" type="button" data-sort="created" title="만든 날짜순 정렬"></button>
                 </span>
               </div>
               <div class="sb-pop-sep"></div>
               <div class="sb-pop-title sb-pop-section">최근 위치</div>
               <div id="sidebar-recent-folders" class="sb-recent-list"></div>
+            </div>
+
+            <!-- folder-name popover: recent locations + open folder -->
+            <div id="sidebar-location-menu" class="sb-popover sb-location-popover" role="menu" hidden>
+              <div class="sb-pop-title sb-pop-section">최근 위치</div>
+              <div id="sidebar-location-recent" class="sb-recent-list"></div>
+              <div class="sb-pop-sep"></div>
+              <div class="sb-pop-title sb-pop-section">위치</div>
+              <button class="sb-pop-item" type="button" data-loc-action="openFolder">폴더 열기...</button>
+              <button class="sb-pop-item" type="button" data-loc-action="reveal" data-needs-folder="1">탐색기로 열기</button>
+              <button class="sb-pop-item" type="button" data-loc-action="refresh" data-needs-folder="1">폴더 새로고침</button>
             </div>
           </div>
         </aside>

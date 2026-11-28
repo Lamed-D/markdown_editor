@@ -5,6 +5,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-28
+
+### Sidebar
+- Folder name in the sidebar footer opens a location popover: recent locations (current one marked) plus open folder, reveal in Explorer and refresh.
+- With no folder open the footer shows only "폴더 열기..." and the ⋮ menu, and the file pane shows an empty state with an "open folder" button and recent locations.
+- ⋮ menu sort row redrawn as icon buttons: group by folder (on/off), natural, name, modified and created order. Clicking the active order flips its direction (arrow up/down); the choice is remembered.
+- Popovers restyled to match the context menu (rounded, soft shadow, hover colour) with a circled close button; Esc closes them.
+
+### Toolbar
+- New "링크" button (insert link by URL) next to "목차".
+- New "삽입 ▾" dropdown: link, web image (URL), local image, footnote, horizontal rule, inline math, quote, task list, alerts, diagrams, HTML block, YAML front matter and comment.
+- Tooltips for the insert buttons.
+
+### Internal
+- `sortFileTree` / `flattenMarkdownFiles` accept `{ reverse, groupFolders }` options (with tests).
+- Release workflow (`.github/workflows/release.yml`): pushing a `v*` tag builds the Windows installer and portable exe and publishes them as a GitHub Release with the matching CHANGELOG section as notes.
+
 ## [0.1.1] - 2026-11-28
 
 ### Context menus

@@ -21,6 +21,7 @@ import {
   flattenMarkdownFiles,
   sortFileTree,
   type FileSortMode,
+  type FileSortOptions,
   type FileViewMode
 } from '../shared/fileView';
 import { HELP_GUIDES, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
@@ -41,7 +42,8 @@ import { createShortcutController } from './shortcutEditor';
 import { showPromptDialog } from './promptDialog';
 import { installContextMenus } from './contextMenus';
 import { installTooltips } from './ui/tooltip';
-import { iconSvg, type IconName } from './ui/icons';
+import { isMenuOpen, item, openMenu, sep, submenu } from './ui/menu';
+import { iconSvg, sortIconSvg, type IconName } from './ui/icons';
 import { texToMathML } from './editor/math/mathjaxEngine';
 import { autoIndentActiveCodeBlock } from './editor/nodeviews/codeBlockView';
 import { getLastActiveMath } from './editor/nodeviews/mathView';
@@ -86,6 +88,17 @@ interface DraftSnapshot {
 const DRAFT_STORAGE_KEY = 'md_editor_unsaved_drafts_v1';
 const FILE_VIEW_MODE_STORAGE_KEY = 'md_editor_file_view_mode_v1';
 const FILE_SORT_STORAGE_KEY = 'md_editor_file_sort_v1';
+
+const FILE_SORT_OPTS_STORAGE_KEY = 'md_editor_file_sort_opts_v1';
+
+function readStoredSortOptions(): Required<FileSortOptions> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FILE_SORT_OPTS_STORAGE_KEY) ?? '{}') as FileSortOptions;
+    return { reverse: raw.reverse === true, groupFolders: raw.groupFolders !== false };
+  } catch {
+    return { reverse: false, groupFolders: true };
+  }
+}
 
 function readStoredSortMode(): FileSortMode {
   try {
@@ -232,6 +245,7 @@ function bootstrap(): void {
   let fileViewMode: FileViewMode =
     localStorage.getItem(FILE_VIEW_MODE_STORAGE_KEY) === 'tree' ? 'tree' : 'list';
   let fileSortMode: FileSortMode = readStoredSortMode();
+  const fileSortOpts: Required<FileSortOptions> = readStoredSortOptions();
   const btnFileViewList = document.getElementById('btn-file-view-list');
   const btnFileViewTree = document.getElementById('btn-file-view-tree');
 
@@ -719,7 +733,7 @@ function bootstrap(): void {
   };
 
   const renderMarkdownPathList = (rootPath: string): HTMLElement | null => {
-    const items = flattenMarkdownFiles(currentTree, rootPath, fileSortMode);
+    const items = flattenMarkdownFiles(currentTree, rootPath, fileSortMode, fileSortOpts);
     if (sidebarFolderLabel) {
       sidebarFolderLabel.textContent = `${baseNameOf(rootPath)} (${items.length})`;
       sidebarFolderLabel.title = rootPath;
@@ -774,19 +788,66 @@ function bootstrap(): void {
     renderFileTree();
   };
 
+  /** Empty file pane: short hint, an "open folder" button and quick links to recent folders. */
+  const renderNoFolderState = (): HTMLElement => {
+    const box = document.createElement('div');
+    box.className = 'sidebar-empty-state';
+    const icon = document.createElement('div');
+    icon.className = 'sidebar-empty-icon';
+    icon.innerHTML = iconSvg('folderOpen', 30);
+    const msg = document.createElement('div');
+    msg.className = 'sidebar-empty-msg';
+    msg.textContent = '열린 폴더가 없습니다.';
+    const hint = document.createElement('div');
+    hint.className = 'sidebar-empty-hint';
+    hint.textContent = '폴더를 열면 안의 마크다운 문서를 목록이나 트리로 볼 수 있습니다.';
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'sidebar-empty-btn';
+    openBtn.textContent = '폴더 열기...';
+    openBtn.addEventListener('click', () => void triggerOpenFolder());
+    const recent = document.createElement('div');
+    recent.className = 'sidebar-empty-recent';
+    box.append(icon, msg, hint, openBtn, recent);
+    void window.editorAPI?.listRecentFolders?.().then((folders) => {
+      if (!folders || folders.length === 0) return;
+      const title = document.createElement('div');
+      title.className = 'sidebar-empty-recent-title';
+      title.textContent = '최근 위치';
+      recent.appendChild(title);
+      for (const dir of folders.slice(0, 5)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sb-recent-item';
+        b.title = dir;
+        const name = document.createElement('span');
+        name.className = 'sb-recent-name';
+        name.innerHTML = iconSvg('folder', 14);
+        name.append(` ${baseNameOf(dir)}`);
+        b.appendChild(name);
+        b.addEventListener('click', () => void openFolderAtRef.current?.(dir));
+        recent.appendChild(b);
+      }
+    });
+    return box;
+  };
+  const openFolderAtRef: { current: ((dir: string) => Promise<void>) | null } = { current: null };
+
   const renderFileTree = () => {
     const footerFolder = document.getElementById('sidebar-footer-folder');
     if (footerFolder) {
-      footerFolder.textContent = currentFolderRoot ? baseNameOf(currentFolderRoot) : '폴더 열기';
-      footerFolder.title = currentFolderRoot ?? '폴더 열기';
+      footerFolder.textContent = currentFolderRoot ? baseNameOf(currentFolderRoot) : '폴더 열기...';
+      footerFolder.title = currentFolderRoot ?? '위치';
     }
+    document.querySelector('.sidebar-footer')?.classList.toggle('no-folder', !currentFolderRoot);
     if (!fileTreeHostEl) return;
     fileTreeHostEl.innerHTML = '';
     if (!currentFolderRoot) {
       if (sidebarFolderLabel) {
-        sidebarFolderLabel.textContent = '열린 폴더가 없습니다.';
+        sidebarFolderLabel.textContent = '';
         sidebarFolderLabel.title = '';
       }
+      fileTreeHostEl.appendChild(renderNoFolderState());
       return;
     }
     if (fileViewMode === 'list') {
@@ -812,7 +873,7 @@ function bootstrap(): void {
       fileTreeHostEl.appendChild(empty);
       return;
     }
-    fileTreeHostEl.appendChild(renderFileTreeNodes(sortFileTree(currentTree, fileSortMode), 0));
+    fileTreeHostEl.appendChild(renderFileTreeNodes(sortFileTree(currentTree, fileSortMode, fileSortOpts), 0));
   };
 
   const setSidebarTab = (tabName: 'files' | 'outline' | 'search') => {
@@ -1274,7 +1335,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.1)');
+      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.2)');
     }
   });
 
@@ -1309,6 +1370,58 @@ function bootstrap(): void {
     await editor.insertImageFromSource({ src: picked, alt: baseNameOf(picked).replace(/\.[^.]+$/, '') });
   };
   document.getElementById('btn-image')?.addEventListener('click', () => void insertImageViaDialog());
+  document.getElementById('btn-link')?.addEventListener('click', () => {
+    if (isSourceMode) toggleSourceMode();
+    void dispatchAction('insertLinkByUrl');
+  });
+  // "삽입 ▾": the rest of the insert commands in one dropdown (same menu component as right-click)
+  const btnInsertMore = document.getElementById('btn-insert-more');
+  let insertMenuWasOpen = false;
+  // window-capture runs before the menu's document-capture "outside click" closer
+  window.addEventListener(
+    'mousedown',
+    (e) => {
+      if (btnInsertMore?.contains(e.target as Node)) insertMenuWasOpen = isMenuOpen();
+    },
+    true
+  );
+  btnInsertMore?.addEventListener('click', () => {
+    if (insertMenuWasOpen) return; // second click on the button closes the dropdown
+    const r = btnInsertMore.getBoundingClientRect();
+    const f = (cmd: string) => () => dispatchFormat(cmd);
+    const a = (name: string, arg?: unknown) => () => void dispatchAction(name, arg);
+    openMenu(
+      [
+        item('링크...', a('insertLinkByUrl'), { shortcut: 'Ctrl+Alt+K' }),
+        item('웹 이미지 (URL)...', a('insertImageByUrl'), { shortcut: 'Ctrl+Alt+I' }),
+        item('로컬 이미지...', () => void insertImageViaDialog(), { shortcut: 'Ctrl+Shift+I' }),
+        sep(),
+        item('각주', a('insertFootnote')),
+        item('수평선', f('horizontal_rule')),
+        item('인라인 수식', f('inline_math'), { shortcut: 'Ctrl+Shift+E' }),
+        item('인용', f('blockquote'), { shortcut: 'Ctrl+Shift+Q' }),
+        item('작업 목록', f('task_list'), { shortcut: 'Ctrl+Shift+X' }),
+        submenu('알림', [
+          item('노트 (NOTE)', f('callout:NOTE')),
+          item('팁 (TIP)', f('callout:TIP')),
+          item('중요 (IMPORTANT)', f('callout:IMPORTANT')),
+          item('경고 (WARNING)', f('callout:WARNING')),
+          item('주의 (CAUTION)', f('callout:CAUTION'))
+        ]),
+        submenu('다이어그램', [
+          item('mermaid', f('diagram:mermaid')),
+          item('시퀀스 (sequence)', f('diagram:sequence')),
+          item('순서도 (flowchart)', f('diagram:flow'))
+        ]),
+        sep(),
+        item('HTML 블록', f('html_block')),
+        item('YAML 머리말', f('front_matter')),
+        item('주석', a('insertComment'))
+      ],
+      r.left,
+      r.bottom + 4
+    );
+  });
   btnSourceToggle?.addEventListener('click', toggleSourceMode);
 
   // Word count popover toggle
@@ -2274,10 +2387,38 @@ function bootstrap(): void {
     if (sbMenu) sbMenu.hidden = true;
     sbMoreBtn?.classList.remove('is-active');
   };
+  const SORT_LABELS: Record<FileSortMode, [string, string, string]> = {
+    natural: ['자연 정렬', '1 → 9', '9 → 1'],
+    name: ['이름순 정렬', 'A → Z', 'Z → A'],
+    modified: ['수정한 날짜순 정렬', '최신 먼저', '오래된 것 먼저'],
+    created: ['만든 날짜순 정렬', '최신 먼저', '오래된 것 먼저']
+  };
   const syncSortButtons = () => {
-    document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.sort === fileSortMode);
+    document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn[data-sort]').forEach((b) => {
+      const mode = b.dataset.sort as FileSortMode;
+      const active = mode === fileSortMode;
+      const reversed = active && fileSortOpts.reverse;
+      b.classList.toggle('is-active', active);
+      b.innerHTML = sortIconSvg(mode, reversed, 17);
+      const [label, asc, desc] = SORT_LABELS[mode];
+      b.removeAttribute('title');
+      b.dataset.tip = active ? `${label} (${reversed ? desc : asc}) · 다시 누르면 순서 반전` : label;
     });
+    const groupBtn = document.getElementById('btn-sort-group');
+    if (groupBtn) {
+      groupBtn.innerHTML = iconSvg('groupFolders', 17);
+      groupBtn.classList.toggle('is-active', fileSortOpts.groupFolders);
+      groupBtn.removeAttribute('title');
+      groupBtn.dataset.tip = fileSortOpts.groupFolders ? '폴더별로 묶기 (켜짐)' : '폴더별로 묶기 (꺼짐)';
+    }
+  };
+  const persistSort = () => {
+    try {
+      localStorage.setItem(FILE_SORT_STORAGE_KEY, fileSortMode);
+      localStorage.setItem(FILE_SORT_OPTS_STORAGE_KEY, JSON.stringify(fileSortOpts));
+    } catch {
+      // Ignore storage errors
+    }
   };
   const openFolderAt = async (dirPath: string) => {
     const res = await window.editorAPI?.openFolderPath?.(dirPath);
@@ -2288,8 +2429,15 @@ function bootstrap(): void {
     setSidebarTab('files');
     renderFileTree();
   };
-  const renderRecentFolders = async () => {
-    const host = document.getElementById('sidebar-recent-folders');
+  openFolderAtRef.current = openFolderAt;
+  const locMenu = document.getElementById('sidebar-location-menu');
+  const footerFolderBtn = document.getElementById('sidebar-footer-folder');
+  const closeLocMenu = () => {
+    if (locMenu) locMenu.hidden = true;
+    footerFolderBtn?.classList.remove('is-active');
+  };
+  const renderRecentFolders = async (hostId = 'sidebar-recent-folders') => {
+    const host = document.getElementById(hostId);
     if (!host) return;
     host.innerHTML = '';
     const folders = (await window.editorAPI?.listRecentFolders?.()) ?? [];
@@ -2313,6 +2461,7 @@ function bootstrap(): void {
       btn.appendChild(name);
       btn.addEventListener('click', () => {
         closeSbMenu();
+        closeLocMenu();
         void openFolderAt(dir);
       });
       host.appendChild(btn);
@@ -2325,13 +2474,21 @@ function bootstrap(): void {
     sbMenu.hidden = !willOpen;
     sbMoreBtn.classList.toggle('is-active', willOpen);
     if (willOpen) {
+      closeLocMenu();
       syncSortButtons();
       void renderRecentFolders();
     }
   });
   document.getElementById('btn-sb-more-close')?.addEventListener('click', closeSbMenu);
   document.addEventListener('mousedown', (e) => {
-    if (sbMenu && !sbMenu.hidden && !sbMenu.contains(e.target as Node) && e.target !== sbMoreBtn) closeSbMenu();
+    const t = e.target as Node;
+    if (sbMenu && !sbMenu.hidden && !sbMenu.contains(t) && !sbMoreBtn?.contains(t)) closeSbMenu();
+    if (locMenu && !locMenu.hidden && !locMenu.contains(t) && !footerFolderBtn?.contains(t)) closeLocMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (sbMenu && !sbMenu.hidden) closeSbMenu();
+    if (locMenu && !locMenu.hidden) closeLocMenu();
   });
   sbMenu?.querySelectorAll<HTMLButtonElement>('[data-sb-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2350,26 +2507,50 @@ function bootstrap(): void {
       // openFolder / refresh are handled by their existing #btn-tree-* listeners
     });
   });
-  document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn[data-sort]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.sort as FileSortMode;
       if (!FILE_SORT_MODES.includes(mode)) return;
-      fileSortMode = mode;
-      try {
-        localStorage.setItem(FILE_SORT_STORAGE_KEY, mode);
-      } catch {
-        // Ignore storage errors
+      // Clicking the active order flips its direction; another order starts in its default direction
+      if (mode === fileSortMode) fileSortOpts.reverse = !fileSortOpts.reverse;
+      else {
+        fileSortMode = mode;
+        fileSortOpts.reverse = false;
       }
+      persistSort();
       syncSortButtons();
       renderFileTree();
     });
   });
-  document.getElementById('sidebar-footer-folder')?.addEventListener('click', () => {
-    if (currentFolderRoot) {
-      setSidebarTab('files');
-    } else {
-      void triggerOpenFolder();
+  document.getElementById('btn-sort-group')?.addEventListener('click', () => {
+    fileSortOpts.groupFolders = !fileSortOpts.groupFolders;
+    persistSort();
+    syncSortButtons();
+    renderFileTree();
+  });
+  syncSortButtons();
+  footerFolderBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!locMenu) return;
+    const willOpen = locMenu.hidden;
+    closeSbMenu();
+    locMenu.hidden = !willOpen;
+    footerFolderBtn.classList.toggle('is-active', willOpen);
+    if (willOpen) {
+      locMenu.querySelectorAll<HTMLElement>('[data-needs-folder]').forEach((el) => {
+        el.hidden = !currentFolderRoot;
+      });
+      void renderRecentFolders('sidebar-location-recent');
     }
+  });
+  locMenu?.querySelectorAll<HTMLButtonElement>('[data-loc-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.locAction;
+      closeLocMenu();
+      if (action === 'openFolder') void triggerOpenFolder();
+      else if (action === 'reveal' && currentFolderRoot) void window.editorAPI?.revealInFolder(currentFolderRoot);
+      else if (action === 'refresh') document.getElementById('btn-tree-refresh')?.click();
+    });
   });
   document.getElementById('btn-sb-outline')?.addEventListener('click', () => {
     const outlineActive = document.getElementById('sidebar-pane-outline')?.classList.contains('is-active');

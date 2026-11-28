@@ -256,4 +256,10 @@ describe('sidebar sort (⋮ → 정렬)', () => {
     const items = flattenMarkdownFiles(tree, '/r', 'modified').map((i) => i.name);
     expect(items).toEqual(['b10.md', 'A.md', 'b2.md']);
   });
+
+  it('reverses the order and can mix folders with files', () => {
+    expect(sortFileTree(tree, 'natural', { reverse: true }).map((n) => n.name)).toEqual(['sub', 'b10.md', 'b2.md', 'A.md']);
+    expect(sortFileTree(tree, 'modified', { groupFolders: false }).map((n) => n.name)).toEqual(['b10.md', 'A.md', 'b2.md', 'sub']);
+    expect(flattenMarkdownFiles(tree, '/r', 'modified', { reverse: true }).map((i) => i.name)).toEqual(['b2.md', 'A.md', 'b10.md']);
+  });
 });

@@ -33,8 +33,30 @@ const PATHS = {
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   caretRight: '<path d="m10 7 5 5-5 5" />',
-  caretDown: '<path d="m7 10 5 5 5-5" />'
+  caretDown: '<path d="m7 10 5 5 5-5" />',
+  closeCircle: '<circle cx="12" cy="12" r="8.5"/><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6"/>',
+  groupFolders: '<path d="M4 8.5h16V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 8.5 6 5h12l2 3.5M9.5 12.5h5"/>'
 } as const;
+
+/** Glyphs drawn to the right of the sort-direction arrow (x 11–21). */
+const SORT_GLYPHS = {
+  natural: '<path d="M12.6 9.2 14.4 8v8.5"/><path d="M17.2 9.6a1.7 1.7 0 1 1 2.8 1.4l-2.8 5.5H20.6"/>',
+  name: '<path d="m12.2 17 3.6-9.5 3.6 9.5M13.5 13.8h4.6"/>',
+  modified: '<circle cx="16.2" cy="12.2" r="4.9"/><path d="M16.2 9.6v2.6l1.8 1.2"/>',
+  created: '<path d="M13 6.5h4.2l3 3V18H13z"/><path d="M17.2 6.5v3h3"/>'
+} as const;
+
+export type SortGlyph = keyof typeof SORT_GLYPHS;
+
+/** Sort-mode icon: a direction arrow (up = default order, down = reversed) plus a mode glyph. */
+export function sortIconSvg(mode: SortGlyph, reversed: boolean, size = 16): string {
+  const arrow = reversed ? '<path d="M6.5 5.5v13M3.5 15.5l3 3 3-3"/>' : '<path d="M6.5 18.5v-13M3.5 8.5l3-3 3 3"/>';
+  return (
+    `<svg class="ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
+    `stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+    `${arrow}${SORT_GLYPHS[mode]}</svg>`
+  );
+}
 
 export type IconName = keyof typeof PATHS;
 

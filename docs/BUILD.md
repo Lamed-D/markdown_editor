@@ -60,7 +60,15 @@ npm run dist:dir         # 설치하지 않은 앱 폴더만 (가장 빠름, 동
 | `win-unpacked\MarkdownEditor.exe` | 압축하지 않은 앱 폴더. 빌드 결과를 빠르게 확인할 때 씁니다. |
 | `*.blockmap`, `builder-debug.yml` 등 | 빌드 부산물. 배포할 필요 없습니다. |
 
-- `dist/`와 exe 파일은 Git에 올리지 않습니다(`.gitignore`). 배포할 때는 GitHub **Releases**에 `MarkdownEditor-Setup-<버전>.exe`와 `MarkdownEditor-Portable-<버전>.exe`를 첨부하세요.
+- `dist/`와 exe 파일은 Git에 올리지 않습니다(`.gitignore`). 배포는 GitHub **Releases**로 합니다.
+- **자동 릴리스**: `package.json`의 버전과 `CHANGELOG.md`의 `## [x.y.z]` 항목을 맞춘 뒤 태그를 올리면, `.github/workflows/release.yml`이 Windows에서 빌드해 `MarkdownEditor-Setup-<버전>.exe`와 `MarkdownEditor-Portable-<버전>.exe`를 릴리스에 첨부합니다. 릴리스 노트는 CHANGELOG의 해당 버전 항목입니다.
+
+  ```bat
+  git tag -a v0.1.3 -m "v0.1.3"
+  git push origin main v0.1.3
+  ```
+
+  이미 있는 태그를 다시 빌드하려면 GitHub의 **Actions → Release → Run workflow**에서 태그 이름을 입력합니다.
 - 버전은 `package.json`의 `"version"`에서 가져옵니다. 버전을 올리려면 그 값을 바꾸고 다시 빌드하세요.
 - 설정 파일(`conf.user.json`), 최근 파일 목록, 사용자 테마는 **설치 방식과 관계없이** `%APPDATA%\markdown-editor\`에 저장됩니다. 앱을 제거해도 이 폴더는 지워지지 않습니다.
 

@@ -19,9 +19,27 @@ export type FileSortMode = 'natural' | 'name' | 'modified' | 'created';
 
 export const FILE_SORT_MODES: readonly FileSortMode[] = ['natural', 'name', 'modified', 'created'];
 
-/** Comparator for sidebar entries: folders first, then by the chosen order (times: newest first). */
-export function compareFileEntries(a: FileTreeEntry, b: FileTreeEntry, mode: FileSortMode): number {
-  if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+/** Extra sidebar sort switches (sort menu: direction and "group by folder"). */
+export interface FileSortOptions {
+  /** Reverse the order of the chosen mode (names Z→A, times oldest first). */
+  reverse?: boolean;
+  /** Keep folders above files (default true). */
+  groupFolders?: boolean;
+}
+
+/** Comparator for sidebar entries: folders first (optional), then by the chosen order (times: newest first). */
+export function compareFileEntries(
+  a: FileTreeEntry,
+  b: FileTreeEntry,
+  mode: FileSortMode,
+  opts: FileSortOptions = {}
+): number {
+  if ((opts.groupFolders ?? true) && a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+  const base = compareByMode(a, b, mode);
+  return opts.reverse ? -base : base;
+}
+
+function compareByMode(a: FileTreeEntry, b: FileTreeEntry, mode: FileSortMode): number {
   if (mode === 'modified' || mode === 'created') {
     const key = mode === 'modified' ? 'mtimeMs' : 'birthtimeMs';
     const diff = (b[key] ?? 0) - (a[key] ?? 0);
@@ -36,10 +54,14 @@ export function compareFileEntries(a: FileTreeEntry, b: FileTreeEntry, mode: Fil
 }
 
 /** Returns a recursively sorted copy of a directory tree. */
-export function sortFileTree<T extends FileTreeEntry>(nodes: readonly T[], mode: FileSortMode): T[] {
+export function sortFileTree<T extends FileTreeEntry>(
+  nodes: readonly T[],
+  mode: FileSortMode,
+  opts: FileSortOptions = {}
+): T[] {
   return [...nodes]
-    .sort((a, b) => compareFileEntries(a, b, mode))
-    .map((n) => (n.children ? { ...n, children: sortFileTree(n.children as T[], mode) } : n));
+    .sort((a, b) => compareFileEntries(a, b, mode, opts))
+    .map((n) => (n.children ? { ...n, children: sortFileTree(n.children as T[], mode, opts) } : n));
 }
 
 export interface MarkdownPathItem {
@@ -115,7 +137,8 @@ export function computeRelativeFolderPath(rootPath: string, filePath: string): s
 export function flattenMarkdownFiles(
   nodes: FileTreeEntry[],
   rootPath: string,
-  sortMode: FileSortMode = 'natural'
+  sortMode: FileSortMode = 'natural',
+  opts: FileSortOptions = {}
 ): MarkdownPathItem[] {
   const out: MarkdownPathItem[] = [];
   const seen = new Set<string>();
@@ -151,23 +174,27 @@ export function flattenMarkdownFiles(
 
   walk(nodes);
 
+  const isTimeMode = sortMode === 'modified' || sortMode === 'created';
+  // Default: names stay grouped by folder; time orders run across folders (newest first overall)
+  const groupFolders = opts.groupFolders ?? !isTimeMode;
+  const sign = opts.reverse ? -1 : 1;
   out.sort((a, b) => {
-    if (sortMode === 'modified' || sortMode === 'created') {
-      const key = sortMode === 'modified' ? 'mtimeMs' : 'birthtimeMs';
-      const diff = (b[key] ?? 0) - (a[key] ?? 0);
-      if (diff !== 0) return diff;
-    }
-    if (a.folderPath !== b.folderPath) {
+    if (groupFolders && a.folderPath !== b.folderPath) {
       if (a.folderPath === '/') return -1;
       if (b.folderPath === '/') return 1;
       return a.folderPath.localeCompare(b.folderPath, 'ko', { numeric: true });
     }
+    if (sortMode === 'modified' || sortMode === 'created') {
+      const key = sortMode === 'modified' ? 'mtimeMs' : 'birthtimeMs';
+      const diff = (b[key] ?? 0) - (a[key] ?? 0);
+      if (diff !== 0) return sign * diff;
+    }
     if (sortMode === 'name') {
       const x = a.name.toLowerCase();
       const y = b.name.toLowerCase();
-      return x < y ? -1 : x > y ? 1 : 0;
+      return sign * (x < y ? -1 : x > y ? 1 : 0);
     }
-    return a.name.localeCompare(b.name, 'ko', { numeric: true });
+    return sign * a.name.localeCompare(b.name, 'ko', { numeric: true });
   });
 
   return out;
