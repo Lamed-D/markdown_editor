@@ -1,0 +1,205 @@
+/**
+ * @fileoverview Shared user preferences schema (`conf.user.json` compatible)
+ * and theme/shortcut definitions shared between Main, Preload, and Renderer.
+ */
+
+export type ThemeId = 'default' | 'newsprint' | 'night' | 'pixyll' | 'whitey';
+export type FontFamilyPreset = 'default' | 'serif' | 'sansSerif' | 'monospace';
+export type ImageInsertAction = 'none' | 'copy' | 'upload';
+export type LineEnding = 'lf' | 'crlf';
+export type PdfPageSize = 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
+
+export interface TextReplacementRule {
+  from: string;
+  to: string;
+}
+
+export interface AppSettings {
+  theme: ThemeId;
+  fontSize: number;
+  fontFamily: FontFamilyPreset;
+  enableDiagrams: boolean;
+  enableInlineHtml: boolean;
+  autoNumberMath: boolean;
+  spellcheckEnabled: boolean;
+  smartQuotes: boolean;
+  smartDashes: boolean;
+  textReplacements: TextReplacementRule[];
+  imageInsertAction: ImageInsertAction;
+  imageCopyFolder: string;
+  imageUseRelativePath: boolean;
+  imageUploadCommand: string;
+  pandocPath: string;
+  insertFinalNewline: boolean;
+  preserveSingleLineBreak: boolean;
+  /** Indent the first line of every paragraph (공백 및 줄바꿈 → 첫 줄 들여쓰기). */
+  indentFirstLine: boolean;
+  /** Show hard line breaks as a faint `<br/>` marker (공백 및 줄바꿈 → <br/> 표시). */
+  visibleBr: boolean;
+  /** Auto-save documents that already have a file path . */
+  autoSave: boolean;
+  /** Line ending used for new documents; opened files keep their detected ending. */
+  defaultLineEnding: LineEnding;
+  /** File name (without `.css`) of a user theme in `<userData>/themes`, or '' for built-in. */
+  customTheme: string;
+  pdfPageSize: PdfPageSize;
+  showStatusBar: boolean;
+  showToolbar: boolean;
+  keyBinding: Record<string, string>;
+}
+
+export const THEME_LABELS: Record<ThemeId, string> = {
+  default: '기본 (GitHub)',
+  newsprint: '세피아 (Newsprint)',
+  night: '다크 (Night)',
+  pixyll: '픽실 (Pixyll)',
+  whitey: '화이티 (Whitey)'
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'default',
+  fontSize: 16,
+  fontFamily: 'default',
+  enableDiagrams: true,
+  enableInlineHtml: true,
+  autoNumberMath: false,
+  spellcheckEnabled: false,
+  smartQuotes: false,
+  smartDashes: false,
+  textReplacements: [
+    { from: '->', to: '→' },
+    { from: '<-', to: '←' },
+    { from: '=>', to: '⇒' }
+  ],
+  imageInsertAction: 'none',
+  imageCopyFolder: 'assets',
+  imageUseRelativePath: true,
+  imageUploadCommand: '',
+  pandocPath: '',
+  insertFinalNewline: false,
+  preserveSingleLineBreak: false,
+  indentFirstLine: false,
+  visibleBr: false,
+  autoSave: false,
+  defaultLineEnding: 'lf',
+  customTheme: '',
+  pdfPageSize: 'A4',
+  showStatusBar: true,
+  showToolbar: true,
+  keyBinding: {}
+};
+
+const PDF_PAGE_SIZES: readonly PdfPageSize[] = ['A4', 'A3', 'A5', 'Letter', 'Legal'];
+
+/** Detects the dominant line ending of a text (`crlf` when any CRLF is present). */
+export function detectLineEnding(text: string): LineEnding {
+  return /\r\n/.test(text) ? 'crlf' : 'lf';
+}
+
+/** Converts all line endings of `text` to the requested style. */
+export function applyLineEnding(text: string, ending: LineEnding): string {
+  const lf = text.replace(/\r\n?/g, '\n');
+  return ending === 'crlf' ? lf.replace(/\n/g, '\r\n') : lf;
+}
+
+export function normalizeThemeId(value: unknown): ThemeId {
+  if (
+    value === 'default' ||
+    value === 'newsprint' ||
+    value === 'night' ||
+    value === 'pixyll' ||
+    value === 'whitey'
+  ) {
+    return value;
+  }
+  return 'default';
+}
+
+/** A user theme name is a plain file stem: no path separators or reserved characters. */
+export function isSafeThemeName(name: string): boolean {
+  return name.length > 0 && name.length <= 80 && !/[\\/:*?"<>|]/.test(name) && !name.startsWith('.');
+}
+
+/** Inserts `filePath` at the front of a most-recently-used list (deduplicated, case-insensitive). */
+export function pushRecentPath(list: readonly string[], filePath: string, max = 20): string[] {
+  const norm = (p: string) => p.split('\\').join('/').toLowerCase();
+  const key = norm(filePath);
+  return [filePath, ...list.filter((p) => norm(p) !== key)].slice(0, max);
+}
+
+export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SETTINGS, keyBinding: {}, textReplacements: [...DEFAULT_SETTINGS.textReplacements] };
+  }
+  return {
+    theme: normalizeThemeId(raw.theme),
+    fontSize:
+      typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize)
+        ? Math.min(28, Math.max(12, Math.round(raw.fontSize)))
+        : DEFAULT_SETTINGS.fontSize,
+    fontFamily:
+      raw.fontFamily === 'serif' ||
+      raw.fontFamily === 'sansSerif' ||
+      raw.fontFamily === 'monospace' ||
+      raw.fontFamily === 'default'
+        ? raw.fontFamily
+        : DEFAULT_SETTINGS.fontFamily,
+    enableDiagrams: typeof raw.enableDiagrams === 'boolean' ? raw.enableDiagrams : DEFAULT_SETTINGS.enableDiagrams,
+    enableInlineHtml:
+      typeof raw.enableInlineHtml === 'boolean' ? raw.enableInlineHtml : DEFAULT_SETTINGS.enableInlineHtml,
+    autoNumberMath: typeof raw.autoNumberMath === 'boolean' ? raw.autoNumberMath : DEFAULT_SETTINGS.autoNumberMath,
+    spellcheckEnabled:
+      typeof raw.spellcheckEnabled === 'boolean' ? raw.spellcheckEnabled : DEFAULT_SETTINGS.spellcheckEnabled,
+    smartQuotes: typeof raw.smartQuotes === 'boolean' ? raw.smartQuotes : DEFAULT_SETTINGS.smartQuotes,
+    smartDashes: typeof raw.smartDashes === 'boolean' ? raw.smartDashes : DEFAULT_SETTINGS.smartDashes,
+    textReplacements: Array.isArray(raw.textReplacements)
+      ? raw.textReplacements.filter(
+          (r): r is TextReplacementRule =>
+            Boolean(r && typeof r.from === 'string' && r.from.length > 0 && typeof r.to === 'string')
+        )
+      : [...DEFAULT_SETTINGS.textReplacements],
+    imageInsertAction:
+      raw.imageInsertAction === 'copy' || raw.imageInsertAction === 'upload' || raw.imageInsertAction === 'none'
+        ? raw.imageInsertAction
+        : DEFAULT_SETTINGS.imageInsertAction,
+    imageCopyFolder:
+      typeof raw.imageCopyFolder === 'string' && raw.imageCopyFolder.trim()
+        ? raw.imageCopyFolder.trim()
+        : DEFAULT_SETTINGS.imageCopyFolder,
+    imageUseRelativePath:
+      typeof raw.imageUseRelativePath === 'boolean'
+        ? raw.imageUseRelativePath
+        : DEFAULT_SETTINGS.imageUseRelativePath,
+    imageUploadCommand:
+      typeof raw.imageUploadCommand === 'string' ? raw.imageUploadCommand : DEFAULT_SETTINGS.imageUploadCommand,
+    pandocPath: typeof raw.pandocPath === 'string' ? raw.pandocPath.trim() : DEFAULT_SETTINGS.pandocPath,
+    insertFinalNewline:
+      typeof raw.insertFinalNewline === 'boolean' ? raw.insertFinalNewline : DEFAULT_SETTINGS.insertFinalNewline,
+    preserveSingleLineBreak:
+      typeof raw.preserveSingleLineBreak === 'boolean'
+        ? raw.preserveSingleLineBreak
+        : DEFAULT_SETTINGS.preserveSingleLineBreak,
+    indentFirstLine: typeof raw.indentFirstLine === 'boolean' ? raw.indentFirstLine : DEFAULT_SETTINGS.indentFirstLine,
+    visibleBr: typeof raw.visibleBr === 'boolean' ? raw.visibleBr : DEFAULT_SETTINGS.visibleBr,
+    autoSave: typeof raw.autoSave === 'boolean' ? raw.autoSave : DEFAULT_SETTINGS.autoSave,
+    defaultLineEnding: raw.defaultLineEnding === 'crlf' ? 'crlf' : 'lf',
+    customTheme:
+      typeof raw.customTheme === 'string' && isSafeThemeName(raw.customTheme)
+        ? raw.customTheme
+        : '',
+    pdfPageSize: PDF_PAGE_SIZES.includes(raw.pdfPageSize as PdfPageSize)
+      ? (raw.pdfPageSize as PdfPageSize)
+      : DEFAULT_SETTINGS.pdfPageSize,
+    showStatusBar: typeof raw.showStatusBar === 'boolean' ? raw.showStatusBar : DEFAULT_SETTINGS.showStatusBar,
+    showToolbar: typeof raw.showToolbar === 'boolean' ? raw.showToolbar : DEFAULT_SETTINGS.showToolbar,
+    keyBinding:
+      raw.keyBinding && typeof raw.keyBinding === 'object' && !Array.isArray(raw.keyBinding)
+        ? Object.fromEntries(
+            Object.entries(raw.keyBinding).filter(
+              (entry): entry is [string, string] =>
+                typeof entry[0] === 'string' && typeof entry[1] === 'string'
+            )
+          )
+        : {}
+  };
+}

@@ -1,0 +1,491 @@
+/**
+ * @fileoverview Self-implemented lossless Markdown serializer walking our immutable
+ * {@link DocNode} tree directly (replaces `prosemirror-markdown`'s `MarkdownSerializer`).
+ */
+
+import { DocNode, Mark } from '../editor/model';
+
+export interface SerializeOptions {
+  tightLists?: boolean;
+}
+
+/**
+ * Computes the minimal backtick fence/span delimiter length that does not collide with inner backticks.
+ */
+function backtickString(str: string, min = 1): string {
+  let len = min;
+  const matches = str.match(/`+/g);
+  if (matches) {
+    for (const m of matches) {
+      if (m.length >= len) len = m.length + 1;
+    }
+  }
+  return '`'.repeat(len);
+}
+
+function isPlainURL(mark: Mark, parent: DocNode, index: number, side: number): boolean {
+  if (mark.attrs.title) return false;
+  const content = parent.maybeChild(index + (side < 0 ? -1 : 0));
+  if (!content || !content.isText || content.text !== mark.attrs.href) return false;
+  const next = parent.maybeChild(index + (side < 0 ? -2 : 1));
+  return !next || !mark.isInSet(next.marks);
+}
+
+interface MarkSpecSerializer {
+  open: string | ((state: MarkdownSerializerState, mark: Mark, parent: DocNode, index: number) => string);
+  close: string | ((state: MarkdownSerializerState, mark: Mark, parent: DocNode, index: number) => string);
+  mixable?: boolean;
+  expelEnclosingWhitespace?: boolean;
+  escape?: boolean;
+}
+
+const MARK_SERIALIZERS: Record<string, MarkSpecSerializer> = {
+  em: {
+    open: '*',
+    close: '*',
+    mixable: true,
+    expelEnclosingWhitespace: true
+  },
+  strong: {
+    open: '**',
+    close: '**',
+    mixable: true,
+    expelEnclosingWhitespace: true
+  },
+  underline: {
+    open: '<u>',
+    close: '</u>',
+    mixable: true,
+    expelEnclosingWhitespace: true,
+    escape: false
+  },
+  strike: {
+    open: '~~',
+    close: '~~',
+    mixable: true,
+    expelEnclosingWhitespace: true
+  },
+  highlight: {
+    open: '==',
+    close: '==',
+    mixable: true,
+    expelEnclosingWhitespace: true
+  },
+  sup: {
+    open: '^',
+    close: '^',
+    mixable: true,
+    expelEnclosingWhitespace: true
+  },
+  sub: {
+    open: '~',
+    close: '~',
+    mixable: true,
+    expelEnclosingWhitespace: true
+  },
+  code: {
+    open(_state, _mark, parent, index) {
+      return backtickString(parent.child(index).textContent);
+    },
+    close(_state, _mark, parent, index) {
+      return backtickString(parent.child(index - 1).textContent);
+    },
+    escape: false
+  },
+  link: {
+    open(_state, mark, parent, index) {
+      return isPlainURL(mark, parent, index, 1) ? '<' : '[';
+    },
+    close(state, mark, parent, index) {
+      return isPlainURL(mark, parent, index, -1)
+        ? '>'
+        : `](${mark.attrs.href}${mark.attrs.title ? ` ${state.quote(String(mark.attrs.title))}` : ''})`;
+    }
+  }
+};
+
+/**
+ * Stateful line-oriented Markdown emitter handling indentation, block prefixes,
+ * mark nesting, and inline character escaping.
+ */
+export class MarkdownSerializerState {
+  out = '';
+  delim = '';
+  closed: DocNode | null = null;
+  inTightList = false;
+  readonly options: SerializeOptions;
+
+  constructor(options: SerializeOptions = {}) {
+    this.options = options;
+  }
+
+  write(add = ''): void {
+    this.flushClose();
+    if (this.delim && this.atBlank()) {
+      this.out += this.delim;
+    }
+    if (add) this.out += add;
+  }
+
+  atBlank(): boolean {
+    return /(^|\n)$/.test(this.out);
+  }
+
+  ensureNewLine(): void {
+    if (!this.atBlank()) this.out += '\n';
+  }
+
+  closeBlock(node: DocNode): void {
+    this.closed = node;
+  }
+
+  flushClose(size = 2): void {
+    if (!this.closed) return;
+    if (!this.atBlank()) this.out += '\n';
+    if (size > 1) {
+      let delimMin = this.delim;
+      const trim = /\s+$/.exec(delimMin);
+      if (trim) delimMin = delimMin.slice(0, delimMin.length - trim[0].length);
+      for (let i = 1; i < size; i++) {
+        this.out += delimMin + '\n';
+      }
+    }
+    this.closed = null;
+  }
+
+  wrapBlock(delim: string, firstDelim: string | null, node: DocNode, f: () => void): void {
+    const old = this.delim;
+    this.write(firstDelim ?? delim);
+    this.delim += delim;
+    f();
+    this.delim = old;
+    this.closeBlock(node);
+  }
+
+  repeat(str: string, n: number): string {
+    return str.repeat(Math.max(0, n));
+  }
+
+  esc(str: string, startOfLine = false): string {
+    let out = str.replace(/[`*\\~[\]]/g, '\\$&');
+    if (startOfLine) {
+      out = out.replace(/^[#\-*+>]/, '\\$&').replace(/^(\s*\d+)\./, '$1\\.');
+    }
+    return out;
+  }
+
+  quote(str: string): string {
+    const wrap = str.includes('"') ? (str.includes("'") ? '"' : "'") : '"';
+    return wrap + str + wrap;
+  }
+
+  text(text: string, escape = true): void {
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const startOfLine = this.atBlank() || Boolean(this.closed);
+      this.write();
+      this.out += escape ? this.esc(lines[i], startOfLine) : lines[i];
+      if (i !== lines.length - 1) this.out += '\n';
+    }
+  }
+
+  renderContent(parent: DocNode): void {
+    parent.forEach((child, _offset, index) => {
+      this.renderNode(child, parent, index);
+    });
+  }
+
+  renderList(node: DocNode, delim: string, firstDelim: (i: number) => string): void {
+    if (this.closed && this.closed.type === node.type) {
+      this.flushClose(3);
+    } else if (this.inTightList) {
+      this.flushClose(1);
+    }
+
+    const isTight =
+      typeof this.options.tightLists !== 'undefined' ? this.options.tightLists : Boolean(node.attrs.tight);
+    const prevTight = this.inTightList;
+    this.inTightList = isTight;
+
+    node.forEach((child, _offset, i) => {
+      if (i > 0 && isTight) this.flushClose(1);
+      this.wrapBlock(delim, firstDelim(i), node, () => this.renderNode(child, node, i));
+    });
+
+    this.inTightList = prevTight;
+  }
+
+  renderInline(parent: DocNode): void {
+    const active: Mark[] = [];
+    let trailing = '';
+
+    const progress = (node: DocNode | null, offset: number, index: number) => {
+      let marks = node ? node.marks : [];
+      if (node && node.type.name === 'hard_break') marks = [];
+
+      let leading = trailing;
+      trailing = '';
+
+      if (
+        node &&
+        node.isText &&
+        marks.some((m) => MARK_SERIALIZERS[m.type.name]?.expelEnclosingWhitespace)
+      ) {
+        const m = /^(\s*)(.*?)(\s*)$/s.exec(node.text ?? '');
+        if (m && (m[1] || m[3])) {
+          leading += m[1];
+          trailing = m[3];
+          node = m[2] ? parent.type.schema.text(m[2], marks) : null;
+        }
+      }
+
+      const inner = marks.length > 0 ? marks[marks.length - 1] : null;
+      const noEsc = inner && MARK_SERIALIZERS[inner.type.name]?.escape === false;
+      const len = marks.length - (noEsc ? 1 : 0);
+
+      let keep = 0;
+      while (keep < active.length && keep < len && active[keep].eq(marks[keep])) {
+        keep++;
+      }
+
+      while (active.length > keep) {
+        const closed = active.pop()!;
+        const spec = MARK_SERIALIZERS[closed.type.name];
+        if (spec) {
+          this.text(this.evalMarkEdge(spec.close, closed, parent, index), false);
+        }
+      }
+
+      if (leading) {
+        this.text(leading, false);
+      }
+
+      if (node) {
+        while (active.length < len) {
+          const add = marks[active.length];
+          active.push(add);
+          const spec = MARK_SERIALIZERS[add.type.name];
+          if (spec) {
+            this.text(this.evalMarkEdge(spec.open, add, parent, index), false);
+          }
+        }
+        if (noEsc && inner) {
+          const spec = MARK_SERIALIZERS[inner.type.name];
+          if (spec) {
+            this.text(this.evalMarkEdge(spec.open, inner, parent, index), false);
+            this.text(node.text ?? '', false);
+            this.text(this.evalMarkEdge(spec.close, inner, parent, index + 1), false);
+          }
+        } else {
+          this.renderNode(node, parent, index);
+        }
+      }
+      void offset;
+    };
+
+    parent.forEach((child, offset, index) => progress(child, offset, index));
+    progress(null, parent.content.size, parent.childCount);
+  }
+
+  private evalMarkEdge(
+    edge: string | ((state: MarkdownSerializerState, mark: Mark, parent: DocNode, index: number) => string),
+    mark: Mark,
+    parent: DocNode,
+    index: number
+  ): string {
+    return typeof edge === 'function' ? edge(this, mark, parent, index) : edge;
+  }
+
+  private serializeTableCellInline(cell: DocNode): string {
+    const parts: string[] = [];
+    cell.forEach((child, _offset, idx) => {
+      if (idx > 0) parts.push('<br>');
+      const sub = new MarkdownSerializerState(this.options);
+      sub.renderInline(child);
+      parts.push(sub.out.replace(/\|/g, '\\|').trim());
+    });
+    return parts.join('');
+  }
+
+  renderNode(node: DocNode, parent: DocNode, index: number): void {
+    switch (node.type.name) {
+      case 'front_matter':
+        this.write('---\n');
+        this.text(String(node.attrs.yaml ?? ''), false);
+        this.ensureNewLine();
+        this.write('---');
+        this.closeBlock(node);
+        break;
+      case 'toc':
+        this.write('[toc]');
+        this.closeBlock(node);
+        break;
+      case 'blockquote':
+        this.wrapBlock('> ', null, node, () => this.renderContent(node));
+        break;
+      case 'callout': {
+        const kind = String(node.attrs.kind ?? 'NOTE').toUpperCase();
+        this.wrapBlock('> ', null, node, () => {
+          this.write(`[!${kind}]\n`);
+          this.renderContent(node);
+        });
+        break;
+      }
+      case 'footnote_def':
+        this.write(`[^${String(node.attrs.label ?? '1')}]: `);
+        this.renderInline(node);
+        this.closeBlock(node);
+        break;
+      case 'code_block': {
+        const fence = backtickString(node.textContent, 3);
+        this.write(`${fence}${node.attrs.language || ''}\n`);
+        this.text(node.textContent, false);
+        this.ensureNewLine();
+        this.write(fence);
+        this.closeBlock(node);
+        break;
+      }
+      case 'math_block':
+        this.write('$$\n');
+        this.text(String(node.attrs.latex ?? ''), false);
+        this.ensureNewLine();
+        this.write('$$');
+        this.closeBlock(node);
+        break;
+      case 'heading':
+        this.write(`${'#'.repeat(Number(node.attrs.level) || 1)} `);
+        this.renderInline(node);
+        this.closeBlock(node);
+        break;
+      case 'horizontal_rule':
+        this.write('---');
+        this.closeBlock(node);
+        break;
+      case 'bullet_list':
+        this.renderList(node, '  ', () => '- ');
+        break;
+      case 'ordered_list': {
+        const start = Number(node.attrs.order) || 1;
+        const maxW = String(start + node.childCount - 1).length;
+        const space = this.repeat(' ', maxW + 2);
+        this.renderList(node, space, (i) => {
+          const nStr = String(start + i);
+          return `${this.repeat(' ', maxW - nStr.length)}${nStr}. `;
+        });
+        break;
+      }
+      case 'list_item':
+      case 'task_item':
+        this.renderContent(node);
+        break;
+      case 'task_list':
+        this.renderList(node, '  ', (i) => {
+          const child = node.child(i);
+          return child.attrs.checked ? '- [x] ' : '- [ ] ';
+        });
+        break;
+      case 'paragraph':
+        this.renderInline(node);
+        this.closeBlock(node);
+        break;
+      case 'table': {
+        const rows: string[][] = [];
+        const aligns: Array<'left' | 'center' | 'right' | null> = [];
+        node.forEach((rowNode, _off, rowIdx) => {
+          const rowCells: string[] = [];
+          rowNode.forEach((cellNode, _cOff, colIdx) => {
+            if (rowIdx === 0) {
+              aligns[colIdx] = (cellNode.attrs.align as 'left' | 'center' | 'right' | null) ?? null;
+            }
+            rowCells.push(this.serializeTableCellInline(cellNode));
+          });
+          rows.push(rowCells);
+        });
+        if (rows.length === 0) break;
+        const header = rows[0];
+        this.write(`| ${header.join(' | ')} |\n`);
+        const sep = header.map((_, i) => {
+          const a = aligns[i];
+          if (a === 'left') return ':---';
+          if (a === 'center') return ':---:';
+          if (a === 'right') return '---:';
+          return '---';
+        });
+        this.write(`| ${sep.join(' | ')} |\n`);
+        for (let r = 1; r < rows.length; r++) {
+          this.write(`| ${rows[r].join(' | ')} |\n`);
+        }
+        this.closeBlock(node);
+        break;
+      }
+      case 'image': {
+        const alt = String(node.attrs.alt ?? '');
+        const src = String(node.attrs.src ?? '');
+        const title = node.attrs.title ? String(node.attrs.title) : '';
+        const width = node.attrs.width ? String(node.attrs.width) : '';
+        const zoom = node.attrs.zoom ? String(node.attrs.zoom) : '';
+        const useHtml = Boolean(node.attrs.useHtml || width || zoom);
+        if (useHtml) {
+          const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          const attrs = [`src="${escAttr(src)}"`];
+          if (alt) attrs.push(`alt="${escAttr(alt)}"`);
+          if (title) attrs.push(`title="${escAttr(title)}"`);
+          if (width && /^\d+$/.test(width)) {
+            attrs.push(`width="${escAttr(width)}"`);
+          }
+          const styles: string[] = [];
+          if (zoom) styles.push(`zoom:${zoom}`);
+          if (width && !/^\d+$/.test(width)) styles.push(`width:${width}`);
+          if (styles.length > 0) {
+            attrs.push(`style="${escAttr(styles.join(';'))}"`);
+          }
+          this.write(`<img ${attrs.join(' ')} />`);
+        } else {
+          const escTitle = title ? ` ${this.quote(title)}` : '';
+          this.write(`![${this.esc(alt)}](${src}${escTitle})`);
+        }
+        break;
+      }
+      case 'html_block':
+        this.write(String(node.attrs.html ?? ''));
+        this.closeBlock(node);
+        break;
+      case 'html_inline':
+        this.write(String(node.attrs.html ?? ''));
+        break;
+      case 'inline_math':
+        this.write(`$${String(node.attrs.latex ?? '')}$`);
+        break;
+      case 'footnote_ref':
+        this.write(`[^${String(node.attrs.label ?? '1')}]`);
+        break;
+      case 'hard_break':
+        for (let i = index + 1; i < parent.childCount; i++) {
+          if (parent.child(i).type !== node.type) {
+            this.write('  \n');
+            return;
+          }
+        }
+        break;
+      case 'text':
+        this.text(node.text ?? '');
+        break;
+      default:
+        if (node.isTextblock) {
+          this.renderInline(node);
+          this.closeBlock(node);
+        } else {
+          this.renderContent(node);
+        }
+    }
+  }
+}
+
+/**
+ * Serializes an immutable {@link DocNode} tree into a Markdown string.
+ */
+export function serializeMarkdownDoc(doc: DocNode, options: SerializeOptions = { tightLists: true }): string {
+  const state = new MarkdownSerializerState(options);
+  state.renderContent(doc);
+  return state.out;
+}

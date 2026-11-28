@@ -1,0 +1,2498 @@
+/**
+ * @fileoverview Renderer application controller managing multi-tab documents,
+ * Korean sidebar (file tree, live outline, folder/document search), find/replace bar,
+ * focus/typewriter/read-only/source modes, theme switching, and draft recovery.
+ */
+
+import { defaultKeymap, history as cmHistory, historyKeymap, redo as cmRedo, undo as cmUndo } from '@codemirror/commands';
+import { markdown as cmMarkdown } from '@codemirror/lang-markdown';
+import { EditorState as CMState } from '@codemirror/state';
+import { EditorView as CMView, keymap as cmKeymap, lineNumbers } from '@codemirror/view';
+// Open Sans (SIL OFL 1.1) bundled for the default GitHub-like theme, works offline
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/400-italic.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+import './styles/editor.css';
+import './styles/markers.css';
+import type { FileTreeNode, FolderSearchHit, PandocExportFormat } from '../preload/index';
+import {
+  FILE_SORT_MODES,
+  flattenMarkdownFiles,
+  sortFileTree,
+  type FileSortMode,
+  type FileViewMode
+} from '../shared/fileView';
+import { HELP_GUIDES, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import {
+  applyLineEnding,
+  DEFAULT_SETTINGS,
+  detectLineEnding,
+  mergeAppSettings,
+  normalizeThemeId,
+  pushRecentPath,
+  type AppSettings,
+  type LineEnding
+} from '../shared/settings';
+import type { EditorState } from '../core/editor';
+import { createMarkdownEditor, type EditorAction, type MarkdownEditorController } from './editor/createEditor';
+import { THEME_CHANGED_EVENT } from './editor/nodeviews/codeBlockView';
+import { createShortcutController } from './shortcutEditor';
+import { showPromptDialog } from './promptDialog';
+import { texToMathML } from './editor/math/mathjaxEngine';
+import { autoIndentActiveCodeBlock } from './editor/nodeviews/codeBlockView';
+import { getLastActiveMath } from './editor/nodeviews/mathView';
+import { ensureMathJax } from './editor/math/mathjaxEngine';
+import {
+  clearSearch,
+  findMatchesInDoc,
+  getSearchSummary,
+  replaceAllMatches,
+  replaceCurrentMatch,
+  stepSearchMatch,
+  updateSearchQuery
+} from './editor/plugins/searchPlugin';
+import { editorSchema } from './editor/schema';
+
+interface EditorTab {
+  id: string;
+  title: string;
+  filePath: string | null;
+  content: string;
+  dirty: boolean;
+  isGuide?: boolean;
+  /** Saved editor state (document + undo history) while the tab is in the background. */
+  state?: EditorState;
+  /** Line ending written on save (detected on open; Edit → Line Endings). */
+  lineEnding: LineEnding;
+  /** Text encoding the file was read with. Saving always writes UTF-8. */
+  encoding?: string;
+}
+
+interface ClosedTabRecord {
+  title: string;
+  filePath: string | null;
+  content: string;
+}
+
+interface DraftSnapshot {
+  savedAt: number;
+  tabs: Array<{ title: string; filePath: string | null; content: string }>;
+}
+
+const DRAFT_STORAGE_KEY = 'md_editor_unsaved_drafts_v1';
+const FILE_VIEW_MODE_STORAGE_KEY = 'md_editor_file_view_mode_v1';
+const FILE_SORT_STORAGE_KEY = 'md_editor_file_sort_v1';
+
+function readStoredSortMode(): FileSortMode {
+  try {
+    const v = localStorage.getItem(FILE_SORT_STORAGE_KEY);
+    return FILE_SORT_MODES.includes(v as FileSortMode) ? (v as FileSortMode) : 'natural';
+  } catch {
+    return 'natural';
+  }
+}
+
+const SAMPLE_DOC = `---
+title: 실시간 렌더링 마크다운 에디터
+author: markdown-editor
+---
+
+[toc]
+
+# 실시간 렌더링 마크다운 에디터
+
+일반 문단에서는 **굵게**, *기울임*, <u>밑줄</u>, \`인라인 코드\`, ~~취소선~~, ==형광펜==, 위첨자^2^, 아래첨자~2~ 마크다운 기호가 숨겨지고, 커서가 들어가면 즉시 기호가 나타납니다.
+
+한글 IME 입력 테스트: **한글 조합 중**에도 자소가 깨지지 않고 조합 완료 후 마커가 유지됩니다.[^1]
+
+> [!NOTE]
+> \`Ctrl+F\`로 문서 내 찾기/바꾸기, \`Ctrl+Shift+L\`로 파일 트리·개요 사이드바, \`F8\`/\`F9\`로 포커스·타자기 모드를 사용할 수 있습니다.
+
+## 기능 예시
+
+- [x] 실시간 인라인 마커 표시/숨김 (\`**\`, \`*\`, \`\` \` \`\`, \`[텍스트](주소)\`)
+- [x] 다중 탭, 파일 트리·개요 사이드바, HTML/PDF 내보내기
+- [ ] 한글 IME 조합 안전 처리
+
+> 인용문과 [링크 예시](https://example.com), 그리고 인라인 수식 $E = mc^2$도 바로 편집할 수 있습니다.
+
+\`\`\`typescript
+function greet(name: string): string {
+  return \`안녕하세요, \${name}님!\`;
+}
+\`\`\`
+
+| 항목 | 정렬 | 비고 |
+| :--- | :---: | ---: |
+| 자체 코어 엔진 | 가운데 | 100 |
+| MathJax 4 | 가운데 | 200 |
+
+$$
+\\int_{0}^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}
+$$
+
+[^1]: 각주 정의도 문서 안에서 바로 편집할 수 있습니다.
+`;
+
+function baseNameOf(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  return parts[parts.length - 1] || filePath;
+}
+
+function resolveInitialDocument(): { title: string; label: string; content: string; isGuide: boolean } {
+  const params = new URLSearchParams(window.location.search);
+  const guideParam = params.get('guide');
+  if (params.get('blank') === '1') {
+    return { title: '제목 없음.md', label: '제목 없음.md', content: '', isGuide: false };
+  }
+  if (isHelpGuideId(guideParam)) {
+    const guide = HELP_GUIDES[guideParam];
+    document.title = `${guide.title} - 마크다운 편집기`;
+    return {
+      title: guide.title,
+      label: `도움말 · ${guide.title}`,
+      content: guide.content,
+      isGuide: true
+    };
+  }
+  return {
+    title: '제목 없음.md',
+    label: '제목 없음.md',
+    content: SAMPLE_DOC,
+    isGuide: false
+  };
+}
+
+function bootstrap(): void {
+  const writeEl = document.getElementById('write');
+  const sourceHost = document.getElementById('source-host');
+  const editorScrollEl = document.getElementById('editor-scroll');
+  const wordCountLabel = document.getElementById('word-count-label');
+  const filePathLabel = document.getElementById('file-path-label');
+  const dirtyIndicator = document.getElementById('dirty-indicator');
+  const btnSourceToggle = document.getElementById('btn-source-toggle');
+  const btnHelpMenu = document.getElementById('btn-help-menu');
+  const helpDropdownMenu = document.getElementById('help-dropdown-menu');
+
+  const sidebarEl = document.getElementById('app-sidebar');
+  const sidebarResizerEl = document.getElementById('sidebar-resizer');
+  const tabListEl = document.getElementById('tab-list');
+  const outlineListEl = document.getElementById('outline-list');
+  const fileTreeHostEl = document.getElementById('file-tree-host');
+  const sidebarFolderLabel = document.getElementById('sidebar-folder-label');
+  const sidebarSearchInput = document.getElementById('sidebar-search-input') as HTMLInputElement | null;
+  const sidebarSearchResultsEl = document.getElementById('sidebar-search-results');
+
+  const searchPanelEl = document.getElementById('md-searchpanel');
+  const searchInputEl = document.getElementById('search-input') as HTMLInputElement | null;
+  const replaceRowEl = document.getElementById('replace-row');
+  const replaceInputEl = document.getElementById('replace-input') as HTMLInputElement | null;
+  const searchCountEl = document.getElementById('search-count');
+
+  const draftBannerEl = document.getElementById('draft-banner');
+  const themeSelectEl = document.getElementById('theme-select') as HTMLSelectElement | null;
+  const wordCountPopover = document.getElementById('word-count-popover');
+  const quickOpenBackdrop = document.getElementById('quick-open-overlay');
+  const quickOpenInput = document.getElementById('quick-open-input') as HTMLInputElement | null;
+  const quickOpenList = document.getElementById('quick-open-list');
+  const settingsModal = document.getElementById('settings-modal');
+
+  if (!writeEl || !sourceHost) return;
+
+  const initialDoc = resolveInitialDocument();
+  let nextTabId = 1;
+  const makeId = () => `tab-${nextTabId++}`;
+
+  const tabs: EditorTab[] = [
+    {
+      id: makeId(),
+      title: initialDoc.title,
+      filePath: null,
+      content: initialDoc.content,
+      dirty: false,
+      isGuide: initialDoc.isGuide,
+      lineEnding: 'lf'
+    }
+  ];
+  const closedTabs: ClosedTabRecord[] = [];
+  let lastExportKind: string | null = null;
+  let autoSaveTimer: number | null = null;
+  let lastWatchedKey = '';
+  let activeTabId = tabs[0].id;
+
+  let isSourceMode = false;
+  let sourceCm: CMView | null = null;
+  let currentFolderRoot: string | null = null;
+  let currentTree: FileTreeNode[] = [];
+  const collapsedDirs = new Set<string>();
+  let fileViewMode: FileViewMode =
+    localStorage.getItem(FILE_VIEW_MODE_STORAGE_KEY) === 'tree' ? 'tree' : 'list';
+  let fileSortMode: FileSortMode = readStoredSortMode();
+  const btnFileViewList = document.getElementById('btn-file-view-list');
+  const btnFileViewTree = document.getElementById('btn-file-view-tree');
+
+  let focusMode = false;
+  let typewriterMode = false;
+  let readOnlyMode = false;
+  let sidebarVisible = !initialDoc.isGuide;
+  let sidebarSearchCase = false;
+  let sidebarSearchRegex = false;
+  let findCase = false;
+  let findWord = false;
+  let findRegex = false;
+  let draftSaveTimer: number | null = null;
+  let currentSettings: AppSettings = mergeAppSettings(DEFAULT_SETTINGS);
+  let recentFilePaths: string[] = [];
+
+  const getActiveTab = (): EditorTab => tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+
+  const getCurrentMarkdown = (): string => {
+    return isSourceMode && sourceCm ? sourceCm.state.doc.toString() : editor.getMarkdown();
+  };
+
+  const syncWindowContext = (tab: EditorTab) => {
+    if (filePathLabel) {
+      filePathLabel.textContent = tab.filePath ?? (tab.isGuide ? `도움말 · ${tab.title}` : tab.title);
+    }
+    if (dirtyIndicator) {
+      dirtyIndicator.textContent = tab.dirty ? '● 저장되지 않음' : '';
+    }
+    void window.editorAPI?.setWindowContext(tab.title, tab.filePath);
+    syncUiState();
+  };
+
+  /** Mirrors UI state to the main process so native menu checkmarks/radios stay accurate. */
+  const syncUiState = () => {
+    const tab = getActiveTab();
+    void window.editorAPI?.syncUiState?.({
+      sourceMode: isSourceMode,
+      focusMode,
+      typewriterMode,
+      readOnly: readOnlyMode,
+      sidebarVisible,
+      statusBar: currentSettings.showStatusBar,
+      toolbar: currentSettings.showToolbar,
+      lineEnding: tab.lineEnding,
+      hasFile: Boolean(tab.filePath)
+    });
+  };
+
+  /** Keeps the main process watching every open file for external changes. */
+  const syncWatchedFiles = () => {
+    const paths = tabs.map((t) => t.filePath).filter((p): p is string => Boolean(p));
+    const key = paths.join('|');
+    if (key === lastWatchedKey) return;
+    lastWatchedKey = key;
+    void window.editorAPI?.watchFiles?.(paths);
+  };
+
+  /** Loads a tab into the editor, restoring its undo history when it was open before. */
+  const loadTabIntoEditor = (tab: EditorTab) => {
+    if (tab.state) {
+      editor.setState(tab.state);
+    } else {
+      editor.setMarkdown(tab.content);
+    }
+  };
+
+  /** Captures the active tab's content and editor state before another tab takes the editor. */
+  const stashActiveTab = () => {
+    if (isSourceMode) toggleSourceMode();
+    const prev = getActiveTab();
+    prev.content = editor.getMarkdown();
+    prev.state = editor.getState();
+  };
+
+  /** Normalizes opened file text to LF for the editor and remembers the original line ending. */
+  const normalizeIncoming = (content: string): { content: string; lineEnding: LineEnding } => ({
+    content: applyLineEnding(content, 'lf'),
+    lineEnding: content.includes('\r\n') ? detectLineEnding(content) : currentSettings.defaultLineEnding
+  });
+
+  const scheduleDraftPersist = () => {
+    if (initialDoc.isGuide) return;
+    if (draftSaveTimer !== null) window.clearTimeout(draftSaveTimer);
+    draftSaveTimer = window.setTimeout(() => {
+      const current = getActiveTab();
+      current.content = getCurrentMarkdown();
+      const unsaved = tabs
+        .filter((t) => t.dirty && !t.isGuide)
+        .map((t) => ({ title: t.title, filePath: t.filePath, content: t.content }));
+      if (unsaved.length > 0) {
+        const snapshot: DraftSnapshot = { savedAt: Date.now(), tabs: unsaved };
+        localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(snapshot));
+      } else {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      }
+    }, 1000);
+  };
+
+  const renderTabs = () => {
+    syncWatchedFiles();
+    if (!tabListEl) return;
+    tabListEl.innerHTML = '';
+    for (const tab of tabs) {
+      const item = document.createElement('div');
+      item.className = `tab-item ${tab.id === activeTabId ? 'is-active' : ''}`;
+      item.title = tab.filePath ?? tab.title;
+
+      const label = document.createElement('span');
+      label.className = 'tab-label';
+      label.textContent = `${tab.dirty ? '● ' : ''}${tab.title}`;
+      item.appendChild(label);
+
+      if (tabs.length > 1) {
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'tab-close-btn';
+        closeBtn.textContent = '×';
+        closeBtn.title = '탭 닫기 (Ctrl+W)';
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeTab(tab.id);
+        });
+        item.appendChild(closeBtn);
+      }
+
+      item.addEventListener('click', () => switchToTab(tab.id));
+      tabListEl.appendChild(item);
+    }
+  };
+
+  const renderOutline = () => {
+    if (!outlineListEl) return;
+    const headings = editor.getHeadings();
+    const curPos = editor.view.state.selection.from;
+    outlineListEl.innerHTML = '';
+
+    if (headings.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '문서에 제목이 없습니다.';
+      outlineListEl.appendChild(empty);
+      return;
+    }
+
+    let activePos = -1;
+    for (const h of headings) {
+      if (h.pos <= curPos) activePos = h.pos;
+    }
+
+    const minLevel = Math.min(...headings.map((h) => h.level));
+    for (const h of headings) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `outline-item ${h.pos === activePos ? 'is-active' : ''}`;
+      btn.style.paddingLeft = `${10 + (h.level - minLevel) * 14}px`;
+      btn.textContent = h.text;
+      btn.title = h.text;
+      btn.addEventListener('click', () => {
+        if (isSourceMode) toggleSourceMode();
+        editor.scrollToPos(h.pos);
+      });
+      outlineListEl.appendChild(btn);
+    }
+  };
+
+  const updateStats = () => {
+    const stats = editor.getStats();
+    if (wordCountLabel) {
+      wordCountLabel.textContent = `${stats.words} 단어 · ${stats.charsNoSpace} 자`;
+    }
+    const setText = (id: string, val: string | number) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(val);
+    };
+    setText('wc-words', stats.words);
+    setText('wc-chars-nospace', stats.charsNoSpace);
+    setText('wc-chars', stats.chars);
+    setText('wc-lines', stats.lines);
+    setText('wc-reading-time', stats.minutes > 0 ? `${stats.minutes}분 ${stats.seconds}초` : `${stats.seconds}초`);
+
+    const selSec = document.getElementById('wc-selection-section');
+    if (selSec) {
+      const hasSel = stats.selectedChars > 0 || stats.selectedWords > 0;
+      selSec.hidden = !hasSel;
+      if (hasSel) {
+        setText('wc-sel-words', stats.selectedWords);
+        setText('wc-sel-chars', stats.selectedChars);
+        setText('wc-sel-lines', stats.selectedLines);
+      }
+    }
+  };
+
+  const updateSearchCountBadge = () => {
+    if (!searchCountEl) return;
+    const { current, total } = getSearchSummary(editor.view.state);
+    searchCountEl.textContent = `${current} / ${total}`;
+  };
+
+  const editor: MarkdownEditorController = createMarkdownEditor(writeEl, initialDoc.content, {
+    scrollContainer: editorScrollEl,
+    getActiveFilePath: () => getActiveTab().filePath,
+    onChange: (md) => {
+      const tab = getActiveTab();
+      tab.content = md;
+      tab.dirty = true;
+      syncWindowContext(tab);
+      renderTabs();
+      updateStats();
+      renderOutline();
+      updateSearchCountBadge();
+      scheduleDraftPersist();
+      scheduleAutoSave();
+    },
+    onSelectionChange: () => {
+      renderOutline();
+      updateStats();
+    }
+  });
+
+  const toggleSourceMode = () => {
+    isSourceMode = !isSourceMode;
+    if (isSourceMode) {
+      const md = editor.getMarkdown();
+      getActiveTab().content = md;
+      writeEl.style.display = 'none';
+      sourceHost.style.display = 'block';
+      sourceCm?.destroy();
+      sourceCm = new CMView({
+        parent: sourceHost,
+        state: CMState.create({
+          doc: md,
+          extensions: [
+            lineNumbers(),
+            cmMarkdown(),
+            cmHistory(),
+            CMView.lineWrapping,
+            cmKeymap.of([...historyKeymap, ...defaultKeymap]),
+            CMView.updateListener.of((u) => {
+              if (u.docChanged) {
+                const tab = getActiveTab();
+                tab.content = u.state.doc.toString();
+                tab.dirty = true;
+                syncWindowContext(tab);
+                renderTabs();
+                scheduleDraftPersist();
+              }
+            })
+          ]
+        })
+      });
+      sourceCm.focus();
+      if (btnSourceToggle) btnSourceToggle.textContent = '렌더링 모드 (Ctrl+/)';
+    } else {
+      const md = sourceCm ? sourceCm.state.doc.toString() : editor.getMarkdown();
+      sourceCm?.destroy();
+      sourceCm = null;
+      sourceHost.style.display = 'none';
+      writeEl.style.display = 'block';
+      editor.setMarkdown(md);
+      getActiveTab().content = md;
+      updateStats();
+      renderOutline();
+      editor.view.focus();
+      if (btnSourceToggle) btnSourceToggle.textContent = '소스 코드 모드 (Ctrl+/)';
+    }
+    document.getElementById('btn-status-source')?.classList.toggle('is-active', isSourceMode);
+    syncUiState();
+  };
+
+  const switchToTab = (tabId: string) => {
+    if (tabId === activeTabId) return;
+    // Leave source mode BEFORE switching: toggling back writes into the *active* tab
+    stashActiveTab();
+
+    activeTabId = tabId;
+    const nextTab = getActiveTab();
+    syncWindowContext(nextTab);
+    loadTabIntoEditor(nextTab);
+    renderTabs();
+    updateStats();
+    renderOutline();
+    renderFileTree();
+    editor.view.focus();
+  };
+
+  const openInTab = (opts: {
+    title: string;
+    filePath: string | null;
+    content: string;
+    dirty?: boolean;
+    isGuide?: boolean;
+    encoding?: string;
+  }) => {
+    const incoming = normalizeIncoming(opts.content);
+    if (opts.filePath) {
+      recentFilePaths = pushRecentPath(recentFilePaths, opts.filePath, 30);
+      const existing = tabs.find((t) => t.filePath === opts.filePath);
+      if (existing) {
+        switchToTab(existing.id);
+        return;
+      }
+    }
+
+    if (isSourceMode) toggleSourceMode();
+    const active = getActiveTab();
+    // Reuse clean empty untitled tab if appropriate
+    if (!active.dirty && !active.filePath && !active.isGuide && editor.getMarkdown().trim() === '') {
+      active.title = opts.title;
+      active.filePath = opts.filePath;
+      active.content = incoming.content;
+      active.dirty = Boolean(opts.dirty);
+      active.isGuide = opts.isGuide;
+      active.lineEnding = incoming.lineEnding;
+      active.encoding = opts.encoding;
+      active.state = undefined;
+      syncWindowContext(active);
+      editor.setMarkdown(incoming.content);
+      renderTabs();
+      updateStats();
+      renderOutline();
+      renderFileTree();
+      return;
+    }
+
+    stashActiveTab();
+
+    const created: EditorTab = {
+      id: makeId(),
+      title: opts.title,
+      filePath: opts.filePath,
+      content: incoming.content,
+      dirty: Boolean(opts.dirty),
+      isGuide: opts.isGuide,
+      lineEnding: incoming.lineEnding,
+      encoding: opts.encoding
+    };
+    tabs.push(created);
+    activeTabId = created.id;
+    syncWindowContext(created);
+    editor.setMarkdown(created.content);
+    renderTabs();
+    updateStats();
+    renderOutline();
+    renderFileTree();
+    editor.view.focus();
+  };
+
+  const closeTab = (tabId: string) => {
+    const idx = tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const target = tabs[idx];
+    if (target.dirty && !window.confirm(`"${target.title}" 문서에 저장하지 않은 변경 사항이 있습니다. 닫으시겠습니까?`)) {
+      return;
+    }
+    if (isSourceMode && tabId === activeTabId) toggleSourceMode();
+    if (!target.isGuide) {
+      const content = tabId === activeTabId ? editor.getMarkdown() : target.content;
+      if (target.filePath || content.trim()) {
+        closedTabs.push({ title: target.title, filePath: target.filePath, content });
+        if (closedTabs.length > 20) closedTabs.shift();
+      }
+    }
+    if (tabs.length === 1) {
+      target.title = '제목 없음.md';
+      target.filePath = null;
+      target.content = '';
+      target.dirty = false;
+      target.isGuide = false;
+      target.state = undefined;
+      target.lineEnding = currentSettings.defaultLineEnding;
+      target.encoding = undefined;
+      editor.setMarkdown('');
+      syncWindowContext(target);
+      renderTabs();
+      updateStats();
+      renderOutline();
+      renderFileTree();
+      return;
+    }
+
+    tabs.splice(idx, 1);
+    if (activeTabId === tabId) {
+      const next = tabs[Math.max(0, idx - 1)];
+      activeTabId = next.id;
+      loadTabIntoEditor(next);
+      syncWindowContext(next);
+      updateStats();
+      renderOutline();
+      renderFileTree();
+    }
+    renderTabs();
+    scheduleDraftPersist();
+  };
+
+  /** Saves a tab (active or background). Returns false when the user cancelled the dialog. */
+  const saveTab = async (tab: EditorTab, saveAs: boolean): Promise<boolean> => {
+    const isActive = tab.id === activeTabId;
+    const markdown = isActive ? getCurrentMarkdown() : tab.content;
+    const res = await window.editorAPI?.saveFile(applyLineEnding(markdown, tab.lineEnding), tab.filePath, saveAs);
+    if (!res) return false;
+    tab.filePath = res.filePath;
+    tab.title = baseNameOf(res.filePath);
+    tab.content = markdown;
+    tab.dirty = false;
+    tab.isGuide = false;
+    tab.encoding = 'utf-8';
+    if (isActive) syncWindowContext(tab);
+    renderTabs();
+    scheduleDraftPersist();
+    if (currentFolderRoot && window.editorAPI?.refreshFolder) {
+      currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
+      renderFileTree();
+    }
+    return true;
+  };
+
+  const saveActiveTab = (saveAs: boolean) => saveTab(getActiveTab(), saveAs);
+
+  const scheduleAutoSave = () => {
+    if (!currentSettings.autoSave) return;
+    if (autoSaveTimer !== null) window.clearTimeout(autoSaveTimer);
+    autoSaveTimer = window.setTimeout(() => {
+      autoSaveTimer = null;
+      for (const tab of tabs) {
+        if (tab.dirty && tab.filePath && !tab.isGuide) void saveTab(tab, false);
+      }
+    }, 1500);
+  };
+
+  const openFolderItem = async (filePath: string) => {
+    const opened = await window.editorAPI?.readFolderFile(filePath);
+    if (opened) {
+      openInTab({
+        title: baseNameOf(opened.filePath),
+        filePath: opened.filePath,
+        content: opened.content,
+        encoding: opened.encoding
+      });
+      renderFileTree();
+    }
+  };
+
+  const renderFileTreeNodes = (nodes: FileTreeNode[], depth: number): HTMLElement => {
+    const ul = document.createElement('ul');
+    ul.className = 'file-tree-list';
+    for (const node of nodes) {
+      const li = document.createElement('li');
+      li.className = 'file-tree-entry';
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = `file-tree-row ${node.path === getActiveTab().filePath ? 'is-selected' : ''}`;
+      row.style.paddingLeft = `${8 + depth * 14}px`;
+
+      if (node.isDirectory) {
+        const isCollapsed = collapsedDirs.has(node.path);
+        row.textContent = `${isCollapsed ? '▸' : '▾'} 📁 ${node.name}`;
+        row.addEventListener('click', () => {
+          if (collapsedDirs.has(node.path)) collapsedDirs.delete(node.path);
+          else collapsedDirs.add(node.path);
+          renderFileTree();
+        });
+        li.appendChild(row);
+        if (!isCollapsed && node.children && node.children.length > 0) {
+          li.appendChild(renderFileTreeNodes(node.children, depth + 1));
+        }
+      } else {
+        row.textContent = `📄 ${node.name}`;
+        row.title = node.path;
+        row.addEventListener('click', () => void openFolderItem(node.path));
+        li.appendChild(row);
+      }
+      ul.appendChild(li);
+    }
+    return ul;
+  };
+
+  const renderMarkdownPathList = (rootPath: string): HTMLElement | null => {
+    const items = flattenMarkdownFiles(currentTree, rootPath, fileSortMode);
+    if (sidebarFolderLabel) {
+      sidebarFolderLabel.textContent = `${baseNameOf(rootPath)} (${items.length})`;
+      sidebarFolderLabel.title = rootPath;
+    }
+    if (items.length === 0) return null;
+
+    const ul = document.createElement('ul');
+    ul.className = 'md-path-list';
+    const activePath = getActiveTab().filePath;
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.className = 'md-path-entry';
+
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = `md-path-item ${item.fullPath === activePath ? 'is-selected' : ''}`;
+      row.title = item.fullPath;
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'md-path-title';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'md-path-name';
+      nameEl.textContent = item.stem;
+      const extEl = document.createElement('span');
+      extEl.className = 'md-path-ext';
+      extEl.textContent = item.ext;
+      titleEl.append(nameEl, extEl);
+
+      const dirEl = document.createElement('div');
+      dirEl.className = 'md-path-dir';
+      dirEl.textContent = item.folderPath;
+
+      row.append(titleEl, dirEl);
+      row.addEventListener('click', () => void openFolderItem(item.fullPath));
+      li.appendChild(row);
+      ul.appendChild(li);
+    }
+    return ul;
+  };
+
+  const syncFileViewModeButtons = () => {
+    btnFileViewList?.classList.toggle('is-active', fileViewMode === 'list');
+    btnFileViewTree?.classList.toggle('is-active', fileViewMode === 'tree');
+  };
+
+  const setFileViewMode = (mode: FileViewMode) => {
+    fileViewMode = mode;
+    localStorage.setItem(FILE_VIEW_MODE_STORAGE_KEY, mode);
+    syncFileViewModeButtons();
+    renderFileTree();
+  };
+
+  const renderFileTree = () => {
+    const footerFolder = document.getElementById('sidebar-footer-folder');
+    if (footerFolder) {
+      footerFolder.textContent = currentFolderRoot ? baseNameOf(currentFolderRoot) : '폴더 열기';
+      footerFolder.title = currentFolderRoot ?? '폴더 열기';
+    }
+    if (!fileTreeHostEl) return;
+    fileTreeHostEl.innerHTML = '';
+    if (!currentFolderRoot) {
+      if (sidebarFolderLabel) {
+        sidebarFolderLabel.textContent = '열린 폴더가 없습니다.';
+        sidebarFolderLabel.title = '';
+      }
+      return;
+    }
+    if (fileViewMode === 'list') {
+      const listEl = renderMarkdownPathList(currentFolderRoot);
+      if (!listEl) {
+        const empty = document.createElement('div');
+        empty.className = 'sidebar-empty';
+        empty.textContent = '마크다운 파일이 없습니다.';
+        fileTreeHostEl.appendChild(empty);
+        return;
+      }
+      fileTreeHostEl.appendChild(listEl);
+      return;
+    }
+    if (sidebarFolderLabel) {
+      sidebarFolderLabel.textContent = baseNameOf(currentFolderRoot);
+      sidebarFolderLabel.title = currentFolderRoot;
+    }
+    if (currentTree.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '마크다운 파일이 없습니다.';
+      fileTreeHostEl.appendChild(empty);
+      return;
+    }
+    fileTreeHostEl.appendChild(renderFileTreeNodes(sortFileTree(currentTree, fileSortMode), 0));
+  };
+
+  const setSidebarTab = (tabName: 'files' | 'outline' | 'search') => {
+    document.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.sidebarTab === tabName);
+    });
+    document.getElementById('sidebar-pane-files')?.classList.toggle('is-active', tabName === 'files');
+    document.getElementById('sidebar-pane-outline')?.classList.toggle('is-active', tabName === 'outline');
+    document.getElementById('sidebar-pane-search')?.classList.toggle('is-active', tabName === 'search');
+  };
+
+  const applySidebarVisibility = (visible: boolean) => {
+    sidebarVisible = visible;
+    if (sidebarEl) sidebarEl.style.display = visible ? 'flex' : 'none';
+    if (sidebarResizerEl) sidebarResizerEl.style.display = visible ? 'block' : 'none';
+    const statusSidebarBtn = document.getElementById('btn-status-sidebar');
+    if (statusSidebarBtn) {
+      statusSidebarBtn.textContent = visible ? '‹' : '›';
+      statusSidebarBtn.title = visible ? '사이드바 숨기기 (Ctrl+Shift+L)' : '사이드바 보이기 (Ctrl+Shift+L)';
+    }
+    syncUiState();
+  };
+
+  const runSidebarSearch = async () => {
+    if (!sidebarSearchResultsEl || !sidebarSearchInput) return;
+    const query = sidebarSearchInput.value.trim();
+    sidebarSearchResultsEl.innerHTML = '';
+    if (!query) return;
+
+    if (currentFolderRoot && window.editorAPI?.searchFolder) {
+      const hits: FolderSearchHit[] = await window.editorAPI.searchFolder(
+        currentFolderRoot,
+        query,
+        sidebarSearchCase,
+        sidebarSearchRegex
+      );
+      if (hits.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'sidebar-empty';
+        empty.textContent = '일치하는 결과가 없습니다.';
+        sidebarSearchResultsEl.appendChild(empty);
+        return;
+      }
+      for (const hit of hits) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'sidebar-search-hit';
+        item.innerHTML = `<div class="hit-file">${escapeHtml(hit.fileName)} : ${hit.line}</div><div class="hit-preview">${escapeHtml(hit.preview)}</div>`;
+        item.addEventListener('click', async () => {
+          const opened = await window.editorAPI?.readFolderFile(hit.filePath);
+          if (opened) {
+            openInTab({
+              title: baseNameOf(opened.filePath),
+              filePath: opened.filePath,
+              content: opened.content
+            });
+            updateSearchQuery(editor.view, {
+              query,
+              caseSensitive: sidebarSearchCase,
+              regex: sidebarSearchRegex,
+              wholeWord: false
+            });
+          }
+        });
+        sidebarSearchResultsEl.appendChild(item);
+      }
+      return;
+    }
+
+    // Fallback: search inside current document
+    const matches = findMatchesInDoc(editor.view.state.doc, {
+      query,
+      caseSensitive: sidebarSearchCase,
+      regex: sidebarSearchRegex,
+      wholeWord: false
+    });
+    if (matches.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '현재 문서에서 일치하는 결과가 없습니다.';
+      sidebarSearchResultsEl.appendChild(empty);
+      return;
+    }
+    for (const m of matches.slice(0, 80)) {
+      const snippet = editor.view.state.doc.textBetween(Math.max(0, m.from - 12), Math.min(editor.view.state.doc.content.size, m.to + 24), ' ');
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'sidebar-search-hit';
+      item.innerHTML = `<div class="hit-file">현재 문서</div><div class="hit-preview">${escapeHtml(snippet)}</div>`;
+      item.addEventListener('click', () => {
+        if (isSourceMode) toggleSourceMode();
+        editor.scrollToPos(m.from - 1);
+      });
+      sidebarSearchResultsEl.appendChild(item);
+    }
+  };
+
+  const openFindPanel = (withReplace: boolean) => {
+    if (isSourceMode) toggleSourceMode();
+    if (searchPanelEl) searchPanelEl.hidden = false;
+    if (replaceRowEl) replaceRowEl.hidden = !withReplace;
+    searchInputEl?.focus();
+    searchInputEl?.select();
+  };
+
+  const closeFindPanel = () => {
+    if (searchPanelEl) searchPanelEl.hidden = true;
+    clearSearch(editor.view);
+    updateSearchCountBadge();
+    editor.view.focus();
+  };
+
+  const syncModeBadges = () => {
+    document.getElementById('badge-focus')?.classList.toggle('is-active', focusMode);
+    document.getElementById('badge-typewriter')?.classList.toggle('is-active', typewriterMode);
+    document.getElementById('badge-readonly')?.classList.toggle('is-active', readOnlyMode);
+    syncUiState();
+  };
+
+  const setTheme = (theme: string) => {
+    const normalized = normalizeThemeId(theme);
+    document.documentElement.setAttribute('data-theme', normalized);
+    if (themeSelectEl) themeSelectEl.value = normalized;
+    currentSettings = { ...currentSettings, theme: normalized };
+    localStorage.setItem('md_editor_theme_v1', normalized);
+    window.dispatchEvent(new Event(THEME_CHANGED_EVENT));
+  };
+
+  /** Loads `<userData>/themes/<name>.css` on top of the built-in theme . */
+  let appliedCustomTheme = '';
+  const applyCustomTheme = async (name: string) => {
+    if (name === appliedCustomTheme) return;
+    appliedCustomTheme = name;
+    let styleEl = document.getElementById('user-theme-css') as HTMLStyleElement | null;
+    const css = name && window.editorAPI?.readUserTheme ? await window.editorAPI.readUserTheme(name) : null;
+    if (!css) {
+      styleEl?.remove();
+      document.documentElement.removeAttribute('data-user-theme');
+    } else {
+      if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'user-theme-css';
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = css;
+      document.documentElement.setAttribute('data-user-theme', name);
+    }
+    window.dispatchEvent(new Event(THEME_CHANGED_EVENT));
+  };
+
+  const applyChromeVisibility = () => {
+    const toolbarEl = document.querySelector<HTMLElement>('.app-toolbar');
+    const footerEl = document.querySelector<HTMLElement>('.app-footer');
+    if (toolbarEl) toolbarEl.style.display = currentSettings.showToolbar ? '' : 'none';
+    if (footerEl) footerEl.style.display = currentSettings.showStatusBar ? '' : 'none';
+  };
+
+  const applyAllSettings = (settings: AppSettings) => {
+    const prevPreserve = currentSettings.preserveSingleLineBreak;
+    currentSettings = mergeAppSettings(settings);
+    if (prevPreserve !== currentSettings.preserveSingleLineBreak) {
+      queueMicrotask(() => {
+        const tab = getActiveTab();
+        if (tab.filePath && !tab.dirty) void reloadTabFromDiskRef.current?.(tab);
+      });
+    }
+    setTheme(currentSettings.theme);
+    const writeFontMap: Record<AppSettings['fontFamily'], string> = {
+      default: '',
+      sansSerif: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif',
+      serif: '"Noto Serif KR", Georgia, "Times New Roman", serif',
+      monospace: 'var(--pm-monospace)'
+    };
+    writeEl.style.fontSize = `${currentSettings.fontSize}px`;
+    writeEl.style.fontFamily = writeFontMap[currentSettings.fontFamily];
+    editor.applySettings(currentSettings);
+    void applyCustomTheme(currentSettings.customTheme);
+    applyChromeVisibility();
+    syncUiState();
+  };
+
+  const openGuide = (guideId: HelpGuideId) => {
+    if (window.editorAPI?.openHelpGuide) {
+      void window.editorAPI.openHelpGuide(guideId);
+      return;
+    }
+    const guide = HELP_GUIDES[guideId];
+    openInTab({
+      title: guide.title,
+      filePath: null,
+      content: guide.content,
+      dirty: false,
+      isGuide: true
+    });
+  };
+
+  // Restore theme & user settings (conf.user.json)
+  const savedTheme = localStorage.getItem('md_editor_theme_v1');
+  if (savedTheme) setTheme(savedTheme);
+  if (window.editorAPI?.getSettings) {
+    void window.editorAPI.getSettings().then((loaded) => {
+      applyAllSettings(loaded);
+    });
+  } else {
+    try {
+      const rawLocal = localStorage.getItem('md_editor_settings_v1');
+      if (rawLocal) applyAllSettings(JSON.parse(rawLocal) as AppSettings);
+    } catch {
+      // Ignore invalid local settings
+    }
+  }
+
+  // Check unsaved draft snapshot
+  if (!initialDoc.isGuide) {
+    try {
+      const rawDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (rawDraft) {
+        const parsed = JSON.parse(rawDraft) as DraftSnapshot;
+        if (parsed.tabs && parsed.tabs.length > 0 && draftBannerEl) {
+          draftBannerEl.hidden = false;
+          document.getElementById('btn-draft-restore')?.addEventListener('click', () => {
+            for (const d of parsed.tabs) {
+              openInTab({
+                title: d.title,
+                filePath: d.filePath,
+                content: d.content,
+                dirty: true
+              });
+            }
+            draftBannerEl.hidden = true;
+          });
+          document.getElementById('btn-draft-dismiss')?.addEventListener('click', () => {
+            localStorage.removeItem(DRAFT_STORAGE_KEY);
+            draftBannerEl.hidden = true;
+          });
+        }
+      }
+    } catch {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    }
+  }
+
+  // Initial UI sync
+  applySidebarVisibility(sidebarVisible);
+  syncWindowContext(getActiveTab());
+  syncFileViewModeButtons();
+  renderTabs();
+  updateStats();
+  renderOutline();
+  renderFileTree();
+  syncModeBadges();
+  void ensureMathJax();
+
+  // Sidebar tabs & resizer
+  document.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tabName = btn.dataset.sidebarTab as 'files' | 'outline' | 'search';
+      if (tabName) setSidebarTab(tabName);
+    });
+  });
+
+  if (sidebarResizerEl && sidebarEl) {
+    sidebarResizerEl.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = sidebarEl.getBoundingClientRect().width;
+      const onMove = (mv: MouseEvent) => {
+        const next = Math.max(180, Math.min(480, startWidth + (mv.clientX - startX)));
+        sidebarEl.style.width = `${next}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  // Sidebar actions
+  const triggerOpenFolder = async () => {
+    const res = await window.editorAPI?.openFolder();
+    if (res) {
+      currentFolderRoot = res.rootPath;
+      currentTree = res.tree;
+      applySidebarVisibility(true);
+      setSidebarTab('files');
+      renderFileTree();
+    }
+  };
+
+  document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
+  btnFileViewList?.addEventListener('click', () => setFileViewMode('list'));
+  btnFileViewTree?.addEventListener('click', () => setFileViewMode('tree'));
+  document.getElementById('btn-open-folder')?.addEventListener('click', triggerOpenFolder);
+  document.getElementById('btn-tree-open-folder')?.addEventListener('click', triggerOpenFolder);
+  document.getElementById('btn-tree-refresh')?.addEventListener('click', async () => {
+    if (currentFolderRoot && window.editorAPI?.refreshFolder) {
+      currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
+      renderFileTree();
+    }
+  });
+  document.getElementById('btn-tree-new-file')?.addEventListener('click', async () => {
+    if (!currentFolderRoot || !window.editorAPI?.createFolderFile) {
+      openInTab({ title: '제목 없음.md', filePath: null, content: '' });
+      return;
+    }
+    const res = await showPromptDialog({
+      title: '새 파일',
+      fields: [{ name: 'name', label: '파일 이름', value: '새 문서.md' }],
+      okLabel: '만들기',
+      required: 'name'
+    });
+    const name = res?.name.trim();
+    if (!name) return;
+    const created = await window.editorAPI.createFolderFile(currentFolderRoot, name);
+    currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
+    renderFileTree();
+    openInTab({ title: baseNameOf(created.filePath), filePath: created.filePath, content: created.content });
+  });
+
+  // Sidebar search
+  const sCaseBtn = document.getElementById('sidebar-search-case');
+  const sRegexBtn = document.getElementById('sidebar-search-regex');
+  sCaseBtn?.addEventListener('click', () => {
+    sidebarSearchCase = !sidebarSearchCase;
+    sCaseBtn.classList.toggle('is-active', sidebarSearchCase);
+    void runSidebarSearch();
+  });
+  sRegexBtn?.addEventListener('click', () => {
+    sidebarSearchRegex = !sidebarSearchRegex;
+    sRegexBtn.classList.toggle('is-active', sidebarSearchRegex);
+    void runSidebarSearch();
+  });
+  sidebarSearchInput?.addEventListener('input', () => void runSidebarSearch());
+
+  // Find / Replace bar events
+  const triggerFindUpdate = () => {
+    updateSearchQuery(editor.view, {
+      query: searchInputEl?.value ?? '',
+      caseSensitive: findCase,
+      wholeWord: findWord,
+      regex: findRegex
+    });
+    updateSearchCountBadge();
+  };
+
+  searchInputEl?.addEventListener('input', triggerFindUpdate);
+  searchInputEl?.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      stepSearchMatch(editor.view, e.shiftKey ? -1 : 1);
+      updateSearchCountBadge();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFindPanel();
+    }
+  });
+  replaceInputEl?.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFindPanel();
+    }
+  });
+  document.getElementById('search-case-btn')?.addEventListener('click', (e) => {
+    findCase = !findCase;
+    (e.currentTarget as HTMLElement).classList.toggle('is-active', findCase);
+    triggerFindUpdate();
+  });
+  document.getElementById('search-word-btn')?.addEventListener('click', (e) => {
+    findWord = !findWord;
+    (e.currentTarget as HTMLElement).classList.toggle('is-active', findWord);
+    triggerFindUpdate();
+  });
+  document.getElementById('search-regex-btn')?.addEventListener('click', (e) => {
+    findRegex = !findRegex;
+    (e.currentTarget as HTMLElement).classList.toggle('is-active', findRegex);
+    triggerFindUpdate();
+  });
+  document.getElementById('search-prev-btn')?.addEventListener('click', () => {
+    stepSearchMatch(editor.view, -1);
+    updateSearchCountBadge();
+  });
+  document.getElementById('search-next-btn')?.addEventListener('click', () => {
+    stepSearchMatch(editor.view, 1);
+    updateSearchCountBadge();
+  });
+  document.getElementById('search-toggle-replace-btn')?.addEventListener('click', () => {
+    if (replaceRowEl) replaceRowEl.hidden = !replaceRowEl.hidden;
+  });
+  document.getElementById('search-close-btn')?.addEventListener('click', closeFindPanel);
+  document.getElementById('replace-one-btn')?.addEventListener('click', () => {
+    replaceCurrentMatch(editor.view, replaceInputEl?.value ?? '');
+    updateSearchCountBadge();
+  });
+  document.getElementById('replace-all-btn')?.addEventListener('click', () => {
+    replaceAllMatches(editor.view, replaceInputEl?.value ?? '');
+    updateSearchCountBadge();
+  });
+
+  // Toolbar buttons
+  document.getElementById('btn-new-tab')?.addEventListener('click', () => {
+    openInTab({ title: '제목 없음.md', filePath: null, content: '' });
+  });
+  document.getElementById('btn-find')?.addEventListener('click', () => openFindPanel(true));
+
+  const closeHelpMenu = () => {
+    if (helpDropdownMenu) helpDropdownMenu.hidden = true;
+    btnHelpMenu?.setAttribute('aria-expanded', 'false');
+  };
+  btnHelpMenu?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!helpDropdownMenu) return;
+    const nextHidden = !helpDropdownMenu.hidden;
+    helpDropdownMenu.hidden = nextHidden;
+    btnHelpMenu.setAttribute('aria-expanded', String(!nextHidden));
+  });
+  document.addEventListener('click', (e) => {
+    if (
+      helpDropdownMenu &&
+      !helpDropdownMenu.hidden &&
+      !helpDropdownMenu.contains(e.target as Node) &&
+      e.target !== btnHelpMenu
+    ) {
+      closeHelpMenu();
+    }
+  });
+  helpDropdownMenu?.querySelectorAll<HTMLButtonElement>('[data-guide]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const guideId = btn.dataset.guide;
+      closeHelpMenu();
+      if (isHelpGuideId(guideId)) openGuide(guideId);
+    });
+  });
+  document.getElementById('btn-help-sample')?.addEventListener('click', () => {
+    closeHelpMenu();
+    openInTab({ title: '예제 문서.md', filePath: null, content: SAMPLE_DOC });
+  });
+  document.getElementById('btn-help-about')?.addEventListener('click', () => {
+    closeHelpMenu();
+    if (window.editorAPI?.showAbout) {
+      void window.editorAPI.showAbout();
+    } else {
+      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.0)');
+    }
+  });
+
+  document.getElementById('btn-open')?.addEventListener('click', async () => {
+    const res = await window.editorAPI?.openFile();
+    if (res) {
+      openInTab({ title: baseNameOf(res.filePath), filePath: res.filePath, content: res.content, encoding: res.encoding });
+    }
+  });
+  document.getElementById('btn-save')?.addEventListener('click', () => void saveActiveTab(false));
+  document.getElementById('btn-table')?.addEventListener('click', () => {
+    if (isSourceMode) toggleSourceMode();
+    editor.insertTable(3, 3);
+  });
+  document.getElementById('btn-code')?.addEventListener('click', () => {
+    if (isSourceMode) toggleSourceMode();
+    editor.applyFormatCommand('code_block');
+  });
+  document.getElementById('btn-math')?.addEventListener('click', () => {
+    if (isSourceMode) toggleSourceMode();
+    editor.applyFormatCommand('math_block');
+  });
+  document.getElementById('btn-toc')?.addEventListener('click', () => {
+    if (isSourceMode) toggleSourceMode();
+    editor.applyFormatCommand('toc');
+  });
+
+  const insertImageViaDialog = async () => {
+    if (isSourceMode) toggleSourceMode();
+    const picked = await window.editorAPI?.pickImage();
+    if (!picked) return; // Dialog cancelled: insert nothing
+    await editor.insertImageFromSource({ src: picked, alt: baseNameOf(picked).replace(/\.[^.]+$/, '') });
+  };
+  document.getElementById('btn-image')?.addEventListener('click', () => void insertImageViaDialog());
+  btnSourceToggle?.addEventListener('click', toggleSourceMode);
+
+  // Word count popover toggle
+  wordCountLabel?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!wordCountPopover) return;
+    updateStats();
+    wordCountPopover.hidden = !wordCountPopover.hidden;
+  });
+  document.addEventListener('click', (e) => {
+    if (
+      wordCountPopover &&
+      !wordCountPopover.hidden &&
+      !wordCountPopover.contains(e.target as Node) &&
+      e.target !== wordCountLabel
+    ) {
+      wordCountPopover.hidden = true;
+    }
+  });
+
+  // Quick Open Modal (#quick-open-overlay, Ctrl+P)
+  interface QuickOpenCandidate {
+    title: string;
+    subtitle: string;
+    tabId?: string;
+    filePath?: string;
+  }
+  let quickOpenCandidates: QuickOpenCandidate[] = [];
+  let quickOpenFiltered: QuickOpenCandidate[] = [];
+  let quickOpenIdx = 0;
+
+  const renderQuickOpenList = () => {
+    if (!quickOpenList) return;
+    quickOpenList.innerHTML = '';
+    if (quickOpenFiltered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '일치하는 문서가 없습니다.';
+      quickOpenList.appendChild(empty);
+      return;
+    }
+    quickOpenFiltered.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `quick-open-item ${idx === quickOpenIdx ? 'is-active' : ''}`;
+      btn.innerHTML = `<span>${escapeHtml(item.title)}</span><span class="quick-open-sub">${escapeHtml(item.subtitle)}</span>`;
+      btn.addEventListener('click', () => void activateQuickOpenItem(item));
+      quickOpenList.appendChild(btn);
+    });
+  };
+
+  const activateQuickOpenItem = async (item: QuickOpenCandidate) => {
+    if (quickOpenBackdrop) quickOpenBackdrop.hidden = true;
+    if (item.tabId) {
+      switchToTab(item.tabId);
+      return;
+    }
+    if (item.filePath && window.editorAPI?.readFolderFile) {
+      const opened = await window.editorAPI.readFolderFile(item.filePath);
+      if (opened) {
+        openInTab({ title: baseNameOf(opened.filePath), filePath: opened.filePath, content: opened.content });
+      }
+    }
+  };
+
+  const openQuickOpenModal = async () => {
+    if (!quickOpenBackdrop || !quickOpenInput) return;
+    const seenPaths = new Set<string>();
+    const candidates: QuickOpenCandidate[] = [];
+
+    for (const t of tabs) {
+      if (t.filePath) seenPaths.add(t.filePath);
+      candidates.push({
+        title: t.title,
+        subtitle: t.filePath ?? '열린 탭',
+        tabId: t.id
+      });
+    }
+    for (const p of recentFilePaths) {
+      if (!seenPaths.has(p)) {
+        seenPaths.add(p);
+        candidates.push({ title: baseNameOf(p), subtitle: p, filePath: p });
+      }
+    }
+    if (currentFolderRoot && window.editorAPI?.listFolderFiles) {
+      const folderFiles = await window.editorAPI.listFolderFiles(currentFolderRoot);
+      for (const p of folderFiles) {
+        if (!seenPaths.has(p)) {
+          seenPaths.add(p);
+          candidates.push({ title: baseNameOf(p), subtitle: p, filePath: p });
+        }
+      }
+    }
+
+    quickOpenCandidates = candidates;
+    quickOpenFiltered = candidates;
+    quickOpenIdx = 0;
+    quickOpenInput.value = '';
+    quickOpenBackdrop.hidden = false;
+    renderQuickOpenList();
+    quickOpenInput.focus();
+  };
+
+  quickOpenInput?.addEventListener('input', () => {
+    const q = quickOpenInput.value.trim().toLowerCase();
+    quickOpenFiltered = !q
+      ? quickOpenCandidates
+      : quickOpenCandidates.filter(
+          (c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)
+        );
+    quickOpenIdx = 0;
+    renderQuickOpenList();
+  });
+
+  quickOpenInput?.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      quickOpenIdx = Math.min(quickOpenFiltered.length - 1, quickOpenIdx + 1);
+      renderQuickOpenList();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      quickOpenIdx = Math.max(0, quickOpenIdx - 1);
+      renderQuickOpenList();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = quickOpenFiltered[quickOpenIdx];
+      if (target) void activateQuickOpenItem(target);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (quickOpenBackdrop) quickOpenBackdrop.hidden = true;
+      editor.view.focus();
+    }
+  });
+
+  quickOpenBackdrop?.addEventListener('mousedown', (e) => {
+    if (e.target === quickOpenBackdrop) {
+      quickOpenBackdrop.hidden = true;
+    }
+  });
+  document.getElementById('btn-quick-open')?.addEventListener('click', () => void openQuickOpenModal());
+
+  // Late-bound so settings (declared earlier) can trigger a reload defined further below
+  const reloadTabFromDiskRef: { current: ((tab: EditorTab) => Promise<void>) | null } = { current: null };
+
+  // User-customizable shortcuts (Settings → 단축키) + key guard for remapped editor keys
+  const shortcutController = createShortcutController(window.editorAPI);
+  void shortcutController.refresh();
+
+  // Settings GUI Modal
+  const openSettingsModal = async () => {
+    if (!settingsModal) return;
+    if (window.editorAPI?.getSettings) {
+      currentSettings = await window.editorAPI.getSettings();
+    }
+    const setVal = (id: string, val: string) => {
+      const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+      if (el) el.value = val;
+    };
+    const setChecked = (id: string, checked: boolean) => {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      if (el) el.checked = checked;
+    };
+    setVal('set-theme', currentSettings.theme);
+    setVal('set-font-family', currentSettings.fontFamily);
+    setVal('set-font-size', String(currentSettings.fontSize));
+    setChecked('set-final-newline', currentSettings.insertFinalNewline);
+    setChecked('set-spellcheck', currentSettings.spellcheckEnabled);
+    setChecked('set-smart-quotes', currentSettings.smartQuotes);
+    setChecked('set-smart-dashes', currentSettings.smartDashes);
+    setVal('set-image-action', currentSettings.imageInsertAction);
+    setVal('set-image-folder', currentSettings.imageCopyFolder);
+    setChecked('set-image-relative', currentSettings.imageUseRelativePath);
+    setVal('set-image-upload-cmd', currentSettings.imageUploadCommand);
+    setChecked('set-diagrams', currentSettings.enableDiagrams);
+    setChecked('set-inline-html', currentSettings.enableInlineHtml);
+    setChecked('set-math-autonum', currentSettings.autoNumberMath);
+    setVal('set-pandoc-path', currentSettings.pandocPath);
+    setChecked('set-auto-save', currentSettings.autoSave);
+    setVal('set-line-ending', currentSettings.defaultLineEnding);
+    setVal('set-pdf-page-size', currentSettings.pdfPageSize);
+    const trEl = document.getElementById('set-text-replacements') as HTMLTextAreaElement | null;
+    if (trEl) trEl.value = currentSettings.textReplacements.map((r) => `${r.from} => ${r.to}`).join('\n');
+    const kbEl = document.getElementById('set-keybinding-json') as HTMLTextAreaElement | null;
+    if (kbEl) kbEl.value = JSON.stringify(currentSettings.keyBinding ?? {}, null, 2);
+    void shortcutController.load(currentSettings.keyBinding ?? {});
+    settingsModal.hidden = false;
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('.settings-nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pane = btn.dataset.settingsPane;
+      document.querySelectorAll('.settings-nav-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
+      document.querySelectorAll<HTMLElement>('.settings-pane').forEach((p) =>
+        p.classList.toggle('is-active', p.dataset.settingsPane === pane)
+      );
+    });
+  });
+
+  document.getElementById('btn-settings')?.addEventListener('click', () => void openSettingsModal());
+  document.getElementById('settings-close-btn')?.addEventListener('click', () => {
+    if (settingsModal) settingsModal.hidden = true;
+  });
+  document.getElementById('settings-cancel-btn')?.addEventListener('click', () => {
+    if (settingsModal) settingsModal.hidden = true;
+  });
+  document.getElementById('btn-check-pandoc')?.addEventListener('click', async () => {
+    const label = document.getElementById('pandoc-status-label');
+    if (!window.editorAPI?.checkPandoc) {
+      if (label) label.textContent = 'Electron 환경에서만 확인 가능합니다.';
+      return;
+    }
+    const res = await window.editorAPI.checkPandoc();
+    if (label) {
+      label.textContent = res.available ? `연결됨 (${res.version})` : 'Pandoc을 찾을 수 없습니다.';
+    }
+  });
+  document.getElementById('btn-open-conf-file')?.addEventListener('click', () => {
+    void window.editorAPI?.openSettingsFile();
+  });
+  document.getElementById('settings-save-btn')?.addEventListener('click', async () => {
+    const getVal = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
+    const getChecked = (id: string) => Boolean((document.getElementById(id) as HTMLInputElement | null)?.checked);
+
+    let keyBinding = currentSettings.keyBinding;
+    const kbRaw = (document.getElementById('set-keybinding-json') as HTMLTextAreaElement | null)?.value ?? '{}';
+    try {
+      const parsed = JSON.parse(kbRaw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        keyBinding = parsed as Record<string, string>;
+      }
+    } catch {
+      window.alert('단축키 JSON 형식이 올바르지 않습니다.');
+      return;
+    }
+
+    const pickedTheme = getVal('set-theme');
+    const nextPayload: Partial<AppSettings> = {
+      theme: normalizeThemeId(pickedTheme),
+      ...(pickedTheme !== currentSettings.theme ? { customTheme: '' } : {}),
+      fontFamily: getVal('set-font-family') as AppSettings['fontFamily'],
+      fontSize: Number(getVal('set-font-size')) || 16,
+      insertFinalNewline: getChecked('set-final-newline'),
+      spellcheckEnabled: getChecked('set-spellcheck'),
+      smartQuotes: getChecked('set-smart-quotes'),
+      smartDashes: getChecked('set-smart-dashes'),
+      imageInsertAction: getVal('set-image-action') as AppSettings['imageInsertAction'],
+      imageCopyFolder: getVal('set-image-folder') || 'assets',
+      imageUseRelativePath: getChecked('set-image-relative'),
+      imageUploadCommand: getVal('set-image-upload-cmd'),
+      enableDiagrams: getChecked('set-diagrams'),
+      enableInlineHtml: getChecked('set-inline-html'),
+      autoNumberMath: getChecked('set-math-autonum'),
+      pandocPath: getVal('set-pandoc-path'),
+      autoSave: getChecked('set-auto-save'),
+      defaultLineEnding: getVal('set-line-ending') === 'crlf' ? 'crlf' : 'lf',
+      pdfPageSize: (getVal('set-pdf-page-size') || 'A4') as AppSettings['pdfPageSize'],
+      textReplacements: parseTextReplacements(
+        (document.getElementById('set-text-replacements') as HTMLTextAreaElement | null)?.value ?? ''
+      ),
+      keyBinding
+    };
+
+    if (window.editorAPI?.saveSettings) {
+      const saved = await window.editorAPI.saveSettings(nextPayload);
+      applyAllSettings(saved);
+      void shortcutController.refresh();
+    } else {
+      const merged = mergeAppSettings({ ...currentSettings, ...nextPayload });
+      localStorage.setItem('md_editor_settings_v1', JSON.stringify(merged));
+      applyAllSettings(merged);
+    }
+    if (settingsModal) settingsModal.hidden = true;
+  });
+
+  // Mode badges & theme switcher
+  document.getElementById('badge-focus')?.addEventListener('click', () => {
+    focusMode = !focusMode;
+    editor.setFocusMode(focusMode);
+    syncModeBadges();
+  });
+  document.getElementById('badge-typewriter')?.addEventListener('click', () => {
+    typewriterMode = !typewriterMode;
+    editor.setTypewriterMode(typewriterMode);
+    syncModeBadges();
+  });
+  document.getElementById('badge-readonly')?.addEventListener('click', () => {
+    readOnlyMode = !readOnlyMode;
+    editor.setReadOnly(readOnlyMode);
+    syncModeBadges();
+  });
+  themeSelectEl?.addEventListener('change', () => {
+    setTheme(themeSelectEl.value);
+    void applyCustomTheme('');
+    currentSettings = { ...currentSettings, customTheme: '' };
+    void window.editorAPI?.saveSettings({ theme: normalizeThemeId(themeSelectEl.value), customTheme: '' });
+  });
+
+  // Global keyboard shortcuts (browser fallback + Esc)
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+      e.preventDefault();
+      toggleSourceMode();
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      void openQuickOpenModal();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      e.preventDefault();
+      void openSettingsModal();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFindPanel(false);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      openFindPanel(true);
+    } else if (e.key === 'F8') {
+      e.preventDefault();
+      focusMode = !focusMode;
+      editor.setFocusMode(focusMode);
+      syncModeBadges();
+    } else if (e.key === 'F9') {
+      e.preventDefault();
+      typewriterMode = !typewriterMode;
+      editor.setTypewriterMode(typewriterMode);
+      syncModeBadges();
+    } else if (e.key === 'F1' && !window.editorAPI?.openHelpGuide) {
+      e.preventDefault();
+      openGuide('quick-start');
+    } else if (e.key === 'Escape') {
+      closeHelpMenu();
+      if (wordCountPopover) wordCountPopover.hidden = true;
+      if (quickOpenBackdrop && !quickOpenBackdrop.hidden) quickOpenBackdrop.hidden = true;
+      if (settingsModal && !settingsModal.hidden) settingsModal.hidden = true;
+    }
+  });
+
+  // Electron IPC Menu bindings
+  window.editorAPI?.onMenuNew(() => {
+    void window.editorAPI?.newWindow();
+  });
+  window.editorAPI?.onMenuNewTab(() => {
+    openInTab({ title: '제목 없음.md', filePath: null, content: '' });
+  });
+  window.editorAPI?.onMenuCloseTab(() => closeTab(activeTabId));
+  window.editorAPI?.onMenuOpened((file) => {
+    openInTab({ title: baseNameOf(file.filePath), filePath: file.filePath, content: file.content, encoding: file.encoding });
+  });
+  window.editorAPI?.onMenuFolderOpened((folder) => {
+    currentFolderRoot = folder.rootPath;
+    currentTree = folder.tree;
+    applySidebarVisibility(true);
+    setSidebarTab('files');
+    renderFileTree();
+  });
+  window.editorAPI?.onMenuRequestSave((saveAs) => void saveActiveTab(saveAs));
+  window.editorAPI?.onMenuToggleSource(() => toggleSourceMode());
+  window.editorAPI?.onMenuFormat((command) => {
+    if (isSourceMode) toggleSourceMode();
+    editor.applyFormatCommand(command);
+  });
+  window.editorAPI?.onMenuFind((replaceMode) => openFindPanel(replaceMode));
+  window.editorAPI?.onMenuInsertImage(() => void insertImageViaDialog());
+  window.editorAPI?.onMenuSetTheme((theme) => {
+    setTheme(theme);
+    void applyCustomTheme('');
+    currentSettings = { ...currentSettings, customTheme: '' };
+    void window.editorAPI?.saveSettings({ theme: normalizeThemeId(theme), customTheme: '' });
+  });
+  window.editorAPI?.onMenuQuickOpen(() => void openQuickOpenModal());
+  window.editorAPI?.onMenuOpenSettings(() => void openSettingsModal());
+  window.editorAPI?.onMenuSettingsUpdated((nextSettings) => {
+    applyAllSettings(nextSettings);
+    void shortcutController.refresh();
+  });
+  window.editorAPI?.onMenuViewAction((action) => {
+    if (action === 'toggleSidebar') {
+      applySidebarVisibility(!sidebarVisible);
+    } else if (action === 'sidebar:files') {
+      applySidebarVisibility(true);
+      setSidebarTab('files');
+    } else if (action === 'sidebar:files:list') {
+      applySidebarVisibility(true);
+      setSidebarTab('files');
+      setFileViewMode('list');
+    } else if (action === 'sidebar:files:tree') {
+      applySidebarVisibility(true);
+      setSidebarTab('files');
+      setFileViewMode('tree');
+    } else if (action === 'sidebar:outline') {
+      applySidebarVisibility(true);
+      setSidebarTab('outline');
+    } else if (action === 'sidebar:search') {
+      applySidebarVisibility(true);
+      setSidebarTab('search');
+      sidebarSearchInput?.focus();
+    } else if (action === 'toggleFocus') {
+      focusMode = !focusMode;
+      editor.setFocusMode(focusMode);
+      syncModeBadges();
+    } else if (action === 'toggleTypewriter') {
+      typewriterMode = !typewriterMode;
+      editor.setTypewriterMode(typewriterMode);
+      syncModeBadges();
+    } else if (action === 'toggleReadOnly') {
+      readOnlyMode = !readOnlyMode;
+      editor.setReadOnly(readOnlyMode);
+      syncModeBadges();
+    }
+  });
+  window.editorAPI?.onMenuExport(async (kind) => {
+    if (isSourceMode) toggleSourceMode();
+    const tab = getActiveTab();
+    lastExportKind = kind;
+    if (kind === 'html') {
+      await window.editorAPI?.exportHtml(tab.title, buildExportHtml(writeEl, tab.title));
+    } else if (kind === 'pdf') {
+      await window.editorAPI?.exportPdf(tab.title);
+    } else {
+      await window.editorAPI?.exportPandoc(tab.title, getCurrentMarkdown(), kind as PandocExportFormat);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Extended menu actions (File / Edit / Paragraph / Format / View / Themes)
+  // ---------------------------------------------------------------------------
+
+  const copyText = async (text: string | null | undefined) => {
+    if (!text) return;
+    if (window.editorAPI?.writeClipboard) {
+      await window.editorAPI.writeClipboard(text);
+    } else {
+      await navigator.clipboard?.writeText(text).catch(() => undefined);
+    }
+  };
+
+  const notify = (title: string, message: string, detail?: string) => {
+    if (window.editorAPI?.showMessage) {
+      void window.editorAPI.showMessage({ title, message, detail });
+    } else {
+      window.alert(`${message}${detail ? `\n\n${detail}` : ''}`);
+    }
+  };
+
+  const ensureRenderedView = () => {
+    if (isSourceMode) toggleSourceMode();
+  };
+
+  const reloadTabFromDisk = async (tab: EditorTab, encoding?: string | null) => {
+    if (!tab.filePath || !window.editorAPI?.readFile) return;
+    const res = await window.editorAPI.readFile(tab.filePath, encoding ?? null);
+    if ('error' in res) {
+      notify('다시 불러오기 실패', `파일을 읽을 수 없습니다: ${tab.filePath}`, res.error);
+      return;
+    }
+    const incoming = normalizeIncoming(res.content);
+    tab.content = incoming.content;
+    tab.lineEnding = incoming.lineEnding;
+    tab.encoding = res.encoding;
+    tab.dirty = false;
+    tab.state = undefined;
+    if (tab.id === activeTabId) {
+      ensureRenderedView();
+      editor.setMarkdown(tab.content);
+      syncWindowContext(tab);
+      updateStats();
+      renderOutline();
+    }
+    renderTabs();
+    scheduleDraftPersist();
+  };
+
+  reloadTabFromDiskRef.current = (tab) => reloadTabFromDisk(tab);
+
+  // External change banner ("file changed on disk")
+  const changeBannerEl = document.getElementById('file-change-banner');
+  const changeBannerText = document.getElementById('file-change-text');
+  let changeBannerPath: string | null = null;
+  const hideChangeBanner = () => {
+    if (changeBannerEl) changeBannerEl.hidden = true;
+    changeBannerPath = null;
+  };
+  document.getElementById('btn-file-change-reload')?.addEventListener('click', () => {
+    const tab = tabs.find((t) => t.filePath === changeBannerPath);
+    hideChangeBanner();
+    if (tab) void reloadTabFromDisk(tab);
+  });
+  document.getElementById('btn-file-change-keep')?.addEventListener('click', hideChangeBanner);
+
+  window.editorAPI?.onFileChangedOnDisk?.(({ filePath, deleted }) => {
+    const tab = tabs.find((t) => t.filePath === filePath);
+    if (!tab) return;
+    if (!deleted && !tab.dirty) {
+      // Unmodified documents silently follow the file on disk 
+      void reloadTabFromDisk(tab);
+      return;
+    }
+    changeBannerPath = filePath;
+    if (changeBannerText) {
+      changeBannerText.textContent = deleted
+        ? `"${tab.title}" 파일이 디스크에서 삭제되었거나 이동되었습니다. 저장하면 다시 만들어집니다.`
+        : `"${tab.title}" 파일이 다른 프로그램에서 변경되었습니다. 편집 중인 내용이 있습니다.`;
+    }
+    document.getElementById('btn-file-change-reload')?.toggleAttribute('hidden', deleted);
+    if (changeBannerEl) changeBannerEl.hidden = false;
+  });
+
+  // Unsaved-changes guard when the window closes or the app quits
+  window.editorAPI?.onQueryClose?.(async () => {
+    if (isSourceMode) getActiveTab().content = getCurrentMarkdown();
+    const dirtyTabs = tabs.filter((t) => t.dirty && !t.isGuide);
+    if (dirtyTabs.length === 0) {
+      void window.editorAPI?.confirmClose();
+      return;
+    }
+    const choice = await window.editorAPI!.askUnsaved(dirtyTabs.map((t) => t.title));
+    if (choice === 'cancel') {
+      void window.editorAPI?.cancelClose();
+      return;
+    }
+    if (choice === 'save') {
+      for (const tab of dirtyTabs) {
+        if (tab.id !== activeTabId) switchToTab(tab.id);
+        const ok = await saveTab(tab, false);
+        if (!ok) {
+          void window.editorAPI?.cancelClose();
+          return;
+        }
+      }
+    }
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    void window.editorAPI?.confirmClose();
+  });
+
+  const runEditorAction = (action: EditorAction, arg?: unknown): string | null => {
+    ensureRenderedView();
+    return editor.runAction(action, arg);
+  };
+
+  const showProperties = async () => {
+    const tab = getActiveTab();
+    const stats = editor.getStats();
+    const lines = [
+      `단어 수: ${stats.words}`,
+      `글자 수: ${stats.chars} (공백 제외 ${stats.charsNoSpace})`,
+      `줄 수: ${stats.lines}`,
+      `예상 읽기 시간: ${stats.minutes > 0 ? `${stats.minutes}분 ` : ''}${stats.seconds}초`,
+      `줄 끝: ${tab.lineEnding === 'crlf' ? 'Windows (CRLF)' : 'Unix (LF)'}`,
+      `인코딩: ${(tab.encoding ?? 'utf-8').toUpperCase()} (저장 시 UTF-8)`
+    ];
+    if (tab.filePath) {
+      const st = await window.editorAPI?.statFile?.(tab.filePath);
+      lines.unshift(`경로: ${tab.filePath}`);
+      if (st) {
+        lines.push(`파일 크기: ${st.size.toLocaleString()} 바이트`);
+        lines.push(`만든 날짜: ${new Date(st.created).toLocaleString()}`);
+        lines.push(`수정한 날짜: ${new Date(st.modified).toLocaleString()}`);
+      }
+    }
+    notify('문서 속성', tab.title, lines.join('\n'));
+  };
+
+  const openSettingsPane = async (pane: string) => {
+    await openSettingsModal();
+    document.querySelector<HTMLButtonElement>(`.settings-nav-btn[data-settings-pane="${pane}"]`)?.click();
+  };
+
+  // ---- Outline popover (보기 → 개요 팝오버 토글): floating heading list over the editor ----
+  let outlinePopover: HTMLElement | null = null;
+  const renderOutlinePopover = () => {
+    if (!outlinePopover) return;
+    const list = outlinePopover.querySelector('.outline-pop-list');
+    if (!list) return;
+    list.innerHTML = '';
+    const headings = editor.getHeadings();
+    if (headings.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '문서에 제목이 없습니다.';
+      list.appendChild(empty);
+      return;
+    }
+    const minLevel = Math.min(...headings.map((h) => h.level));
+    const cur = editor.view.state.selection.from;
+    let activePos = -1;
+    for (const h of headings) if (h.pos <= cur) activePos = h.pos;
+    for (const h of headings) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `outline-item${h.pos === activePos ? ' is-active' : ''}`;
+      btn.style.paddingLeft = `${10 + (h.level - minLevel) * 14}px`;
+      btn.textContent = h.text;
+      btn.title = h.text;
+      btn.addEventListener('click', () => {
+        if (isSourceMode) toggleSourceMode();
+        editor.scrollToPos(h.pos);
+      });
+      list.appendChild(btn);
+    }
+  };
+  const closeOutlinePopover = () => {
+    outlinePopover?.remove();
+    outlinePopover = null;
+  };
+  const toggleOutlinePopover = () => {
+    if (outlinePopover) {
+      closeOutlinePopover();
+      return;
+    }
+    outlinePopover = document.createElement('div');
+    outlinePopover.className = 'outline-popover';
+    const head = document.createElement('div');
+    head.className = 'outline-pop-head';
+    head.textContent = '개요';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'sb-pop-close';
+    close.textContent = '✕';
+    close.title = '닫기 (Esc)';
+    close.addEventListener('click', closeOutlinePopover);
+    head.appendChild(close);
+    const list = document.createElement('div');
+    list.className = 'outline-pop-list';
+    outlinePopover.append(head, list);
+    (document.querySelector('.editor-pane') ?? document.body).appendChild(outlinePopover);
+    renderOutlinePopover();
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && outlinePopover) closeOutlinePopover();
+  });
+  const outlineRefreshTimer = { id: 0 };
+  editor.view.dom.addEventListener('keyup', () => {
+    if (!outlinePopover) return;
+    window.clearTimeout(outlineRefreshTimer.id);
+    outlineRefreshTimer.id = window.setTimeout(renderOutlinePopover, 250);
+  });
+  editor.view.dom.addEventListener('mouseup', () => {
+    if (outlinePopover) renderOutlinePopover();
+  });
+
+  /** Writes HTML + plain text so Word/Outlook paste formatted content and plain editors get text. */
+  const writeRichClipboard = async (html: string, text: string) => {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' })
+        })
+      ]);
+    } catch {
+      await copyText(text);
+      notify('복사', '서식 있는 복사를 할 수 없어 일반 텍스트로 복사했습니다.');
+    }
+  };
+
+  window.editorAPI?.onMenuAction?.(async (action, arg) => {
+    const tab = getActiveTab();
+    switch (action) {
+      case 'undo':
+      case 'redo':
+        if (isSourceMode && sourceCm) {
+          (action === 'undo' ? cmUndo : cmRedo)(sourceCm);
+        } else {
+          editor.runAction(action);
+        }
+        break;
+      case 'select':
+      case 'delete':
+      case 'jump':
+      case 'task':
+      case 'listIndent':
+      case 'insertParagraph':
+      case 'insertFootnote':
+      case 'insertComment':
+        runEditorAction(action, arg);
+        break;
+      case 'copyCodeContent':
+      case 'copyTable': {
+        const text = runEditorAction(action);
+        if (text) await copyText(text);
+        else notify('복사', action === 'copyTable' ? '커서가 표 안에 있지 않습니다.' : '커서가 코드 블록 안에 있지 않습니다.');
+        break;
+      }
+      case 'copyAsMarkdown':
+        await copyText(isSourceMode ? window.getSelection()?.toString() : editor.getSelectionMarkdown() || getCurrentMarkdown());
+        break;
+      case 'copyAsPlain':
+        await copyText(isSourceMode ? window.getSelection()?.toString() : editor.getSelectionText() || writeEl.innerText);
+        break;
+      case 'copyAsHtml': {
+        ensureRenderedView();
+        const sel = window.getSelection();
+        let html = '';
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed && writeEl.contains(sel.anchorNode)) {
+          const holder = document.createElement('div');
+          holder.appendChild(sel.getRangeAt(0).cloneContents());
+          html = cleanExportFragment(holder).innerHTML;
+        } else {
+          html = cleanExportFragment(writeEl.cloneNode(true) as HTMLElement).innerHTML;
+        }
+        await copyText(html);
+        break;
+      }
+      case 'pastePlain': {
+        const text = window.editorAPI?.readClipboardText
+          ? await window.editorAPI.readClipboardText()
+          : await navigator.clipboard.readText();
+        if (isSourceMode && sourceCm) {
+          sourceCm.dispatch(sourceCm.state.replaceSelection(text));
+        } else {
+          editor.insertPlainText(text);
+        }
+        break;
+      }
+      case 'findStep':
+        ensureRenderedView();
+        if (searchPanelEl?.hidden) openFindPanel(false);
+        stepSearchMatch(editor.view, Number(arg) < 0 ? -1 : 1);
+        updateSearchCountBadge();
+        break;
+      case 'reopenClosed': {
+        const rec = closedTabs.pop();
+        if (!rec) break;
+        if (rec.filePath && window.editorAPI?.readFile) {
+          const res = await window.editorAPI.readFile(rec.filePath);
+          if (!('error' in res)) {
+            openInTab({ title: baseNameOf(rec.filePath), filePath: rec.filePath, content: res.content, encoding: res.encoding });
+            break;
+          }
+        }
+        openInTab({ title: rec.title, filePath: null, content: rec.content, dirty: true });
+        break;
+      }
+      case 'saveAll': {
+        const startId = activeTabId;
+        for (const t of [...tabs]) {
+          if (!t.dirty || t.isGuide) continue;
+          if (!t.filePath && t.id !== activeTabId) switchToTab(t.id);
+          if (!(await saveTab(t, false))) break;
+        }
+        if (tabs.some((t) => t.id === startId)) switchToTab(startId);
+        break;
+      }
+      case 'reloadFromDisk': {
+        if (!tab.filePath) break;
+        if (tab.dirty && !window.confirm(`"${tab.title}"의 저장하지 않은 변경 내용을 버리고 디스크에서 다시 불러올까요?`)) break;
+        await reloadTabFromDisk(tab, typeof arg === 'string' ? arg : null);
+        break;
+      }
+      case 'duplicate': {
+        const md = getCurrentMarkdown();
+        const stem = tab.title.replace(/\.[^.]+$/, '');
+        openInTab({ title: `${stem} 사본.md`, filePath: null, content: md, dirty: true });
+        break;
+      }
+      case 'rename': {
+        if (!tab.filePath || !window.editorAPI?.renameFile) break;
+        const answer = await showPromptDialog({
+          title: '이름 바꾸기',
+          fields: [{ name: 'name', label: '새 파일 이름', value: tab.title }],
+          okLabel: '바꾸기',
+          required: 'name'
+        });
+        const name = answer?.name.trim();
+        if (!name || name === tab.title) break;
+        const res = await window.editorAPI.renameFile(tab.filePath, name);
+        if (res.error || !res.filePath) {
+          notify('이름 바꾸기 실패', res.error ?? '알 수 없는 오류');
+          break;
+        }
+        tab.filePath = res.filePath;
+        tab.title = baseNameOf(res.filePath);
+        syncWindowContext(tab);
+        renderTabs();
+        if (currentFolderRoot) {
+          currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
+          renderFileTree();
+        }
+        break;
+      }
+      case 'moveTo': {
+        if (!tab.filePath || !window.editorAPI?.moveFile) break;
+        if (tab.dirty) await saveTab(tab, false);
+        const res = await window.editorAPI.moveFile(tab.filePath);
+        if (!res) break;
+        if (res.error || !res.filePath) {
+          notify('이동 실패', res.error ?? '알 수 없는 오류');
+          break;
+        }
+        tab.filePath = res.filePath;
+        tab.title = baseNameOf(res.filePath);
+        syncWindowContext(tab);
+        renderTabs();
+        break;
+      }
+      case 'properties':
+        await showProperties();
+        break;
+      case 'exportPrevious':
+        if (lastExportKind) {
+          // Re-run through the same path the menu uses
+          const kind = lastExportKind;
+          ensureRenderedView();
+          if (kind === 'html') await window.editorAPI?.exportHtml(tab.title, buildExportHtml(writeEl, tab.title));
+          else if (kind === 'pdf') await window.editorAPI?.exportPdf(tab.title);
+          else await window.editorAPI?.exportPandoc(tab.title, getCurrentMarkdown(), kind as PandocExportFormat);
+        } else {
+          notify('이전 설정으로 내보내기', '아직 이 창에서 내보낸 적이 없습니다. [파일 → 내보내기]에서 형식을 먼저 선택하세요.');
+        }
+        break;
+      case 'lineEnding': {
+        const next: LineEnding = arg === 'crlf' ? 'crlf' : 'lf';
+        if (tab.lineEnding !== next) {
+          tab.lineEnding = next;
+          if (tab.filePath) tab.dirty = true;
+          syncWindowContext(tab);
+          renderTabs();
+        }
+        break;
+      }
+      case 'copyToWord':
+      case 'copyNoTheme': {
+        ensureRenderedView();
+        const sel = window.getSelection();
+        const holder = document.createElement('div');
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed && writeEl.contains(sel.anchorNode)) {
+          holder.appendChild(sel.getRangeAt(0).cloneContents());
+        } else {
+          holder.appendChild(writeEl.cloneNode(true));
+        }
+        const fragment = cleanExportFragment(holder);
+        const html =
+          action === 'copyToWord' ? buildWordHtml(fragment) : stripPresentation(fragment).innerHTML;
+        await writeRichClipboard(html, fragment.innerText || fragment.textContent || '');
+        break;
+      }
+      case 'copyMathML':
+      case 'copyTeX': {
+        const math = getLastActiveMath();
+        if (!math || !math.latex.trim()) {
+          notify('수식 복사', '먼저 복사할 수식을 클릭하세요.');
+          break;
+        }
+        if (action === 'copyTeX') {
+          await copyText(math.display ? `$$\n${math.latex}\n$$` : `$${math.latex}$`);
+        } else {
+          const mml = await texToMathML(math.latex, math.display);
+          if (mml) await copyText(mml);
+          else notify('MathML로 복사', '수식을 MathML로 변환하지 못했습니다.');
+        }
+        break;
+      }
+      case 'codeIndent':
+        if (!autoIndentActiveCodeBlock(arg === 'all')) {
+          notify('자동 들여쓰기', '먼저 들여쓸 코드 블록을 클릭하세요.');
+        }
+        break;
+      case 'insertLinkByUrl': {
+        ensureRenderedView();
+        const selected = editor.getSelectionText();
+        const res = await showPromptDialog({
+          title: '링크 삽입',
+          fields: [
+            { name: 'href', label: 'URL', placeholder: 'https://example.com 또는 ./문서.md 또는 #제목' },
+            { name: 'text', label: '표시할 텍스트', value: selected, placeholder: '비워 두면 URL을 표시' },
+            { name: 'title', label: '제목 (선택)', placeholder: '마우스를 올리면 보이는 설명' }
+          ],
+          okLabel: '삽입',
+          required: 'href'
+        });
+        if (res) editor.insertLink({ href: res.href, text: res.text || undefined, title: res.title });
+        break;
+      }
+      case 'insertImageByUrl': {
+        ensureRenderedView();
+        const res = await showPromptDialog({
+          title: '웹 이미지 삽입',
+          fields: [
+            { name: 'src', label: '이미지 URL', placeholder: 'https://example.com/image.png' },
+            { name: 'alt', label: '대체 텍스트', placeholder: '이미지 설명' }
+          ],
+          okLabel: '삽입',
+          required: 'src'
+        });
+        if (res) await editor.insertImageFromSource({ src: res.src.trim(), alt: res.alt.trim() || '이미지' });
+        break;
+      }
+      case 'toggleOutlinePopover':
+        toggleOutlinePopover();
+        break;
+      case 'toggleWordCount':
+        if (wordCountPopover) {
+          updateStats();
+          wordCountPopover.hidden = !wordCountPopover.hidden;
+        }
+        break;
+      case 'switchTab': {
+        if (tabs.length < 2) break;
+        const idx = tabs.findIndex((t) => t.id === activeTabId);
+        const dir = Number(arg) < 0 ? -1 : 1;
+        switchToTab(tabs[(idx + dir + tabs.length) % tabs.length].id);
+        break;
+      }
+      case 'openText': {
+        const payload = arg as { title?: string; content?: string } | undefined;
+        if (payload?.content) {
+          openInTab({ title: payload.title ?? '문서', filePath: null, content: payload.content, isGuide: true });
+        }
+        break;
+      }
+      case 'openSettingsPane':
+        await openSettingsPane(String(arg ?? 'general'));
+        break;
+      case 'setCustomTheme': {
+        const name = String(arg ?? '');
+        currentSettings = { ...currentSettings, customTheme: name };
+        await applyCustomTheme(name);
+        if (window.editorAPI?.saveSettings) {
+          currentSettings = await window.editorAPI.saveSettings({ customTheme: name });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  });
+
+  // Theme options in the footer picker include user themes from <userData>/themes
+  if (window.editorAPI?.listUserThemes && themeSelectEl) {
+    void window.editorAPI.listUserThemes().then((names) => {
+      if (names.length === 0) return;
+      const group = document.createElement('optgroup');
+      group.label = '사용자 테마';
+      for (const name of names) {
+        const opt = document.createElement('option');
+        opt.value = `user:${name}`;
+        opt.textContent = name;
+        group.appendChild(opt);
+      }
+      themeSelectEl.appendChild(group);
+      if (currentSettings.customTheme) themeSelectEl.value = `user:${currentSettings.customTheme}`;
+    });
+    themeSelectEl.addEventListener(
+      'change',
+      (e) => {
+        if (!themeSelectEl.value.startsWith('user:')) return;
+        e.stopImmediatePropagation();
+        const name = themeSelectEl.value.slice(5);
+        currentSettings = { ...currentSettings, customTheme: name };
+        void applyCustomTheme(name);
+        void window.editorAPI?.saveSettings({ customTheme: name });
+      },
+      { capture: true }
+    );
+  }
+
+  // ---- sidebar footer (＋ / folder / ⋮ menu / outline toggle) & status bar icons ----
+  const sbMenu = document.getElementById('sidebar-more-menu');
+  const sbMoreBtn = document.getElementById('btn-sb-more');
+  const closeSbMenu = () => {
+    if (sbMenu) sbMenu.hidden = true;
+    sbMoreBtn?.classList.remove('is-active');
+  };
+  const syncSortButtons = () => {
+    document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.sort === fileSortMode);
+    });
+  };
+  const openFolderAt = async (dirPath: string) => {
+    const res = await window.editorAPI?.openFolderPath?.(dirPath);
+    if (!res) return;
+    currentFolderRoot = res.rootPath;
+    currentTree = res.tree;
+    applySidebarVisibility(true);
+    setSidebarTab('files');
+    renderFileTree();
+  };
+  const renderRecentFolders = async () => {
+    const host = document.getElementById('sidebar-recent-folders');
+    if (!host) return;
+    host.innerHTML = '';
+    const folders = (await window.editorAPI?.listRecentFolders?.()) ?? [];
+    if (folders.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'sb-recent-empty';
+      empty.textContent = '최근에 연 폴더가 없습니다.';
+      host.appendChild(empty);
+      return;
+    }
+    for (const dir of folders.slice(0, 8)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isCurrent = Boolean(currentFolderRoot && dir.toLowerCase() === currentFolderRoot.toLowerCase());
+      btn.className = `sb-recent-item${isCurrent ? ' is-current' : ''}`;
+      btn.title = dir;
+      const name = document.createElement('span');
+      name.className = 'sb-recent-name';
+      name.textContent = `📁 ${baseNameOf(dir)}`;
+      btn.appendChild(name);
+      btn.addEventListener('click', () => {
+        closeSbMenu();
+        void openFolderAt(dir);
+      });
+      host.appendChild(btn);
+    }
+  };
+  sbMoreBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!sbMenu) return;
+    const willOpen = sbMenu.hidden;
+    sbMenu.hidden = !willOpen;
+    sbMoreBtn.classList.toggle('is-active', willOpen);
+    if (willOpen) {
+      syncSortButtons();
+      void renderRecentFolders();
+    }
+  });
+  document.getElementById('btn-sb-more-close')?.addEventListener('click', closeSbMenu);
+  document.addEventListener('mousedown', (e) => {
+    if (sbMenu && !sbMenu.hidden && !sbMenu.contains(e.target as Node) && e.target !== sbMoreBtn) closeSbMenu();
+  });
+  sbMenu?.querySelectorAll<HTMLButtonElement>('[data-sb-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.sbAction;
+      closeSbMenu();
+      if (action === 'newFile') {
+        document.getElementById('btn-tree-new-file')?.click();
+      } else if (action === 'search') {
+        applySidebarVisibility(true);
+        setSidebarTab('search');
+        sidebarSearchInput?.focus();
+      } else if (action === 'reveal') {
+        const target = currentFolderRoot ?? getActiveTab().filePath;
+        if (target) void window.editorAPI?.revealInFolder(target);
+      }
+      // openFolder / refresh are handled by their existing #btn-tree-* listeners
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('.sb-sort-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.sort as FileSortMode;
+      if (!FILE_SORT_MODES.includes(mode)) return;
+      fileSortMode = mode;
+      try {
+        localStorage.setItem(FILE_SORT_STORAGE_KEY, mode);
+      } catch {
+        // Ignore storage errors
+      }
+      syncSortButtons();
+      renderFileTree();
+    });
+  });
+  document.getElementById('sidebar-footer-folder')?.addEventListener('click', () => {
+    if (currentFolderRoot) {
+      setSidebarTab('files');
+    } else {
+      void triggerOpenFolder();
+    }
+  });
+  document.getElementById('btn-sb-outline')?.addEventListener('click', () => {
+    const outlineActive = document.getElementById('sidebar-pane-outline')?.classList.contains('is-active');
+    setSidebarTab(outlineActive ? 'files' : 'outline');
+    document.getElementById('btn-sb-outline')?.classList.toggle('is-active', !outlineActive);
+  });
+  document.getElementById('btn-status-sidebar')?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
+  document.getElementById('btn-status-source')?.addEventListener('click', () => toggleSourceMode());
+  applySidebarVisibility(sidebarVisible);
+  renderFileTree();
+
+  // Tell the main process the page is ready, so closing the window asks about unsaved work.
+  void window.editorAPI?.rendererReady?.();
+  syncUiState();
+}
+
+/** Editor-only UI that must never leak into exported HTML / copied HTML. */
+const EDITOR_ONLY_SELECTORS = [
+  '.pm-md-meta',
+  '.pm-table-toolbar',
+  '.pm-image-actions',
+  '.pm-image-resize-handle',
+  '.pm-html-block-header',
+  '.pm-fences-header',
+  '.pm-fences-footer',
+  '.pm-mathblock-editor',
+  '.pm-inline-math-editor',
+  '.pm-marker-widget',
+  '[data-marker-widget]',
+  'input.pm-fences-lang-input'
+];
+
+/** Strips editing chrome and replaces live CodeMirror hosts with static <pre><code>. */
+function cleanExportFragment(root: HTMLElement): HTMLElement {
+  root.querySelectorAll('.pm-fences').forEach((fence) => {
+    const el = fence as HTMLElement;
+    const lang = el.getAttribute('data-language') ?? '';
+    const preview = el.querySelector('.pm-diagram-preview');
+    if (preview && preview.innerHTML.trim() && el.classList.contains('pm-diagram-block')) {
+      const fig = document.createElement('figure');
+      fig.className = 'md-diagram';
+      fig.innerHTML = preview.innerHTML;
+      el.replaceWith(fig);
+      return;
+    }
+    const code = Array.from(el.querySelectorAll('.cm-line'))
+      .map((line) => line.textContent ?? '')
+      .join('\n');
+    const pre = document.createElement('pre');
+    const codeEl = document.createElement('code');
+    if (lang) codeEl.className = `language-${lang}`;
+    codeEl.textContent = code;
+    pre.appendChild(codeEl);
+    el.replaceWith(pre);
+  });
+  root.querySelectorAll(EDITOR_ONLY_SELECTORS.join(',')).forEach((n) => n.remove());
+  root.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
+  root.querySelectorAll('[spellcheck]').forEach((n) => n.removeAttribute('spellcheck'));
+  return root;
+}
+
+/** Removes classes/inline styles/data attributes so only semantic HTML remains (테마 스타일 없이 복사). */
+function stripPresentation(root: HTMLElement): HTMLElement {
+  root.querySelectorAll('*').forEach((el) => {
+    el.removeAttribute('class');
+    el.removeAttribute('style');
+    for (const attr of Array.from(el.attributes)) {
+      if (attr.name.startsWith('data-') || attr.name.startsWith('aria-')) el.removeAttribute(attr.name);
+    }
+  });
+  return root;
+}
+
+/**
+ * HTML tuned for pasting into MS Word: semantic markup plus inline styles Word understands
+ * (fonts, table borders, code shading). Math/diagram SVGs stay as images Word can embed.
+ */
+function buildWordHtml(fragment: HTMLElement): string {
+  const root = stripPresentation(fragment.cloneNode(true) as HTMLElement);
+  const style = (selector: string, css: string) =>
+    root.querySelectorAll<HTMLElement>(selector).forEach((el) => el.setAttribute('style', css));
+  style('table', 'border-collapse:collapse;border:1px solid #bfbfbf;');
+  style('th', 'border:1px solid #bfbfbf;padding:4px 8px;background:#f2f2f2;font-weight:bold;text-align:left;');
+  style('td', 'border:1px solid #bfbfbf;padding:4px 8px;');
+  style('pre', 'background:#f6f8fa;border:1px solid #e1e4e8;padding:8px;font-family:Consolas,monospace;font-size:10pt;');
+  style('code', 'font-family:Consolas,monospace;background:#f6f8fa;');
+  style('blockquote', 'margin:0 0 0 12pt;padding-left:8pt;border-left:3pt solid #d0d7de;color:#57606a;');
+  return `<html><head><meta charset="utf-8"></head><body style="font-family:'Malgun Gothic','Segoe UI',sans-serif;font-size:11pt;">${root.innerHTML}</body></html>`;
+}
+
+/** Collects the app's same-origin CSS so exported HTML keeps the active theme's look. */
+function collectDocumentCss(): string {
+  const chunks: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      for (const rule of Array.from(sheet.cssRules)) chunks.push(rule.cssText);
+    } catch {
+      // Cross-origin stylesheet: skip
+    }
+  }
+  return chunks.join('\n');
+}
+
+/** Builds a standalone themed HTML document from the rendered editor surface . */
+function buildExportHtml(writeEl: HTMLElement, title: string): string {
+  const clone = cleanExportFragment(writeEl.cloneNode(true) as HTMLElement);
+  clone.removeAttribute('style');
+  clone.classList.remove('is-focus-mode', 'is-typewriter-mode', 'is-readonly-mode');
+  const theme = document.documentElement.getAttribute('data-theme') ?? 'default';
+  const userTheme = document.documentElement.getAttribute('data-user-theme');
+  const safeTitle = escapeHtml(title.replace(/\.[^.]+$/, ''));
+  const fontSize = writeEl.style.fontSize ? `#write { font-size: ${writeEl.style.fontSize}; }` : '';
+  return `<!doctype html>
+<html lang="ko" data-theme="${theme}"${userTheme ? ` data-user-theme="${escapeHtml(userTheme)}"` : ''}>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="generator" content="markdown-editor" />
+<title>${safeTitle}</title>
+<style>
+${collectDocumentCss()}
+/* export overrides */
+html, body { height: auto !important; overflow: visible !important; }
+body { margin: 0; background: var(--bg-color, #fff); }
+#write { max-width: 860px; margin: 0 auto; padding: 32px 28px 64px; outline: none; }
+#write .pm-md-focus { outline: none !important; box-shadow: none !important; }
+figure.md-diagram { margin: 1em 0; text-align: center; }
+figure.md-diagram svg { max-width: 100%; height: auto; }
+${fontSize}
+</style>
+</head>
+<body>
+<div id="write" class="write">
+${clone.innerHTML}
+</div>
+</body>
+</html>`;
+}
+
+/** Parses "from => to" lines from the settings textarea into text replacement rules. */
+function parseTextReplacements(raw: string): AppSettings['textReplacements'] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => {
+      const idx = line.indexOf('=>');
+      if (idx <= 0) return null;
+      const from = line.slice(0, idx).trim();
+      const to = line.slice(idx + 2).trim();
+      return from ? { from, to } : null;
+    })
+    .filter((r): r is { from: string; to: string } => r !== null);
+}
+
+function escapeHtml(str: string): string {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+bootstrap();

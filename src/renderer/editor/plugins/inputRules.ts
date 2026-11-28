@@ -1,0 +1,345 @@
+/**
+ * @fileoverview Live Markdown InputRules (headings, blockquotes, lists,
+ * task lists, fenced code, math blocks, GFM tables, callouts, footnotes, emoji, and inline marks).
+ * All rules automatically defer while Korean/CJK IME composition is active.
+ */
+
+import {
+  EditorState,
+  InputRule,
+  inputRules,
+  MarkType,
+  NodeType,
+  Plugin,
+  Schema,
+  TextSelection,
+  textblockTypeInputRule,
+  wrappingInputRule
+} from '../../../core/editor';
+import { isImeComposing } from './imeGuardPlugin';
+
+function markInputRule(
+  regexp: RegExp,
+  markType: MarkType,
+  hasPrefixChar = false,
+  getAttrs?: (match: RegExpMatchArray) => Record<string, unknown> | null
+): InputRule {
+  return new InputRule(regexp, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const text = match[1];
+    if (!text) return null;
+    const prefixLen = hasPrefixChar && match[0].length > text.length + 2 ? 1 : 0;
+    const attrs = getAttrs ? getAttrs(match) : undefined;
+    const tr = state.tr;
+    tr.replaceWith(start + prefixLen, end, state.schema.text(text, [markType.create(attrs)]));
+    tr.removeStoredMark(markType);
+    return tr;
+  });
+}
+
+function headingRule(nodeType: NodeType, maxLevel: number): InputRule {
+  return textblockTypeInputRule(
+    new RegExp(`^(#{1,${maxLevel}})\\s$`),
+    nodeType,
+    (match) => ({ level: match[1].length })
+  );
+}
+
+function blockquoteRule(nodeType: NodeType): InputRule {
+  return wrappingInputRule(/^\s*>\s$/, nodeType);
+}
+
+function bulletListRule(nodeType: NodeType): InputRule {
+  return wrappingInputRule(/^\s*([-+*])\s$/, nodeType);
+}
+
+function orderedListRule(nodeType: NodeType): InputRule {
+  return wrappingInputRule(
+    /^(\d+)\.\s$/,
+    nodeType,
+    (match) => ({ order: Number(match[1]) }),
+    (match, node) => node.childCount + Number(node.attrs.order) === Number(match[1])
+  );
+}
+
+function taskListRule(schema: Schema): InputRule {
+  return new InputRule(/^\s*-\s\[([ xX])\]\s$/, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const checked = match[1].toLowerCase() === 'x';
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const remaining = $start.parent.cut($start.parentOffset);
+    const taskItem = schema.nodes.task_item.create(
+      { checked },
+      schema.nodes.paragraph.create(null, remaining.content)
+    );
+    const taskList = schema.nodes.task_list.create(null, taskItem);
+    const tr = state.tr.delete(start, end).replaceWith(blockStart, blockEnd - (end - start), taskList);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 2)));
+    return tr;
+  });
+}
+
+function codeBlockRule(nodeType: NodeType): InputRule {
+  return textblockTypeInputRule(/^```([a-zA-Z0-9_+-]*)\s$/, nodeType, (match) => ({
+    language: match[1] || ''
+  }));
+}
+
+function horizontalRuleInputRule(nodeType: NodeType): InputRule {
+  return new InputRule(/^(?:---|___|\*\*\*)\s$/, (state, _match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const hr = nodeType.create();
+    const p = state.schema.nodes.paragraph.create();
+    const tr = state.tr.replaceWith(blockStart, blockEnd, [hr, p]);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + hr.nodeSize + 1)));
+    return tr;
+  });
+}
+
+function mathBlockRule(nodeType: NodeType): InputRule {
+  return new InputRule(/^\$\$\s$/, (state, _match, start, _end) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const mathNode = nodeType.create({ latex: '' });
+    const p = state.schema.nodes.paragraph.create();
+    const tr = state.tr.replaceWith(blockStart, blockEnd, [mathNode, p]);
+    return tr;
+  });
+}
+
+function inlineMathRule(nodeType: NodeType): InputRule {
+  return new InputRule(/(?:^|[^\\])\$(?!\s)([^$\n]+?)(?!\s)\$$/, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const full = match[0];
+    const latex = match[1].trim();
+    if (!latex) return null;
+    const prefixLen = full.startsWith('$') ? 0 : 1;
+    const tr = state.tr.replaceWith(start + prefixLen, end, nodeType.create({ latex }));
+    return tr;
+  });
+}
+
+function imageInputRule(nodeType: NodeType): InputRule {
+  return new InputRule(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const [, alt, src, title] = match;
+    return state.tr.replaceWith(start, end, nodeType.create({ alt, src, title: title ?? '' }));
+  });
+}
+
+function linkInputRule(markType: MarkType): InputRule {
+  return new InputRule(/(?:^|[^!])\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const full = match[0];
+    const [, text, href, title] = match;
+    const prefixLen = full.startsWith('[') ? 0 : 1;
+    const mark = markType.create({ href, title: title ?? '' });
+    const tr = state.tr.replaceWith(start + prefixLen, end, state.schema.text(text, [mark]));
+    tr.removeStoredMark(markType);
+    return tr;
+  });
+}
+
+const EMOJI_MAP: Record<string, string> = {
+  smile: '😄',
+  grin: '😁',
+  joy: '😂',
+  wink: '😉',
+  heart: '❤️',
+  thumbsup: '👍',
+  '+1': '👍',
+  thumbsdown: '👎',
+  check: '✅',
+  white_check_mark: '✅',
+  x: '❌',
+  warning: '⚠️',
+  fire: '🔥',
+  star: '⭐',
+  sparkles: '✨',
+  rocket: '🚀',
+  bulb: '💡',
+  memo: '📝',
+  book: '📖',
+  bug: '🐛',
+  tada: '🎉',
+  thinking: '🤔',
+  clap: '👏'
+};
+
+function emojiInputRule(): InputRule {
+  return new InputRule(/:([a-z0-9_+-]+):$/i, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const emoji = EMOJI_MAP[match[1].toLowerCase()];
+    if (!emoji) return null;
+    return state.tr.insertText(emoji, start, end);
+  });
+}
+
+function tocInputRule(nodeType: NodeType): InputRule {
+  return new InputRule(/^\[toc\]\s$/i, (state, _match, start) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const toc = nodeType.create();
+    const p = state.schema.nodes.paragraph.create();
+    const tr = state.tr.replaceWith(blockStart, blockEnd, [toc, p]);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + toc.nodeSize + 1)));
+    return tr;
+  });
+}
+
+function calloutInputRule(schema: Schema): InputRule {
+  return new InputRule(/^>\s\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s$/i, (state, match, start) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+    const kind = match[1].toUpperCase();
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const callout = schema.nodes.callout.create({ kind }, schema.nodes.paragraph.create());
+    const tr = state.tr.replaceWith(blockStart, blockEnd, callout);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 2)));
+    return tr;
+  });
+}
+
+function footnoteDefInputRule(nodeType: NodeType): InputRule {
+  return new InputRule(/^\[\^([^\]\s]+)\]:\s$/, (state, match, start) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+    const label = match[1];
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const node = nodeType.create({ label });
+    const tr = state.tr.replaceWith(blockStart, blockEnd, node);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 1)));
+    return tr;
+  });
+}
+
+function footnoteRefInputRule(nodeType: NodeType): InputRule {
+  return new InputRule(/\[\^([^\]\s]+)\]\s$/, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const label = match[1];
+    const refNode = nodeType.create({ label });
+    const space = state.schema.text(' ');
+    return state.tr.replaceWith(start, end, [refNode, space]);
+  });
+}
+
+function gfmTableRule(schema: Schema): InputRule {
+  return new InputRule(/^\|(.+\|.+)\|\s$/, (state, match, start) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    if ($start.parent.type.name !== 'paragraph') return null;
+    const headers = match[1].split('|').map((s) => s.trim());
+    if (headers.length < 2) return null;
+
+    const headerCells = headers.map((h) =>
+      schema.nodes.table_header.create(null, schema.nodes.paragraph.create(null, h ? schema.text(h) : undefined))
+    );
+    const bodyCells = headers.map(() =>
+      schema.nodes.table_cell.create(null, schema.nodes.paragraph.create())
+    );
+    const table = schema.nodes.table.create(null, [
+      schema.nodes.table_row.create(null, headerCells),
+      schema.nodes.table_row.create(null, bodyCells)
+    ]);
+
+    const blockStart = $start.before();
+    const blockEnd = $start.after();
+    const tr = state.tr.replaceWith(blockStart, blockEnd, table);
+    // Focus first body cell
+    const firstBodyPos = blockStart + table.firstChild!.nodeSize + 4;
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(firstBodyPos, tr.doc.content.size))));
+    return tr;
+  });
+}
+
+export function createMarkdownInputRules(schema: Schema): Plugin {
+  const rules: InputRule[] = [
+    headingRule(schema.nodes.heading, 6),
+    blockquoteRule(schema.nodes.blockquote),
+    taskListRule(schema),
+    bulletListRule(schema.nodes.bullet_list),
+    orderedListRule(schema.nodes.ordered_list),
+    codeBlockRule(schema.nodes.code_block),
+    horizontalRuleInputRule(schema.nodes.horizontal_rule),
+    mathBlockRule(schema.nodes.math_block),
+    tocInputRule(schema.nodes.toc),
+    calloutInputRule(schema),
+    footnoteDefInputRule(schema.nodes.footnote_def),
+    gfmTableRule(schema),
+
+    // Inline rules
+    markInputRule(/\*\*([^*\n]+)\*\*$/, schema.marks.strong),
+    markInputRule(/__([^_\n]+)__$/, schema.marks.strong),
+    markInputRule(/(?:^|[^*])\*([^*\n]+)\*$/, schema.marks.em, true),
+    markInputRule(/(?:^|[^_])_([^_\n]+)_$/, schema.marks.em, true),
+    markInputRule(/~~([^~\n]+)~~$/, schema.marks.strike),
+    markInputRule(/==([^=\n]+)==$/, schema.marks.highlight),
+    markInputRule(/(?:^|[^~])~([^~\n]+)~$/, schema.marks.sub, true),
+    markInputRule(/\^([^^\n]+)\^$/, schema.marks.sup),
+    markInputRule(/`([^`\n]+)`$/, schema.marks.code),
+    new InputRule(/<u>([^<\n]+)<\/u>$/i, (state, match, start, end) => {
+      if (isImeComposing(state)) return null;
+      const text = match[1];
+      if (!text) return null;
+      const tr = state.tr.replaceWith(start, end, state.schema.text(text, [schema.marks.underline.create()]));
+      tr.removeStoredMark(schema.marks.underline);
+      return tr;
+    }),
+    footnoteRefInputRule(schema.nodes.footnote_ref),
+    emojiInputRule(),
+    imageInputRule(schema.nodes.image),
+    linkInputRule(schema.marks.link),
+    inlineMathRule(schema.nodes.inline_math)
+  ];
+
+  // Wrap inputRules with IME check via filterTransaction / handleTextInput guard
+  const basePlugin = inputRules({ rules });
+  const origHandleTextInput = basePlugin.props.handleTextInput;
+  basePlugin.props.handleTextInput = function (view, from, to, text, deflt) {
+    if (isImeComposing(view.state, view)) return false;
+    return origHandleTextInput ? origHandleTextInput.call(this, view, from, to, text, deflt) : false;
+  };
+  return basePlugin;
+}
+
+export function createTaskCheckboxPlugin(): Plugin {
+  return new Plugin({
+    props: {
+      handleClickOn(view, _pos, node, nodePos, event) {
+        const target = event.target as HTMLElement | null;
+        if (node.type.name === 'task_item' && target?.classList.contains('pm-task-checkbox')) {
+          const tr = view.state.tr.setNodeMarkup(nodePos, undefined, {
+            ...node.attrs,
+            checked: !node.attrs.checked
+          });
+          view.dispatch(tr);
+          return true;
+        }
+        return false;
+      }
+    }
+  });
+}
+
+export function isSelectionInCodeOrMath(state: EditorState): boolean {
+  const { $from } = state.selection;
+  return $from.parent.type.name === 'code_block' || $from.parent.type.name === 'math_block';
+}

@@ -1,0 +1,581 @@
+:root {
+  --pm-md-char-color: #9ca3af;
+  --pm-meta-content-color: #4f7086;
+  --pm-focus-hint-color: #cbd5e1;
+  --pm-monospace: Consolas, "Cascadia Mono", "Liberation Mono", Menlo, "D2Coding", "NanumGothicCoding", "Malgun Gothic", monospace;
+}
+
+/* inline syntax markers (revealed dynamically by markerRevealPlugin) */
+.pm-md-meta {
+  display: inline;
+  color: var(--pm-md-char-color);
+  font-family: var(--pm-monospace);
+  font-size: 0.9em;
+  font-weight: 400;
+  font-style: normal;
+  text-decoration: none;
+  user-select: none;
+}
+
+.pm-md-blockmeta {
+  color: var(--pm-md-char-color);
+  opacity: 0.9;
+}
+
+.pm-md-after-link {
+  color: var(--pm-meta-content-color);
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+/* heading level gutter hint (h1..h6) on .pm-md-focus */
+.pm-heading {
+  position: relative;
+}
+
+.pm-heading.pm-md-focus::before {
+  content: "h" attr(data-level);
+  position: absolute;
+  left: -2.2rem;
+  top: 0.25em;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--pm-focus-hint-color);
+  font-family: var(--pm-monospace);
+  pointer-events: none;
+}
+
+/* Image NodeView: hidden meta bar unless .pm-md-expand or .pm-img-error */
+.pm-image {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.ProseMirror p > .pm-image:only-child:not(.pm-img-error) {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.ProseMirror p > .pm-image:only-child:not(.pm-img-error) .pm-image-img {
+  margin: 0 auto;
+}
+
+.pm-image-meta {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  margin-bottom: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  font-family: var(--pm-monospace);
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+.pm-image.pm-md-expand > .pm-image-meta,
+.pm-image.pm-img-error > .pm-image-meta {
+  display: inline-flex;
+}
+
+.pm-image.pm-img-error .pm-image-wrap,
+.pm-image.pm-img-error .pm-image-img {
+  display: none;
+}
+
+.pm-image-error-label {
+  display: none;
+  margin-left: 6px;
+  font-size: 0.8rem;
+  color: #dc2626;
+}
+
+.pm-image.pm-img-error > .pm-image-error-label {
+  display: inline;
+}
+
+.pm-image-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: inherit;
+  font-size: inherit;
+  color: #0f172a;
+}
+
+.pm-image-alt {
+  width: 90px;
+}
+
+.pm-image-src {
+  width: 240px;
+}
+
+.pm-image-pick-btn {
+  margin-left: 4px;
+  padding: 2px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.pm-image-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.pm-image-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.pm-image-actions {
+  display: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.pm-image.pm-md-expand > .pm-image-actions {
+  display: flex;
+}
+
+.pm-image-action-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 4px;
+  background: var(--surface-color, #f8fafc);
+  color: var(--text-color, #0f172a);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.pm-image-action-btn:hover {
+  background: var(--surface-hover, #e2e8f0);
+}
+
+.pm-image-resize-handle {
+  display: none;
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--accent-color, #2563eb);
+  border: 2px solid #ffffff;
+  cursor: nwse-resize;
+}
+
+.pm-image.pm-md-expand .pm-image-resize-handle,
+.pm-image:hover .pm-image-resize-handle {
+  display: block;
+}
+
+/* Diagram Blocks (Mermaid / Sequence / Flowchart) */
+.pm-diagram-block:not(.pm-md-focus) > .pm-fences-header,
+.pm-diagram-block:not(.pm-md-focus) > .pm-fences-cm-host,
+.pm-diagram-block:not(.pm-md-focus) > .pm-fences-footer {
+  display: none;
+}
+
+.pm-diagram-preview {
+  display: none;
+  justify-content: center;
+  padding: 12px;
+  overflow-x: auto;
+  cursor: pointer;
+  background: var(--bg-color, #ffffff);
+  border-radius: 6px;
+}
+
+.pm-diagram-block > .pm-diagram-preview {
+  display: flex;
+}
+
+.pm-diagram-error,
+.pm-diagram-empty {
+  color: var(--muted-color, #64748b);
+  font-size: 0.84rem;
+  padding: 8px;
+}
+
+/* HTML Block & Inline HTML */
+.pm-html-block {
+  margin: 0.8em 0;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.pm-html-block:hover,
+.pm-html-block.pm-md-focus {
+  border-color: var(--border-color, #cbd5e1);
+}
+
+.pm-html-block-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  opacity: 0.7;
+}
+
+.pm-html-badge {
+  font-family: var(--pm-monospace);
+  font-size: 0.7rem;
+  color: var(--muted-color, #64748b);
+}
+
+.pm-html-edit-btn {
+  padding: 1px 7px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 4px;
+  background: var(--surface-color, #f8fafc);
+  color: var(--text-color, #0f172a);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.pm-html-block-editor {
+  display: none;
+}
+
+.pm-html-block.pm-md-expand > .pm-html-block-editor {
+  display: block;
+}
+
+.pm-html-block-textarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 4px;
+  padding: 6px;
+  background: var(--code-bg, #f6f8fa);
+  color: var(--text-color, #0f172a);
+  font-family: var(--pm-monospace);
+  font-size: 0.85rem;
+  resize: vertical;
+}
+
+.pm-html-comment {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--surface-color, #f8fafc);
+  color: var(--muted-color, #64748b);
+  font-family: var(--pm-monospace);
+  font-size: 0.82rem;
+}
+
+.pm-html-inline-input {
+  display: none;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-family: var(--pm-monospace);
+  font-size: 0.86em;
+  background: var(--code-bg, #f6f8fa);
+  color: var(--text-color, #0f172a);
+}
+
+.pm-html-inline.pm-md-expand > .pm-html-inline-rendered {
+  display: none;
+}
+
+.pm-html-inline.pm-md-expand > .pm-html-inline-input {
+  display: inline-block;
+}
+
+.pm-html-comment-inline {
+  color: var(--muted-color, #64748b);
+  font-family: var(--pm-monospace);
+  font-size: 0.82em;
+}
+
+.pm-table-resize-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 4px;
+  padding-right: 6px;
+  border-right: 1px solid var(--border-color, #cbd5e1);
+}
+
+.pm-table-dim-input {
+  width: 38px;
+  padding: 1px 3px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 3px;
+  background: var(--bg-color, #ffffff);
+  color: var(--text-color, #0f172a);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+/* Inline Math NodeView */
+.pm-inline-math {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.pm-inline-math:hover {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.pm-inline-math-editor {
+  display: none;
+  align-items: center;
+}
+
+.pm-inline-math.pm-md-expand > .pm-inline-math-rendered {
+  display: none;
+}
+
+.pm-inline-math.pm-md-expand > .pm-inline-math-editor {
+  display: inline-flex;
+}
+
+.pm-inline-math-input {
+  border: none;
+  outline: none;
+  background: #f1f5f9;
+  font-family: var(--pm-monospace);
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: #0f172a;
+}
+
+.pm-math-popover {
+  position: absolute;
+  z-index: 1000;
+  padding: 8px 12px;
+  background: var(--bg-color, #ffffff);
+  color: var(--text-color, #0f172a);
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+/* Math Block NodeView  */
+.pm-math-block {
+  margin: 1rem 0;
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+.pm-mathblock-editor {
+  display: none;
+  position: relative;
+  padding: 4px 10px 6px;
+  background: var(--code-bg, #f8f8f8);
+  border: 1px solid #e7eaed;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+}
+
+.pm-math-block.pm-md-expand > .pm-mathblock-editor {
+  display: block;
+}
+
+.pm-math-block.pm-md-expand > .pm-mathblock-preview {
+  background: var(--bg-color, #ffffff);
+  border: 1px solid #e7eaed;
+  border-radius: 0 0 3px 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  padding: 12px 0;
+}
+
+.pm-mathblock-fence {
+  color: var(--pm-md-char-color, #9ca3af);
+  font-family: var(--pm-monospace);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  user-select: none;
+}
+
+.pm-mathblock-label {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px;
+  font-size: 0.76rem;
+  color: var(--muted-color, #777);
+  background: var(--surface-hover, #f3f4f6);
+  border: 1px solid #e7eaed;
+  border-radius: 0 3px 0 3px;
+  user-select: none;
+}
+
+.pm-mathblock-done {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-color, #333);
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+/* CodeMirror's default theme uses generic "monospace", which maps to a Korean font on
+   Korean Windows and renders "\\" as "₩". Force our stack on every inner layer. */
+.pm-mathblock-cm .cm-scroller,
+.pm-mathblock-cm .cm-content,
+.pm-fences .cm-content,
+.source-host .cm-scroller,
+.source-host .cm-content {
+  font-family: var(--pm-monospace) !important;
+}
+
+.pm-mathblock-cm .cm-editor {
+  background: transparent;
+  font-family: var(--pm-monospace);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.pm-mathblock-cm .cm-editor.cm-focused {
+  outline: none;
+}
+
+.pm-mathblock-cm .cm-content {
+  padding: 0;
+}
+
+.pm-mathblock-cm .cm-line {
+  padding: 0;
+}
+
+/* Fallback for MathJax SVG table rules / frames when its stylesheet is unavailable */
+mjx-container[jax="SVG"] g[data-mml-node="mtable"] > line[data-line],
+mjx-container[jax="SVG"] svg[data-table] > g > line[data-line] {
+  stroke-width: 70px;
+  fill: none;
+}
+
+mjx-container[jax="SVG"] g[data-mml-node="mtable"] > rect[data-frame],
+mjx-container[jax="SVG"] svg[data-table] > g > rect[data-frame] {
+  stroke-width: 70px;
+  fill: none;
+}
+
+.pm-mathblock-textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: vertical;
+  background: transparent;
+  font-family: var(--pm-monospace);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--text-color, #0f172a);
+}
+
+.pm-mathblock-preview {
+  text-align: center;
+  padding: 8px 0;
+  cursor: pointer;
+  overflow-x: auto;
+}
+
+.pm-math-error {
+  color: #dc2626;
+  font-family: var(--pm-monospace);
+  font-size: 0.85em;
+}
+
+/* Link Popover */
+.pm-link-popover {
+  position: absolute;
+  z-index: 1000;
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-color, #ffffff);
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.pm-link-popover-input {
+  width: 240px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-color, #ffffff);
+  color: var(--text-color, #0f172a);
+  font-size: 0.85rem;
+}
+
+.pm-link-popover-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 4px;
+  background: var(--surface-color, #f8fafc);
+  color: var(--text-color, #0f172a);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+/* Floating Table Toolbar */
+.pm-table-toolbar {
+  position: absolute;
+  z-index: 900;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--bg-color, #ffffff);
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+
+.pm-table-toolbar-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 4px;
+  background: var(--surface-color, #f8fafc);
+  color: var(--text-color, #0f172a);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.pm-table-toolbar-btn:hover {
+  background: #e2e8f0;
+}
+
+/* 공백 및 줄바꿈 options */
+.write.indent-first-line .ProseMirror > p,
+.write.indent-first-line .ProseMirror li > p {
+  text-indent: 2em;
+}
+
+.pm-br-marker {
+  color: var(--pm-md-char-color, #9ca3af);
+  font-family: var(--pm-monospace);
+  font-size: 0.78em;
+  margin: 0 2px;
+  user-select: none;
+  pointer-events: none;
+}
+
+pre.pm-diagram-error {
+  white-space: pre-wrap;
+  margin: 0;
+  font-family: var(--pm-monospace, Consolas, monospace);
+  color: #b91c1c;
+}

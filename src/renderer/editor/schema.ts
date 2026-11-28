@@ -1,0 +1,631 @@
+/**
+ * @fileoverview Editor document schema defining all Markdown block/inline node types
+ * and inline marks, backed by our self-implemented {@link Schema} and {@link tableNodes}.
+ */
+
+import { MarkSpec, NodeSpec, Schema, tableNodes } from '../../core/editor';
+
+/** Localized display headers rendered on GitHub-style Callout blocks. */
+export const CALLOUT_LABELS: Record<string, string> = {
+  NOTE: '참고 (NOTE)',
+  TIP: '팁 (TIP)',
+  IMPORTANT: '중요 (IMPORTANT)',
+  WARNING: '주의 (WARNING)',
+  CAUTION: '경고 (CAUTION)'
+};
+
+const baseTableNodes = tableNodes({
+  tableGroup: 'block',
+  cellContent: 'block+',
+  cellAttributes: {
+    align: {
+      default: null,
+      getFromDOM(dom) {
+        const align = (dom as HTMLElement).style.textAlign;
+        return align === 'left' || align === 'center' || align === 'right' ? align : null;
+      },
+      setDOMAttr(value, attrs) {
+        if (value === 'left' || value === 'center' || value === 'right') {
+          attrs.style = `${attrs.style ? `${attrs.style};` : ''}text-align:${value}`;
+        }
+      }
+    }
+  }
+});
+
+const nodes: Record<string, NodeSpec> = {
+  doc: {
+    content: 'block+'
+  },
+
+  front_matter: {
+    attrs: { yaml: { default: '' } },
+    group: 'block',
+    atom: true,
+    selectable: true,
+    defining: true,
+    parseDOM: [
+      {
+        tag: 'pre[data-front-matter]',
+        getAttrs(dom) {
+          return { yaml: (dom as HTMLElement).getAttribute('data-yaml') ?? '' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'pre',
+        {
+          class: 'pm-block pm-front-matter',
+          'data-front-matter': 'true',
+          'data-yaml': node.attrs.yaml,
+          contenteditable: 'false'
+        },
+        String(node.attrs.yaml ?? '')
+      ];
+    }
+  },
+
+  toc: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    parseDOM: [{ tag: 'div[data-toc]' }],
+    toDOM() {
+      return ['div', { class: 'pm-block pm-toc', 'data-toc': 'true', contenteditable: 'false' }, '목차'];
+    }
+  },
+
+  paragraph: {
+    content: 'inline*',
+    group: 'block',
+    parseDOM: [{ tag: 'p' }],
+    toDOM() {
+      return ['p', { class: 'pm-block pm-p' }, 0];
+    }
+  },
+
+  heading: {
+    attrs: { level: { default: 1 } },
+    content: 'inline*',
+    group: 'block',
+    defining: true,
+    parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({
+      tag: `h${level}`,
+      attrs: { level }
+    })),
+    toDOM(node) {
+      const level = Math.min(6, Math.max(1, Number(node.attrs.level) || 1));
+      return [`h${level}`, { class: `pm-block pm-heading pm-h${level}`, 'data-level': String(level) }, 0];
+    }
+  },
+
+  blockquote: {
+    content: 'block+',
+    group: 'block',
+    defining: true,
+    parseDOM: [{ tag: 'blockquote' }],
+    toDOM() {
+      return ['blockquote', { class: 'pm-block pm-blockquote' }, 0];
+    }
+  },
+
+  callout: {
+    attrs: { kind: { default: 'NOTE' } },
+    content: 'block+',
+    group: 'block',
+    defining: true,
+    parseDOM: [
+      {
+        tag: 'div[data-callout]',
+        getAttrs(dom) {
+          return { kind: (dom as HTMLElement).getAttribute('data-callout') ?? 'NOTE' };
+        }
+      }
+    ],
+    toDOM(node) {
+      const kind = String(node.attrs.kind ?? 'NOTE').toUpperCase();
+      return [
+        'div',
+        {
+          class: `pm-block pm-callout pm-callout-${kind.toLowerCase()}`,
+          'data-callout': kind
+        },
+        ['div', { class: 'pm-callout-title', contenteditable: 'false' }, CALLOUT_LABELS[kind] ?? kind],
+        ['div', { class: 'pm-callout-body' }, 0]
+      ];
+    }
+  },
+
+  horizontal_rule: {
+    group: 'block',
+    parseDOM: [{ tag: 'hr' }],
+    toDOM() {
+      return ['div', { class: 'pm-block pm-hr', contenteditable: 'false' }, ['hr']];
+    }
+  },
+
+  code_block: {
+    attrs: { language: { default: '' } },
+    content: 'text*',
+    marks: '',
+    group: 'block',
+    code: true,
+    defining: true,
+    isolating: true,
+    parseDOM: [
+      {
+        tag: 'pre:not([data-front-matter])',
+        preserveWhitespace: 'full',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          const codeEl = el.querySelector('code');
+          const langClass = codeEl?.className ?? el.className ?? '';
+          const match = /language-([^\s]+)/.exec(langClass);
+          return { language: el.getAttribute('data-language') ?? (match ? match[1] : '') };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'pre',
+        { class: 'pm-block pm-fences', 'data-language': node.attrs.language || '' },
+        ['code', { class: node.attrs.language ? `language-${node.attrs.language}` : '' }, 0]
+      ];
+    }
+  },
+
+  math_block: {
+    attrs: { latex: { default: '' } },
+    group: 'block',
+    atom: true,
+    selectable: true,
+    defining: true,
+    parseDOM: [
+      {
+        tag: 'div[data-math-block]',
+        getAttrs(dom) {
+          return { latex: (dom as HTMLElement).getAttribute('data-latex') ?? '' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'div',
+        {
+          class: 'pm-block pm-math-block',
+          'data-math-block': 'true',
+          'data-latex': node.attrs.latex,
+          contenteditable: 'false'
+        },
+        node.attrs.latex
+      ];
+    }
+  },
+
+  footnote_def: {
+    attrs: { label: { default: '1' } },
+    content: 'inline*',
+    group: 'block',
+    defining: true,
+    parseDOM: [
+      {
+        tag: 'div[data-footnote-def]',
+        getAttrs(dom) {
+          return { label: (dom as HTMLElement).getAttribute('data-footnote-def') ?? '1' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'div',
+        {
+          class: 'pm-block pm-footnote-def',
+          'data-footnote-def': String(node.attrs.label ?? '1')
+        },
+        0
+      ];
+    }
+  },
+
+  bullet_list: {
+    content: 'list_item+',
+    group: 'block',
+    attrs: { tight: { default: true } },
+    parseDOM: [
+      {
+        tag: 'ul:not([data-task-list])',
+        getAttrs: (dom) => ({ tight: (dom as HTMLElement).hasAttribute('data-tight') })
+      }
+    ],
+    toDOM(node) {
+      return ['ul', { class: 'pm-list pm-ul', 'data-tight': node.attrs.tight ? 'true' : null }, 0];
+    }
+  },
+
+  ordered_list: {
+    content: 'list_item+',
+    group: 'block',
+    attrs: {
+      order: { default: 1 },
+      tight: { default: true }
+    },
+    parseDOM: [
+      {
+        tag: 'ol',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          return {
+            order: el.hasAttribute('start') ? Number(el.getAttribute('start')) : 1,
+            tight: el.hasAttribute('data-tight')
+          };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'ol',
+        {
+          class: 'pm-list pm-ol',
+          start: node.attrs.order === 1 ? null : String(node.attrs.order),
+          'data-tight': node.attrs.tight ? 'true' : null
+        },
+        0
+      ];
+    }
+  },
+
+  list_item: {
+    content: 'paragraph block*',
+    defining: true,
+    parseDOM: [{ tag: 'li:not([data-task-item])' }],
+    toDOM() {
+      return ['li', { class: 'pm-list-item' }, 0];
+    }
+  },
+
+  task_list: {
+    content: 'task_item+',
+    group: 'block',
+    parseDOM: [{ tag: 'ul[data-task-list]' }],
+    toDOM() {
+      return ['ul', { class: 'pm-list pm-task-list', 'data-task-list': 'true' }, 0];
+    }
+  },
+
+  task_item: {
+    attrs: { checked: { default: false } },
+    content: 'paragraph block*',
+    defining: true,
+    parseDOM: [
+      {
+        tag: 'li[data-task-item]',
+        getAttrs(dom) {
+          return { checked: (dom as HTMLElement).getAttribute('data-checked') === 'true' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'li',
+        {
+          class: `pm-task-item ${node.attrs.checked ? 'is-checked' : ''}`,
+          'data-task-item': 'true',
+          'data-checked': String(Boolean(node.attrs.checked))
+        },
+        [
+          'span',
+          { class: 'pm-task-checkbox-wrap', contenteditable: 'false' },
+          [
+            'input',
+            {
+              type: 'checkbox',
+              class: 'pm-task-checkbox',
+              ...(node.attrs.checked ? { checked: 'checked' } : {})
+            }
+          ]
+        ],
+        ['div', { class: 'pm-task-content' }, 0]
+      ];
+    }
+  },
+
+  ...baseTableNodes,
+
+  text: {
+    group: 'inline'
+  },
+
+  hard_break: {
+    inline: true,
+    group: 'inline',
+    selectable: false,
+    parseDOM: [{ tag: 'br' }],
+    toDOM() {
+      return ['br'];
+    }
+  },
+
+  image: {
+    inline: true,
+    attrs: {
+      src: { default: '' },
+      alt: { default: '' },
+      title: { default: '' },
+      width: { default: null },
+      zoom: { default: null },
+      useHtml: { default: false }
+    },
+    group: 'inline',
+    draggable: true,
+    parseDOM: [
+      {
+        tag: 'img[src]',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          const styleZoom = el.style?.zoom || null;
+          return {
+            src: el.getAttribute('src') ?? '',
+            alt: el.getAttribute('alt') ?? '',
+            title: el.getAttribute('title') ?? '',
+            width: el.getAttribute('width') ?? (el.style?.width || null),
+            zoom: styleZoom,
+            useHtml: Boolean(el.getAttribute('width') || el.style?.width || styleZoom)
+          };
+        }
+      }
+    ],
+    toDOM(node) {
+      const styleParts: string[] = [];
+      if (node.attrs.zoom) styleParts.push(`zoom:${String(node.attrs.zoom)}`);
+      if (node.attrs.width && /%|px|em|rem$/i.test(String(node.attrs.width))) {
+        styleParts.push(`width:${String(node.attrs.width)}`);
+      }
+      return [
+        'img',
+        {
+          class: 'pm-inline-image',
+          src: node.attrs.src,
+          alt: node.attrs.alt,
+          title: node.attrs.title || null,
+          width: node.attrs.width && /^\d+$/.test(String(node.attrs.width)) ? String(node.attrs.width) : null,
+          style: styleParts.length > 0 ? styleParts.join(';') : null
+        }
+      ];
+    }
+  },
+
+  html_block: {
+    attrs: { html: { default: '' } },
+    group: 'block',
+    atom: true,
+    selectable: true,
+    defining: true,
+    parseDOM: [
+      {
+        tag: 'div[data-html-block]',
+        getAttrs(dom) {
+          return { html: (dom as HTMLElement).getAttribute('data-html') ?? '' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'div',
+        {
+          class: 'pm-block pm-html-block',
+          'data-html-block': 'true',
+          'data-html': String(node.attrs.html ?? ''),
+          contenteditable: 'false'
+        },
+        String(node.attrs.html ?? '')
+      ];
+    }
+  },
+
+  html_inline: {
+    inline: true,
+    attrs: { html: { default: '' } },
+    group: 'inline',
+    atom: true,
+    selectable: true,
+    parseDOM: [
+      {
+        tag: 'span[data-html-inline]',
+        getAttrs(dom) {
+          return { html: (dom as HTMLElement).getAttribute('data-html') ?? '' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'span',
+        {
+          class: 'pm-html-inline',
+          'data-html-inline': 'true',
+          'data-html': String(node.attrs.html ?? ''),
+          contenteditable: 'false'
+        },
+        String(node.attrs.html ?? '')
+      ];
+    }
+  },
+
+  inline_math: {
+    inline: true,
+    attrs: { latex: { default: '' } },
+    group: 'inline',
+    atom: true,
+    selectable: true,
+    parseDOM: [
+      {
+        tag: 'span[data-inline-math]',
+        getAttrs(dom) {
+          return { latex: (dom as HTMLElement).getAttribute('data-latex') ?? '' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'span',
+        {
+          class: 'pm-inline-math',
+          'data-inline-math': 'true',
+          'data-latex': node.attrs.latex,
+          contenteditable: 'false'
+        },
+        `$${node.attrs.latex}$`
+      ];
+    }
+  },
+
+  footnote_ref: {
+    inline: true,
+    attrs: { label: { default: '1' } },
+    group: 'inline',
+    atom: true,
+    selectable: true,
+    parseDOM: [
+      {
+        tag: 'sup[data-footnote-ref]',
+        getAttrs(dom) {
+          return { label: (dom as HTMLElement).getAttribute('data-footnote-ref') ?? '1' };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'sup',
+        {
+          class: 'pm-footnote-ref',
+          'data-footnote-ref': String(node.attrs.label ?? '1'),
+          contenteditable: 'false'
+        },
+        `[${String(node.attrs.label ?? '1')}]`
+      ];
+    }
+  }
+};
+
+const marks: Record<string, MarkSpec> = {
+  strong: {
+    parseDOM: [
+      { tag: 'strong' },
+      {
+        tag: 'b',
+        getAttrs: (dom) => ((dom as HTMLElement).style.fontWeight !== 'normal' ? null : false)
+      },
+      {
+        style: 'font-weight=400',
+        clearMark: (m) => m.type.name === 'strong'
+      },
+      {
+        style: 'font-weight',
+        getAttrs: (val) => (/^(bold(er)?|[5-9]\d{2,})$/.test(String(val)) ? null : false)
+      }
+    ],
+    toDOM() {
+      return ['strong', 0];
+    }
+  },
+
+  em: {
+    parseDOM: [
+      { tag: 'i' },
+      { tag: 'em' },
+      { style: 'font-style=italic' },
+      { style: 'font-style=normal', clearMark: (m) => m.type.name === 'em' }
+    ],
+    toDOM() {
+      return ['em', 0];
+    }
+  },
+
+  underline: {
+    parseDOM: [
+      { tag: 'u' },
+      { style: 'text-decoration=underline' }
+    ],
+    toDOM() {
+      return ['u', 0];
+    }
+  },
+
+  strike: {
+    parseDOM: [
+      { tag: 'del' },
+      { tag: 's' },
+      { tag: 'strike' },
+      { style: 'text-decoration=line-through' }
+    ],
+    toDOM() {
+      return ['del', 0];
+    }
+  },
+
+  highlight: {
+    parseDOM: [{ tag: 'mark' }],
+    toDOM() {
+      return ['mark', 0];
+    }
+  },
+
+  sup: {
+    excludes: 'sub',
+    parseDOM: [{ tag: 'sup:not([data-footnote-ref])' }],
+    toDOM() {
+      return ['sup', { class: 'pm-sup' }, 0];
+    }
+  },
+
+  sub: {
+    excludes: 'sup',
+    parseDOM: [{ tag: 'sub' }],
+    toDOM() {
+      return ['sub', { class: 'pm-sub' }, 0];
+    }
+  },
+
+  code: {
+    excludes: '_',
+    parseDOM: [{ tag: 'code' }],
+    toDOM() {
+      return ['code', { class: 'pm-inline-code' }, 0];
+    }
+  },
+
+  link: {
+    attrs: {
+      href: { default: '' },
+      title: { default: '' }
+    },
+    inclusive: false,
+    parseDOM: [
+      {
+        tag: 'a[href]',
+        getAttrs(dom) {
+          const el = dom as HTMLElement;
+          return {
+            href: el.getAttribute('href') ?? '',
+            title: el.getAttribute('title') ?? ''
+          };
+        }
+      }
+    ],
+    toDOM(node) {
+      return [
+        'a',
+        {
+          class: 'pm-link',
+          href: node.attrs.href,
+          title: node.attrs.title || null
+        },
+        0
+      ];
+    }
+  }
+};
+
+/** Singleton schema instance shared across parser, serializer, plugins, and EditorView. */
+export const editorSchema = new Schema({ nodes, marks });
+export type EditorSchema = typeof editorSchema;

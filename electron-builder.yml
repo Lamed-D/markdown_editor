@@ -1,0 +1,64 @@
+# electron-builder configuration — Windows installer (NSIS) + portable exe.
+# Usage: npm run dist          (both)
+#        npm run dist:installer / dist:portable / dist:dir
+# Output: dist/   — see docs/BUILD.md for details.
+
+appId: io.github.markdown-editor
+productName: MarkdownEditor
+copyright: Copyright © markdown-editor contributors
+
+directories:
+  output: dist
+  buildResources: build
+
+# Everything the app needs at runtime is in out/ (main, preload, renderer bundle, vendor/MathJax).
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+
+asar: true
+
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: CHANGELOG.md
+    to: docs-bundle/CHANGELOG.md
+  - from: docs
+    to: docs-bundle/docs
+    filter:
+      - "BUILD.md"
+
+fileAssociations:
+  - ext: [md, markdown, mdown, mkd]
+    name: Markdown
+    description: Markdown 문서
+    role: Editor
+    icon: build/icon.ico
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  # Unsigned builds by default; see docs/BUILD.md → "코드 서명"
+  signAndEditExecutable: true
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 마크다운 편집기
+  uninstallDisplayName: 마크다운 편집기 ${version}
+  artifactName: ${productName}-Setup-${version}.${ext}
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: ${productName}-Portable-${version}.${ext}

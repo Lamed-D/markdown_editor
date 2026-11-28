@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-28
+
+First public release.
+
+### Editor
+- Live-rendering Markdown viewer & editor: Markdown markers are hidden while reading and revealed when the cursor enters the formatted text.
+- Self-implemented editor core (`src/core/editor/`): immutable document tree, selections, transactions, undo/redo history, decorations, input rules, list commands and a GFM table engine — no `prosemirror-*` dependency.
+- Self-implemented Markdown parser and lossless serializer (`src/core/markdown/`): CommonMark, GFM tables and task lists, YAML front matter, `[toc]`, callouts (`> [!NOTE]` …), footnotes, inline/block math, underline, superscript/subscript, highlight, inline/block HTML.
+- Korean / CJK IME-safe input (no broken Hangul composition).
+- Per-tab undo history; source code mode (CodeMirror 6) with its own history.
+
+### Math, code and diagrams
+- MathJax 4 (TeX → SVG) bundled with its fonts and extensions, so math renders fully offline, including `\ce{}` (mhchem), `\boldsymbol`, `\cancel`, `array` rules and `aligned`.
+- Equation auto-numbering in document order.
+- Math blocks are edited in a highlighted LaTeX editor with a live preview card.
+- CodeMirror 6 code blocks with language highlighting and automatic indentation.
+- Diagrams: mermaid (flowchart, sequence, class, pie, gantt, …), sequence and flowchart blocks; diagrams follow the active theme.
+
+### Menus
+- File: new window/tab, open, open folder, quick open, recent files, reopen closed file, save/save as/save all, auto save, reload from disk, reopen with encoding (UTF-8/UTF-16/EUC-KR/Shift_JIS/GB18030/Big5/Windows-1252), open file location, duplicate, rename, move, properties, import/export (HTML, PDF, Pandoc formats), export with previous settings, print.
+- Edit: copy as Markdown / HTML code / plain text, copy to MS Word, copy without theme styling, paste as plain text, select and delete by word, line/sentence, styled scope or block, jump to top/selection/bottom, find next/previous, smart punctuation and text replacement, spell check, emoji panel.
+- Math tools: refresh all math, auto-numbering, copy as MathML, copy as TeX.
+- Image tools: insert local images, image insert policy (keep path / copy to folder / upload), relative paths.
+- Code tools: copy code content, auto-indent selection or whole block.
+- Whitespace and line breaks: Unix (LF) / Windows (CRLF), final newline on save, first-line indent, preserve single line break, visible `<br/>`.
+- Paragraph: headings, tables (insert, add/move/delete rows and columns, copy table), code fence, math block, HTML block, diagrams, quote, alerts, lists, task status, list indentation, insert paragraph before/after, link reference (insert link / web image by URL), footnotes, horizontal line, table of contents, YAML front matter.
+- Format: bold, italic, underline, code, inline math, strikethrough, highlight, superscript, subscript, comment, hyperlink, image, clear format.
+- View: sidebar (outline, document list, file tree, search), outline popover, focus/typewriter/read-only modes, status bar and toolbar toggles, word count popover, switch between documents, full screen, always on top, zoom.
+- Themes: five built-in themes plus user themes from `%APPDATA%\markdown-editor\themes\*.css`.
+- Help: built-in Korean guides, shortcut settings, change log, build guide, about.
+
+### Customization
+- Shortcut editor (Help → 단축키 설정…): change the shortcut of every menu command by pressing the keys, reset or remove shortcuts, search, conflict warnings. Keys are matched by physical position, so they work with the Korean IME. Stored in `conf.user.json` → `keyBinding`.
+- Preferences dialog for fonts, themes, images, Markdown extensions, export and text replacement rules.
+
+### Files and safety
+- Prompt to save unsaved documents when closing a window or quitting.
+- External change detection: unmodified documents reload automatically, edited ones show a banner.
+- Encoding detection on open (BOM, strict UTF-8, EUC-KR/CP949 fallback); line endings are detected and preserved.
+- Draft recovery for unsaved documents.
+
+### Layout
+- Sidebar footer with new file, folder name, actions menu (new file, search, open in Explorer, open folder, refresh), sort (natural, name, modified, created) and recent folders.
+- Status bar with sidebar and source-mode toggles and word count.
+- Default theme with bundled Open Sans, content-sized tables with a gray header row, classic CodeMirror code colours.
+
+### Packaging
+- Windows installer (NSIS) and portable exe via electron-builder, `.md` file association, single instance, opening files from the command line.
+- `build-exe.bat` and `docs/BUILD.md`.

@@ -1,0 +1,2262 @@
+/**
+ * @fileoverview Electron main process managing BrowserWindows, Korean native menus,
+ * `conf.user.json` settings & shortcut overrides, Chromium Hunspell spellchecker,
+ * file/folder tree IPC, image copy/upload via Node, HTML/PDF/Pandoc export & import,
+ * and Help Guide windows.
+ */
+
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
+import { exec, execFile } from 'child_process';
+import { existsSync, watch, type FSWatcher } from 'fs';
+import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path';
+import { pathToFileURL } from 'url';
+import { promisify } from 'util';
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'mdlocal',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      bypassCSP: true
+    }
+  }
+]);
+import { HELP_GUIDES, HELP_GUIDE_ORDER, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import {
+  DEFAULT_SETTINGS,
+  isSafeThemeName,
+  mergeAppSettings,
+  pushRecentPath,
+  THEME_LABELS,
+  type AppSettings,
+  type LineEnding,
+  type ThemeId
+} from '../shared/settings';
+import { decodeTextBuffer } from '../shared/textEncoding';
+import { effectiveAccelerator, isValidAccelerator, type ShortcutEntry } from '../shared/shortcuts';
+
+// Keep one settings folder (%APPDATA%\markdown-editor) for `npm run dev` and the packaged exe,
+// whose product name ("MarkdownEditor") would otherwise select a different folder.
+// `MD_EDITOR_USER_DATA` overrides it (used by automated checks so they never touch real settings).
+app.setPath('userData', process.env['MD_EDITOR_USER_DATA'] || join(app.getPath('appData'), 'markdown-editor'));
+
+const execFileAsync = promisify(execFile);
+const execAsync = promisify(exec);
+
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  children?: FileTreeNode[];
+  mtimeMs?: number;
+  birthtimeMs?: number;
+}
+
+export interface FolderSearchHit {
+  filePath: string;
+  fileName: string;
+  line: number;
+  preview: string;
+}
+
+export type PandocExportFormat = 'docx' | 'epub' | 'latex' | 'rtf' | 'mediawiki' | 'odt';
+
+let mainWindow: BrowserWindow | null = null;
+const windowActivePaths = new Map<number, string | null>();
+const helpWindows = new Map<HelpGuideId, BrowserWindow>();
+let cachedSettings: AppSettings = mergeAppSettings(DEFAULT_SETTINGS);
+
+const MARKDOWN_EXTS = new Set(['.md', '.markdown', '.txt', '.mdown', '.mkd']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'dist', 'out', '.vite']);
+
+function getSettingsPath(): string {
+  return join(app.getPath('userData'), 'conf.user.json');
+}
+
+function stripJsonComments(raw: string): string {
+  return raw
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+async function loadUserSettings(): Promise<AppSettings> {
+  try {
+    const raw = await readFile(getSettingsPath(), 'utf8');
+    const parsed = JSON.parse(stripJsonComments(raw)) as Partial<AppSettings>;
+    cachedSettings = mergeAppSettings(parsed);
+  } catch {
+    cachedSettings = mergeAppSettings(DEFAULT_SETTINGS);
+  }
+  return cachedSettings;
+}
+
+async function saveUserSettings(next: Partial<AppSettings>): Promise<AppSettings> {
+  if (next.keyBinding) {
+    next = {
+      ...next,
+      keyBinding: Object.fromEntries(
+        Object.entries(next.keyBinding).filter(([, v]) => v === '' || isValidAccelerator(String(v)))
+      )
+    };
+  }
+  cachedSettings = mergeAppSettings({ ...cachedSettings, ...next });
+  const settingsPath = getSettingsPath();
+  await mkdir(dirname(settingsPath), { recursive: true });
+  await writeFile(settingsPath, JSON.stringify(cachedSettings, null, 2), 'utf8');
+  applySpellcheckerStateToAllWindows();
+  buildMenu();
+  return cachedSettings;
+}
+
+function applySpellcheckerState(win: BrowserWindow): void {
+  try {
+    win.webContents.session.setSpellCheckerEnabled(cachedSettings.spellcheckEnabled);
+    win.webContents.session.setSpellCheckerLanguages(['ko', 'en-US']);
+  } catch {
+    // Ignore if dictionary unavailable in test/headless environment
+  }
+}
+
+function applySpellcheckerStateToAllWindows(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      applySpellcheckerState(win);
+    }
+  }
+}
+
+function getTargetWindow(): BrowserWindow | null {
+  return BrowserWindow.getFocusedWindow() ?? mainWindow;
+}
+
+function getAppIconPath(): string | undefined {
+  const candidates = [
+    join(process.resourcesPath ?? '', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon.png')
+  ];
+  return candidates.find((p) => existsSync(p));
+}
+
+function buildContextMenu(win: BrowserWindow, params: Electron.ContextMenuParams): Electron.MenuItemConstructorOptions[] {
+  const menuItems: Electron.MenuItemConstructorOptions[] = [];
+
+  if (params.misspelledWord) {
+    if (params.dictionarySuggestions.length > 0) {
+      for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
+        menuItems.push({
+          label: suggestion,
+          click: () => win.webContents.replaceMisspelling(suggestion)
+        });
+      }
+    } else {
+      menuItems.push({ label: '(추천 단어 없음)', enabled: false });
+    }
+    menuItems.push({
+      label: `"${params.misspelledWord}" 사전에 추가`,
+      click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord)
+    });
+    menuItems.push({ type: 'separator' });
+  }
+
+  const link = params.linkURL;
+  if (link) {
+    const isWeb = /^(https?:|mailto:)/i.test(link);
+    menuItems.push(
+      {
+        label: '링크 열기',
+        enabled: isWeb,
+        click: () => void shell.openExternal(link)
+      },
+      { label: '링크 주소 복사', click: () => clipboard.writeText(link) },
+      { type: 'separator' }
+    );
+  }
+
+  if (params.mediaType === 'image') {
+    menuItems.push(
+      { label: '이미지 복사', click: () => win.webContents.copyImageAt(params.x, params.y) },
+      {
+        label: '이미지 주소 복사',
+        click: () => {
+          const m = /[?&]path=([^&]+)/.exec(params.srcURL);
+          clipboard.writeText(m ? decodeURIComponent(m[1]) : params.srcURL);
+        }
+      },
+      { type: 'separator' }
+    );
+  }
+
+  if (params.isEditable) {
+    menuItems.push(
+      { role: 'cut', label: '잘라내기' },
+      { role: 'copy', label: '복사' },
+      { role: 'paste', label: '붙여넣기' },
+      {
+        label: '일반 텍스트로 붙여넣기',
+        click: () => win.webContents.send('menu:action', 'pastePlain')
+      },
+      {
+        label: '마크다운으로 복사',
+        enabled: Boolean(params.selectionText),
+        click: () => win.webContents.send('menu:action', 'copyAsMarkdown')
+      },
+      { type: 'separator' },
+      { role: 'selectAll', label: '전체 선택' }
+    );
+  } else if (params.selectionText) {
+    menuItems.push({ role: 'copy', label: '복사' });
+  }
+
+  const selected = params.selectionText.trim();
+  if (selected) {
+    menuItems.push(
+      { type: 'separator' },
+      {
+        label: `Google에서 "${selected.length > 24 ? `${selected.slice(0, 24)}…` : selected}" 검색`,
+        click: () =>
+          void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(selected)}`)
+      }
+    );
+  }
+
+  if (!app.isPackaged) {
+    menuItems.push(
+      { type: 'separator' },
+      { label: '요소 검사', click: () => win.webContents.inspectElement(params.x, params.y) }
+    );
+  }
+  return menuItems;
+}
+
+function createWindow(
+  guideId?: HelpGuideId,
+  opts?: { blank?: boolean; filePath?: string }
+): BrowserWindow {
+  const guide = guideId ? HELP_GUIDES[guideId] : undefined;
+  const icon = getAppIconPath();
+  const win = new BrowserWindow({
+    width: guide ? 960 : 1240,
+    height: guide ? 740 : 820,
+    minWidth: 680,
+    minHeight: 500,
+    show: false,
+    title: guide ? `${guide.title} - 마크다운 편집기` : '마크다운 편집기',
+    ...(icon ? { icon } : {}),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: true
+    }
+  });
+  win.once('ready-to-show', () => win.show());
+
+  windowActivePaths.set(win.id, null);
+  windowUiStates.set(win.id, {
+    ...DEFAULT_UI_STATE,
+    statusBar: cachedSettings.showStatusBar,
+    toolbar: cachedSettings.showToolbar,
+    lineEnding: cachedSettings.defaultLineEnding
+  });
+  applySpellcheckerState(win);
+  if (!guideId) installCloseGuard(win);
+
+  win.webContents.on('context-menu', (_evt, params) => {
+    const menuItems = buildContextMenu(win, params);
+    if (menuItems.length > 0) {
+      Menu.buildFromTemplate(menuItems).popup({ window: win });
+    }
+  });
+
+  // Links clicked inside the document must never navigate the app window away
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env['ELECTRON_RENDERER_URL'];
+    if (devUrl && url.startsWith(devUrl)) return;
+    event.preventDefault();
+    if (/^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
+  });
+
+  const query: Record<string, string> = {};
+  if (guideId) query.guide = guideId;
+  if (opts?.blank || opts?.filePath) query.blank = '1';
+
+  if (process.env['ELECTRON_RENDERER_URL']) {
+    const baseUrl = process.env['ELECTRON_RENDERER_URL'];
+    const qs = new URLSearchParams(query).toString();
+    void win.loadURL(qs ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${qs}` : baseUrl);
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), Object.keys(query).length ? { query } : undefined);
+  }
+
+  if (opts?.filePath) {
+    const filePath = opts.filePath;
+    win.webContents.once('did-finish-load', () => void openPathInWindow(win, filePath));
+  }
+
+  win.on('focus', () => buildMenu());
+
+  win.on('closed', () => {
+    windowActivePaths.delete(win.id);
+    windowUiStates.delete(win.id);
+    closeAllowed.delete(win.id);
+    rendererReady.delete(win.id);
+    disposeWindowWatchers(win.id);
+    if (guideId && helpWindows.get(guideId) === win) {
+      helpWindows.delete(guideId);
+    }
+    if (mainWindow === win) {
+      mainWindow = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w !== win) ?? null;
+    }
+    // Continue an in-progress quit through the remaining windows (each asks about unsaved work)
+    if (isQuitting && BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())) {
+      setTimeout(() => app.quit(), 0);
+    }
+  });
+
+  if (!mainWindow && !guideId) {
+    mainWindow = win;
+  }
+
+  return win;
+}
+
+function openHelpGuideWindow(guideId: HelpGuideId): void {
+  const existing = helpWindows.get(guideId);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return;
+  }
+  const win = createWindow(guideId);
+  helpWindows.set(guideId, win);
+}
+
+function showAboutDialog(): void {
+  const target = getTargetWindow();
+  const options: Electron.MessageBoxOptions = {
+    type: 'info',
+    title: '마크다운 편집기 정보',
+    message: '실시간 렌더링 마크다운 뷰어 · 에디터',
+    detail:
+      `버전 ${app.getVersion()} · Electron ${process.versions.electron} · Chromium ${process.versions.chrome}\n` +
+      '자체 편집 코어 · Markdown 엔진 · CodeMirror 6 · MathJax 4 · Mermaid · Electron 기반\n\n' +
+      '실시간 마커 표시/숨김, 한글 IME 안전 처리, 다이어그램(Mermaid/Sequence/Flowchart),\n' +
+      'HTML/임베드 블록, 고급 표 조작, Pandoc 가져오기/내보내기, 빠른 열기(Ctrl+P),\n' +
+      '최근 파일, 외부 변경 감지, 인코딩 지정 열기, 자동 저장, 사용자 테마 폴더,\n' +
+      'GUI 환경설정(conf.user.json), 맞춤법 검사 및 기본 테마 5종을 지원합니다.',
+    buttons: ['확인']
+  };
+  if (target) {
+    void dialog.showMessageBox(target, options);
+  } else {
+    void dialog.showMessageBox(options);
+  }
+}
+
+function sendMenuAction(channel: string, ...args: unknown[]): void {
+  getTargetWindow()?.webContents.send(channel, ...args);
+}
+
+/** Built-in accelerator per menu label, recorded while the menu template is built. */
+const defaultAccelerators = new Map<string, string>();
+
+/** Every customizable menu command of the current application menu (for the shortcut editor). */
+let shortcutCatalog: ShortcutEntry[] = [];
+
+/**
+ * Accelerator for a menu label: the user's `keyBinding` override if present ('' removes it),
+ * otherwise the built-in default. Invalid overrides fall back to the default.
+ */
+function resolveAcc(label: string, defaultAcc?: string): string | undefined {
+  if (!defaultAccelerators.has(label)) defaultAccelerators.set(label, defaultAcc ?? '');
+  const acc = effectiveAccelerator(label, defaultAccelerators.get(label) ?? defaultAcc ?? '', cachedSettings.keyBinding);
+  return acc || undefined;
+}
+
+/** Submenus whose items are data (file paths, user themes), not commands. */
+const NON_COMMAND_SUBMENUS = new Set(['최근 파일 열기', '인코딩 지정하여 다시 열기']);
+
+/**
+ * Applies user shortcuts to EVERY command in the template (not only items built with `withAcc`)
+ * and records the catalog shown in Settings → 단축키.
+ */
+function applyCustomAccelerators(items: Electron.MenuItemConstructorOptions[], path: string[]): void {
+  for (const item of items) {
+    if (item.type === 'separator' || !item.label) continue;
+    if (Array.isArray(item.submenu)) {
+      if (!NON_COMMAND_SUBMENUS.has(item.label)) {
+        applyCustomAccelerators(item.submenu as Electron.MenuItemConstructorOptions[], [...path, item.label]);
+      }
+      continue;
+    }
+    if (!item.click && !item.role) continue;
+    const label = item.label;
+    const def = defaultAccelerators.has(label)
+      ? (defaultAccelerators.get(label) ?? '')
+      : typeof item.accelerator === 'string'
+        ? item.accelerator
+        : '';
+    if (!defaultAccelerators.has(label)) defaultAccelerators.set(label, def);
+    const acc = effectiveAccelerator(label, def, cachedSettings.keyBinding);
+    if (acc) {
+      item.accelerator = acc;
+      // A user-assigned key must really trigger the item (some defaults are display-only hints)
+      if (acc !== def) item.registerAccelerator = true;
+    } else {
+      delete item.accelerator;
+    }
+    if (!shortcutCatalog.some((e) => e.label === label)) {
+      shortcutCatalog.push({ label, path: [...path, label].join(' › '), defaultAcc: def, acc });
+    }
+  }
+}
+
+function withAcc(
+  label: string,
+  defaultAcc: string | undefined,
+  opts: Omit<Electron.MenuItemConstructorOptions, 'label' | 'accelerator'>
+): Electron.MenuItemConstructorOptions {
+  const acc = resolveAcc(label, defaultAcc);
+  return {
+    label,
+    ...(acc ? { accelerator: acc } : {}),
+    ...opts
+  };
+}
+
+async function scanDirectoryTree(dirPath: string, depth = 0, counter = { count: 0 }): Promise<FileTreeNode[]> {
+  if (depth > 5 || counter.count > 800) return [];
+  let entries;
+  try {
+    entries = await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  entries.sort((a, b) => {
+    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+    return a.name.localeCompare(b.name, 'ko');
+  });
+
+  const nodes: FileTreeNode[] = [];
+  for (const entry of entries) {
+    if (counter.count > 800) break;
+    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+    const fullPath = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      counter.count++;
+      const children = await scanDirectoryTree(fullPath, depth + 1, counter);
+      // Folder times follow their newest document so time-sorted views surface active folders
+      const newest = children.reduce((m, c) => Math.max(m, c.mtimeMs ?? 0), 0);
+      const created = children.reduce((m, c) => Math.max(m, c.birthtimeMs ?? 0), 0);
+      nodes.push({ name: entry.name, path: fullPath, isDirectory: true, children, mtimeMs: newest, birthtimeMs: created });
+    } else if (MARKDOWN_EXTS.has(extname(entry.name).toLowerCase())) {
+      counter.count++;
+      let times: { mtimeMs?: number; birthtimeMs?: number } = {};
+      try {
+        const st = await stat(fullPath);
+        times = { mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs };
+      } catch {
+        // Unreadable entry: keep without timestamps
+      }
+      nodes.push({ name: entry.name, path: fullPath, isDirectory: false, ...times });
+    }
+  }
+  return nodes;
+}
+
+async function collectMarkdownFiles(dirPath: string, out: string[], depth = 0): Promise<void> {
+  if (depth > 5 || out.length > 500) return;
+  let entries;
+  try {
+    entries = await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (out.length > 500) break;
+    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+    const fullPath = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      await collectMarkdownFiles(fullPath, out, depth + 1);
+    } else if (MARKDOWN_EXTS.has(extname(entry.name).toLowerCase())) {
+      out.push(fullPath);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Text decoding 
+// ---------------------------------------------------------------------------
+
+async function readTextFile(filePath: string, encoding?: string | null): Promise<{ text: string; encoding: string }> {
+  const buf = await readFile(filePath);
+  return decodeTextBuffer(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), encoding);
+}
+
+// ---------------------------------------------------------------------------
+// Recent files 
+// ---------------------------------------------------------------------------
+
+let recentFiles: string[] = [];
+
+function getRecentPath(): string {
+  return join(app.getPath('userData'), 'recent.json');
+}
+
+async function loadRecentFiles(): Promise<void> {
+  try {
+    const raw = JSON.parse(await readFile(getRecentPath(), 'utf8')) as unknown;
+    recentFiles = Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string').slice(0, 20) : [];
+  } catch {
+    recentFiles = [];
+  }
+}
+
+async function persistRecentFiles(): Promise<void> {
+  try {
+    await mkdir(dirname(getRecentPath()), { recursive: true });
+    await writeFile(getRecentPath(), JSON.stringify(recentFiles, null, 2), 'utf8');
+  } catch {
+    // Non-fatal
+  }
+}
+
+function noteRecentFile(filePath: string | null | undefined): void {
+  if (!filePath) return;
+  const next = pushRecentPath(recentFiles, filePath);
+  if (next[0] === recentFiles[0] && next.length === recentFiles.length) return;
+  recentFiles = next;
+  try {
+    app.addRecentDocument(filePath);
+  } catch {
+    // Not supported on this platform
+  }
+  void persistRecentFiles();
+  buildMenu();
+}
+
+async function clearRecentFiles(): Promise<void> {
+  recentFiles = [];
+  try {
+    app.clearRecentDocuments();
+  } catch {
+    // Not supported on this platform
+  }
+  await persistRecentFiles();
+  buildMenu();
+}
+
+async function openPathInWindow(win: BrowserWindow | null, filePath: string, encoding?: string | null): Promise<void> {
+  if (!win) {
+    createWindow(undefined, { filePath });
+    return;
+  }
+  try {
+    const { text, encoding: used } = await readTextFile(filePath, encoding);
+    windowActivePaths.set(win.id, filePath);
+    noteRecentFile(filePath);
+    win.webContents.send('menu:opened', { filePath, content: text, encoding: used });
+  } catch (err) {
+    recentFiles = recentFiles.filter((p) => p !== filePath);
+    void persistRecentFiles();
+    buildMenu();
+    void dialog.showMessageBox(win, {
+      type: 'warning',
+      title: '파일을 열 수 없음',
+      message: `파일을 열 수 없습니다: ${filePath}`,
+      detail: err instanceof Error ? err.message : String(err),
+      buttons: ['확인']
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// User themes 
+// ---------------------------------------------------------------------------
+
+let cachedUserThemes: string[] = [];
+
+function getThemesDir(): string {
+  return join(app.getPath('userData'), 'themes');
+}
+
+async function ensureThemesDir(): Promise<string> {
+  const dir = getThemesDir();
+  await mkdir(dir, { recursive: true });
+  const readme = join(dir, 'README.txt');
+  try {
+    await stat(readme);
+  } catch {
+    await writeFile(
+      readme,
+      [
+        '이 폴더에 .css 파일을 넣으면 [테마] 메뉴에 사용자 테마로 표시됩니다.',
+        '테마 CSS는 기본 테마 위에 덧붙여 적용됩니다. 편집 영역 루트는 #write 입니다.',
+        '예) #write { max-width: 860px; font-family: "Noto Serif KR", serif; }',
+        '    :root { --bg-color: #fdf6e3; --text-color: #333; }',
+        '파일을 추가한 뒤 [테마 → 테마 목록 새로고침]을 누르세요.'
+      ].join('\r\n'),
+      'utf8'
+    );
+  }
+  return dir;
+}
+
+async function refreshUserThemes(): Promise<string[]> {
+  try {
+    const entries = await readdir(getThemesDir(), { withFileTypes: true });
+    cachedUserThemes = entries
+      .filter((e) => e.isFile() && extname(e.name).toLowerCase() === '.css')
+      .map((e) => basename(e.name, extname(e.name)))
+      .filter(isSafeThemeName)
+      .sort((a, b) => a.localeCompare(b, 'ko'));
+  } catch {
+    cachedUserThemes = [];
+  }
+  return cachedUserThemes;
+}
+
+// ---------------------------------------------------------------------------
+// Bundled docs (CHANGELOG, docs/*.md) opened as read-only tabs
+// ---------------------------------------------------------------------------
+
+async function openBundledDoc(relPath: string, title: string): Promise<void> {
+  const candidates = [
+    join(process.resourcesPath ?? '', 'docs-bundle', relPath),
+    join(app.getAppPath(), relPath),
+    join(app.getAppPath(), '..', relPath)
+  ];
+  for (const candidate of candidates) {
+    try {
+      const content = await readFile(candidate, 'utf8');
+      sendAction('openText', { title, content });
+      return;
+    } catch {
+      // Try next location
+    }
+  }
+  const target = getTargetWindow();
+  if (target) {
+    void dialog.showMessageBox(target, {
+      type: 'info',
+      title,
+      message: `${relPath} 파일을 찾을 수 없습니다.`,
+      buttons: ['확인']
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// External file change detection 
+// ---------------------------------------------------------------------------
+
+const fileWatchers = new Map<number, Map<string, FSWatcher>>();
+const selfWriteTimes = new Map<string, number>();
+const changeTimers = new Map<string, NodeJS.Timeout>();
+
+function markSelfWrite(filePath: string): void {
+  selfWriteTimes.set(resolve(filePath).toLowerCase(), Date.now());
+}
+
+function isRecentSelfWrite(filePath: string): boolean {
+  const t = selfWriteTimes.get(resolve(filePath).toLowerCase());
+  return typeof t === 'number' && Date.now() - t < 1500;
+}
+
+function watchFileForWindow(win: BrowserWindow, filePath: string): void {
+  let perWin = fileWatchers.get(win.id);
+  if (!perWin) {
+    perWin = new Map();
+    fileWatchers.set(win.id, perWin);
+  }
+  if (perWin.has(filePath)) return;
+  try {
+    const watcher = watch(filePath, { persistent: false }, (eventType) => {
+      const timerKey = `${win.id}:${filePath}`;
+      const prev = changeTimers.get(timerKey);
+      if (prev) clearTimeout(prev);
+      changeTimers.set(
+        timerKey,
+        setTimeout(async () => {
+          changeTimers.delete(timerKey);
+          if (win.isDestroyed()) return;
+          // Editors that save via rename/replace break the watch handle: re-arm it
+          if (eventType === 'rename') {
+            perWin?.get(filePath)?.close();
+            perWin?.delete(filePath);
+          }
+          let exists = true;
+          try {
+            await stat(filePath);
+          } catch {
+            exists = false;
+          }
+          if (exists && eventType === 'rename') watchFileForWindow(win, filePath);
+          if (isRecentSelfWrite(filePath)) return;
+          win.webContents.send('file:changedOnDisk', { filePath, deleted: !exists });
+        }, 350)
+      );
+    });
+    watcher.on('error', () => {
+      watcher.close();
+      perWin?.delete(filePath);
+    });
+    perWin.set(filePath, watcher);
+  } catch {
+    // File missing or not watchable
+  }
+}
+
+function setWatchedFiles(win: BrowserWindow, paths: string[]): void {
+  const wanted = new Set(paths.filter(Boolean));
+  const perWin = fileWatchers.get(win.id);
+  if (perWin) {
+    for (const [p, w] of perWin) {
+      if (!wanted.has(p)) {
+        w.close();
+        perWin.delete(p);
+      }
+    }
+  }
+  for (const p of wanted) watchFileForWindow(win, p);
+}
+
+function disposeWindowWatchers(winId: number): void {
+  const perWin = fileWatchers.get(winId);
+  if (!perWin) return;
+  for (const w of perWin.values()) w.close();
+  fileWatchers.delete(winId);
+}
+
+// ---------------------------------------------------------------------------
+// Unsaved-changes guard on window close / app quit
+// ---------------------------------------------------------------------------
+
+const closeAllowed = new Set<number>();
+const rendererReady = new Set<number>();
+let isQuitting = false;
+
+function installCloseGuard(win: BrowserWindow): void {
+  win.on('close', (event) => {
+    if (closeAllowed.has(win.id)) return;
+    // If the page never finished booting or crashed, never trap the user
+    if (!rendererReady.has(win.id) || win.webContents.isCrashed()) return;
+    event.preventDefault();
+    win.webContents.send('app:queryClose');
+  });
+  win.webContents.on('render-process-gone', () => rendererReady.delete(win.id));
+}
+
+/** Per-window UI state mirrored from the renderer so checkbox/radio menu items stay in sync. */
+export interface WindowUiState {
+  sourceMode: boolean;
+  focusMode: boolean;
+  typewriterMode: boolean;
+  readOnly: boolean;
+  sidebarVisible: boolean;
+  statusBar: boolean;
+  toolbar: boolean;
+  lineEnding: LineEnding;
+  hasFile: boolean;
+}
+
+const DEFAULT_UI_STATE: WindowUiState = {
+  sourceMode: false,
+  focusMode: false,
+  typewriterMode: false,
+  readOnly: false,
+  sidebarVisible: true,
+  statusBar: true,
+  toolbar: true,
+  lineEnding: 'lf',
+  hasFile: false
+};
+
+const windowUiStates = new Map<number, WindowUiState>();
+
+function getUiState(win: BrowserWindow | null): WindowUiState {
+  return (win && windowUiStates.get(win.id)) || { ...DEFAULT_UI_STATE };
+}
+
+/** Sends a generic editor action (handled by the renderer's action dispatcher). */
+function sendAction(action: string, arg?: unknown): void {
+  getTargetWindow()?.webContents.send('menu:action', action, arg);
+}
+
+async function toggleSetting(key: keyof AppSettings, value: unknown): Promise<void> {
+  const next = await saveUserSettings({ [key]: value } as Partial<AppSettings>);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('menu:settingsUpdated', next);
+  }
+}
+
+const REOPEN_ENCODINGS: Array<{ label: string; encoding: string }> = [
+  { label: 'UTF-8', encoding: 'utf-8' },
+  { label: 'UTF-16 LE', encoding: 'utf-16le' },
+  { label: 'UTF-16 BE', encoding: 'utf-16be' },
+  { label: '한국어 (EUC-KR / CP949)', encoding: 'euc-kr' },
+  { label: '일본어 (Shift_JIS)', encoding: 'shift_jis' },
+  { label: '중국어 간체 (GB18030)', encoding: 'gb18030' },
+  { label: '중국어 번체 (Big5)', encoding: 'big5' },
+  { label: '서유럽 (Windows-1252)', encoding: 'windows-1252' }
+];
+
+function buildMenu(): void {
+  const win = getTargetWindow();
+  const ui = getUiState(win);
+  const userThemes = cachedUserThemes;
+
+  const helpGuideItems: Electron.MenuItemConstructorOptions[] = HELP_GUIDE_ORDER.map((id, idx) => ({
+    label: HELP_GUIDES[id].title,
+    ...(idx === 0 ? { accelerator: resolveAcc(HELP_GUIDES[id].title, 'F1') } : {}),
+    click: () => openHelpGuideWindow(id)
+  }));
+
+  const recentItems: Electron.MenuItemConstructorOptions[] =
+    recentFiles.length === 0
+      ? [{ label: '(최근 파일 없음)', enabled: false }]
+      : recentFiles.map((p) => ({
+          label: p.length > 90 ? `…${p.slice(-88)}` : p,
+          click: () => void openPathInWindow(getTargetWindow(), p)
+        }));
+
+  const builtinThemes: Array<[ThemeId, string]> = Object.entries(THEME_LABELS) as Array<[ThemeId, string]>;
+
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: '파일',
+      submenu: [
+        withAcc('새로 만들기', 'CmdOrCtrl+N', { click: () => createWindow(undefined, { blank: true }) }),
+        withAcc('새 탭', 'CmdOrCtrl+T', { click: () => sendMenuAction('menu:newTab') }),
+        { type: 'separator' },
+        withAcc('열기...', 'CmdOrCtrl+O', {
+          click: async () => {
+            const target = getTargetWindow();
+            const res = await openMarkdownDialog(target);
+            if (res && target) target.webContents.send('menu:opened', res);
+          }
+        }),
+        withAcc('폴더 열기...', 'CmdOrCtrl+Shift+O', {
+          click: async () => {
+            const target = getTargetWindow();
+            const res = await openFolderDialog(target);
+            if (res && target) target.webContents.send('menu:folderOpened', res);
+          }
+        }),
+        withAcc('빠른 열기...', 'CmdOrCtrl+P', { click: () => sendMenuAction('menu:quickOpen') }),
+        {
+          label: '최근 파일 열기',
+          submenu: [
+            ...recentItems,
+            { type: 'separator' },
+            {
+              label: '목록 지우기',
+              enabled: recentFiles.length > 0,
+              click: () => void clearRecentFiles()
+            }
+          ]
+        },
+        withAcc('닫은 파일 다시 열기', 'CmdOrCtrl+Shift+T', { click: () => sendAction('reopenClosed') }),
+        { type: 'separator' },
+        withAcc('저장', 'CmdOrCtrl+S', { click: () => sendMenuAction('menu:requestSave', false) }),
+        withAcc('다른 이름으로 저장...', 'CmdOrCtrl+Shift+S', {
+          click: () => sendMenuAction('menu:requestSave', true)
+        }),
+        withAcc('모두 저장', undefined, { click: () => sendAction('saveAll') }),
+        {
+          label: '자동 저장',
+          type: 'checkbox',
+          checked: cachedSettings.autoSave,
+          click: (item) => void toggleSetting('autoSave', item.checked)
+        },
+        { type: 'separator' },
+        withAcc('디스크에서 다시 불러오기', undefined, {
+          enabled: ui.hasFile,
+          click: () => sendAction('reloadFromDisk')
+        }),
+        {
+          label: '인코딩 지정하여 다시 열기',
+          enabled: ui.hasFile,
+          submenu: REOPEN_ENCODINGS.map((e) => ({
+            label: e.label,
+            click: () => sendAction('reloadFromDisk', e.encoding)
+          }))
+        },
+        withAcc('파일 위치 열기', undefined, {
+          enabled: ui.hasFile,
+          click: () => {
+            const target = getTargetWindow();
+            const p = target ? windowActivePaths.get(target.id) : null;
+            if (p) shell.showItemInFolder(p);
+          }
+        }),
+        { type: 'separator' },
+        withAcc('복제', undefined, { click: () => sendAction('duplicate') }),
+        withAcc('이름 바꾸기...', undefined, { enabled: ui.hasFile, click: () => sendAction('rename') }),
+        withAcc('이동...', undefined, { enabled: ui.hasFile, click: () => sendAction('moveTo') }),
+        withAcc('속성', undefined, { click: () => sendAction('properties') }),
+        { type: 'separator' },
+        {
+          label: '가져오기...',
+          click: async () => {
+            const target = getTargetWindow();
+            const res = await importDocumentWithPandoc(target);
+            if (res && target) target.webContents.send('menu:opened', res);
+          }
+        },
+        {
+          label: '내보내기',
+          submenu: [
+            { label: 'HTML로 내보내기...', click: () => sendMenuAction('menu:export', 'html') },
+            { label: 'PDF로 내보내기...', click: () => sendMenuAction('menu:export', 'pdf') },
+            { type: 'separator' },
+            { label: 'Word (.docx)로 내보내기...', click: () => sendMenuAction('menu:export', 'docx') },
+            { label: 'EPUB (.epub)로 내보내기...', click: () => sendMenuAction('menu:export', 'epub') },
+            { label: 'LaTeX (.tex)로 내보내기...', click: () => sendMenuAction('menu:export', 'latex') },
+            { label: 'RTF (.rtf)로 내보내기...', click: () => sendMenuAction('menu:export', 'rtf') },
+            { label: 'OpenOffice (.odt)로 내보내기...', click: () => sendMenuAction('menu:export', 'odt') },
+            { label: 'MediaWiki로 내보내기...', click: () => sendMenuAction('menu:export', 'mediawiki') },
+            { type: 'separator' },
+            withAcc('이전 설정으로 내보내기', undefined, { click: () => sendAction('exportPrevious') })
+          ]
+        },
+        withAcc('인쇄...', 'CmdOrCtrl+Shift+P', {
+          click: () => getTargetWindow()?.webContents.print()
+        }),
+        { type: 'separator' },
+        withAcc('탭 닫기', 'CmdOrCtrl+W', { click: () => sendMenuAction('menu:closeTab') }),
+        withAcc('창 닫기', 'CmdOrCtrl+Shift+W', { click: () => getTargetWindow()?.close() }),
+        { type: 'separator' },
+        withAcc('환경설정...', 'CmdOrCtrl+,', { click: () => sendMenuAction('menu:openSettings') }),
+        { type: 'separator' },
+        withAcc('종료', undefined, { click: () => app.quit() })
+      ]
+    },
+    {
+      label: '편집',
+      submenu: [
+        // Routed to the editor's own history (native webContents.undo() bypasses it)
+        withAcc('실행 취소', 'CmdOrCtrl+Z', { click: () => sendAction('undo') }),
+        withAcc('다시 실행', 'CmdOrCtrl+Y', { click: () => sendAction('redo') }),
+        { type: 'separator' },
+        { role: 'cut', label: '잘라내기', accelerator: 'CmdOrCtrl+X' },
+        { role: 'copy', label: '복사', accelerator: 'CmdOrCtrl+C' },
+        { role: 'paste', label: '붙여넣기', accelerator: 'CmdOrCtrl+V' },
+        {
+          label: '다음으로 복사 / 붙여넣기',
+          submenu: [
+            withAcc('마크다운으로 복사', 'CmdOrCtrl+Shift+C', { click: () => sendAction('copyAsMarkdown') }),
+            withAcc('HTML 코드로 복사', undefined, { click: () => sendAction('copyAsHtml') }),
+            withAcc('일반 텍스트로 복사', undefined, { click: () => sendAction('copyAsPlain') }),
+            withAcc('MS Word로 복사', undefined, { click: () => sendAction('copyToWord') }),
+            withAcc('테마 스타일 없이 복사', undefined, { click: () => sendAction('copyNoTheme') }),
+            { type: 'separator' },
+            withAcc('일반 텍스트로 붙여넣기', 'CmdOrCtrl+Shift+V', { click: () => sendAction('pastePlain') })
+          ]
+        },
+        { type: 'separator' },
+        { role: 'selectAll', label: '전체 선택', accelerator: 'CmdOrCtrl+A' },
+        {
+          label: '선택',
+          submenu: [
+            withAcc('스타일 범위 선택', 'CmdOrCtrl+E', { click: () => sendAction('select', 'styled') }),
+            withAcc('단어 선택', 'CmdOrCtrl+D', { click: () => sendAction('select', 'word') }),
+            withAcc('줄 / 문장 선택', 'CmdOrCtrl+L', { click: () => sendAction('select', 'sentence') }),
+            withAcc('문단 / 블록 선택', undefined, { click: () => sendAction('select', 'block') })
+          ]
+        },
+        {
+          label: '삭제',
+          submenu: [
+            withAcc('단어 삭제', 'CmdOrCtrl+Shift+D', { click: () => sendAction('delete', 'word') }),
+            withAcc('스타일 범위 삭제', undefined, { click: () => sendAction('delete', 'styled') }),
+            withAcc('줄 / 문장 삭제', undefined, { click: () => sendAction('delete', 'sentence') }),
+            withAcc('문단 / 블록 삭제', undefined, { click: () => sendAction('delete', 'block') })
+          ]
+        },
+        {
+          label: '이동',
+          submenu: [
+            withAcc('맨 위로', undefined, { click: () => sendAction('jump', 'top') }),
+            withAcc('선택 영역으로', 'CmdOrCtrl+J', { click: () => sendAction('jump', 'selection') }),
+            withAcc('맨 아래로', undefined, { click: () => sendAction('jump', 'bottom') })
+          ]
+        },
+        { type: 'separator' },
+        {
+          label: '수식 도구',
+          submenu: [
+            { label: '모든 수식 새로고침', click: () => sendMenuAction('menu:format', 'refreshMath') },
+            { type: 'separator' },
+            withAcc('MathML로 복사', undefined, { click: () => sendAction('copyMathML') }),
+            withAcc('TeX로 복사', undefined, { click: () => sendAction('copyTeX') }),
+            { type: 'separator' },
+            {
+              label: '수식 자동 번호',
+              type: 'checkbox',
+              checked: cachedSettings.autoNumberMath,
+              click: (item) => void toggleSetting('autoNumberMath', item.checked)
+            }
+          ]
+        },
+        {
+          label: '이미지 도구',
+          submenu: [
+            withAcc('로컬 이미지 삽입...', 'CmdOrCtrl+Shift+I', { click: () => sendMenuAction('menu:insertImage') }),
+            {
+              label: '로컬 이미지 삽입 시',
+              submenu: (
+                [
+                  ['none', '아무것도 하지 않음 (경로 그대로)'],
+                  ['copy', '지정 폴더로 이미지 복사'],
+                  ['upload', '이미지 업로더로 업로드']
+                ] as Array<[AppSettings['imageInsertAction'], string]>
+              ).map(([value, label]) => ({
+                label,
+                type: 'radio' as const,
+                checked: cachedSettings.imageInsertAction === value,
+                click: () => void toggleSetting('imageInsertAction', value)
+              }))
+            },
+            {
+              label: '가능하면 상대 경로 사용',
+              type: 'checkbox',
+              checked: cachedSettings.imageUseRelativePath,
+              click: (item) => void toggleSetting('imageUseRelativePath', item.checked)
+            },
+            { type: 'separator' },
+            { label: '이미지 전체 설정...', click: () => sendAction('openSettingsPane', 'image') }
+          ]
+        },
+        {
+          label: '코드 도구',
+          submenu: [
+            withAcc('코드 내용 복사', undefined, { click: () => sendAction('copyCodeContent') }),
+            { type: 'separator' },
+            withAcc('선택 영역 자동 들여쓰기', undefined, { click: () => sendAction('codeIndent', 'selection') }),
+            withAcc('전체 코드 자동 들여쓰기', undefined, { click: () => sendAction('codeIndent', 'all') })
+          ]
+        },
+        {
+          label: '공백 및 줄바꿈',
+          submenu: [
+            {
+              label: 'Windows 줄 끝 (CRLF)',
+              type: 'radio',
+              checked: ui.lineEnding === 'crlf',
+              click: () => sendAction('lineEnding', 'crlf')
+            },
+            {
+              label: 'Unix 줄 끝 (LF)',
+              type: 'radio',
+              checked: ui.lineEnding === 'lf',
+              click: () => sendAction('lineEnding', 'lf')
+            },
+            { type: 'separator' },
+            {
+              label: '저장 시 마지막 줄바꿈 추가',
+              type: 'checkbox',
+              checked: cachedSettings.insertFinalNewline,
+              click: (item) => void toggleSetting('insertFinalNewline', item.checked)
+            },
+            { type: 'separator' },
+            {
+              label: '문단 첫 줄 들여쓰기',
+              type: 'checkbox',
+              checked: cachedSettings.indentFirstLine,
+              click: (item) => void toggleSetting('indentFirstLine', item.checked)
+            },
+            {
+              label: '단일 줄바꿈 유지',
+              type: 'checkbox',
+              checked: cachedSettings.preserveSingleLineBreak,
+              click: (item) => void toggleSetting('preserveSingleLineBreak', item.checked)
+            },
+            {
+              label: '<br/> 표시',
+              type: 'checkbox',
+              checked: cachedSettings.visibleBr,
+              click: (item) => void toggleSetting('visibleBr', item.checked)
+            }
+          ]
+        },
+        {
+          label: '스마트 문장 부호',
+          submenu: [
+            {
+              label: '스마트 인용 (“...” / ‘...’)',
+              type: 'checkbox',
+              checked: cachedSettings.smartQuotes,
+              click: (item) => void toggleSetting('smartQuotes', item.checked)
+            },
+            {
+              label: '스마트 대시 (– / — / …)',
+              type: 'checkbox',
+              checked: cachedSettings.smartDashes,
+              click: (item) => void toggleSetting('smartDashes', item.checked)
+            },
+            { label: '텍스트 대치 규칙 편집...', click: () => sendAction('openSettingsPane', 'editor') }
+          ]
+        },
+        { type: 'separator' },
+        {
+          label: '찾기 및 바꾸기',
+          submenu: [
+            withAcc('찾기...', 'CmdOrCtrl+F', { click: () => sendMenuAction('menu:find', false) }),
+            withAcc('다음 찾기', 'F3', { click: () => sendAction('findStep', 1) }),
+            withAcc('이전 찾기', 'Shift+F3', { click: () => sendAction('findStep', -1) }),
+            withAcc('바꾸기...', 'CmdOrCtrl+H', { click: () => sendMenuAction('menu:find', true) })
+          ]
+        },
+        {
+          label: '맞춤법 검사 (입력 중)',
+          type: 'checkbox',
+          checked: cachedSettings.spellcheckEnabled,
+          click: (item) => void toggleSetting('spellcheckEnabled', item.checked)
+        },
+        { type: 'separator' },
+        withAcc('이모지 및 기호', 'Super+.', {
+          registerAccelerator: false,
+          click: () => {
+            try {
+              app.showEmojiPanel();
+            } catch {
+              // Not supported on this platform
+            }
+          }
+        })
+      ]
+    },
+    {
+      label: '문단',
+      submenu: [
+        withAcc('제목 1', 'CmdOrCtrl+1', { click: () => sendMenuAction('menu:format', 'heading:1') }),
+        withAcc('제목 2', 'CmdOrCtrl+2', { click: () => sendMenuAction('menu:format', 'heading:2') }),
+        withAcc('제목 3', 'CmdOrCtrl+3', { click: () => sendMenuAction('menu:format', 'heading:3') }),
+        withAcc('제목 4', 'CmdOrCtrl+4', { click: () => sendMenuAction('menu:format', 'heading:4') }),
+        withAcc('제목 5', 'CmdOrCtrl+5', { click: () => sendMenuAction('menu:format', 'heading:5') }),
+        withAcc('제목 6', 'CmdOrCtrl+6', { click: () => sendMenuAction('menu:format', 'heading:6') }),
+        { type: 'separator' },
+        withAcc('본문', 'CmdOrCtrl+0', { click: () => sendMenuAction('menu:format', 'paragraph') }),
+        { type: 'separator' },
+        withAcc('제목 수준 올리기', 'CmdOrCtrl+=', { click: () => sendMenuAction('menu:format', 'heading:increase') }),
+        withAcc('제목 수준 낮추기', 'CmdOrCtrl+-', { click: () => sendMenuAction('menu:format', 'heading:decrease') }),
+        { type: 'separator' },
+        {
+          label: '표',
+          submenu: [
+            withAcc('표 삽입', 'CmdOrCtrl+Alt+T', { click: () => sendMenuAction('menu:format', 'table') }),
+            { type: 'separator' },
+            { label: '위에 행 추가', click: () => sendMenuAction('menu:format', 'table:addRowBefore') },
+            withAcc('아래에 행 추가', 'CmdOrCtrl+Enter', {
+              registerAccelerator: false,
+              click: () => sendMenuAction('menu:format', 'table:addRowAfter')
+            }),
+            { label: '앞에 열 추가', click: () => sendMenuAction('menu:format', 'table:addColBefore') },
+            { label: '뒤에 열 추가', click: () => sendMenuAction('menu:format', 'table:addColAfter') },
+            { type: 'separator' },
+            { label: '행 위로 이동', click: () => sendMenuAction('menu:format', 'table:moveRowUp') },
+            { label: '행 아래로 이동', click: () => sendMenuAction('menu:format', 'table:moveRowDown') },
+            { label: '열 왼쪽으로 이동', click: () => sendMenuAction('menu:format', 'table:moveColLeft') },
+            { label: '열 오른쪽으로 이동', click: () => sendMenuAction('menu:format', 'table:moveColRight') },
+            { type: 'separator' },
+            withAcc('행 삭제', 'CmdOrCtrl+Shift+Backspace', {
+              registerAccelerator: false,
+              click: () => sendMenuAction('menu:format', 'table:deleteRow')
+            }),
+            { label: '열 삭제', click: () => sendMenuAction('menu:format', 'table:deleteCol') },
+            { type: 'separator' },
+            { label: '표 복사 (마크다운)', click: () => sendAction('copyTable') },
+            { label: '표 삭제', click: () => sendMenuAction('menu:format', 'table:deleteTable') }
+          ]
+        },
+        withAcc('코드 펜스', 'CmdOrCtrl+Shift+K', { click: () => sendMenuAction('menu:format', 'code_block') }),
+        withAcc('수식 블록', 'CmdOrCtrl+Shift+M', { click: () => sendMenuAction('menu:format', 'math_block') }),
+        { label: 'HTML 블록', click: () => sendMenuAction('menu:format', 'html_block') },
+        {
+          label: '다이어그램',
+          submenu: [
+            { label: 'Mermaid 다이어그램', click: () => sendMenuAction('menu:format', 'diagram:mermaid') },
+            { label: '시퀀스 다이어그램 (Sequence)', click: () => sendMenuAction('menu:format', 'diagram:sequence') },
+            { label: '플로우차트 (Flowchart)', click: () => sendMenuAction('menu:format', 'diagram:flow') }
+          ]
+        },
+        { type: 'separator' },
+        withAcc('인용', 'CmdOrCtrl+Shift+Q', { click: () => sendMenuAction('menu:format', 'blockquote') }),
+        {
+          label: '알림 (Alert)',
+          submenu: [
+            { label: '노트 (NOTE)', click: () => sendMenuAction('menu:format', 'callout:NOTE') },
+            { label: '팁 (TIP)', click: () => sendMenuAction('menu:format', 'callout:TIP') },
+            { label: '중요 (IMPORTANT)', click: () => sendMenuAction('menu:format', 'callout:IMPORTANT') },
+            { label: '경고 (WARNING)', click: () => sendMenuAction('menu:format', 'callout:WARNING') },
+            { label: '주의 (CAUTION)', click: () => sendMenuAction('menu:format', 'callout:CAUTION') }
+          ]
+        },
+        { type: 'separator' },
+        withAcc('순서 있는 목록', 'CmdOrCtrl+Shift+[', { click: () => sendMenuAction('menu:format', 'ordered_list') }),
+        withAcc('순서 없는 목록', 'CmdOrCtrl+Shift+]', { click: () => sendMenuAction('menu:format', 'bullet_list') }),
+        withAcc('작업 목록', 'CmdOrCtrl+Shift+X', { click: () => sendMenuAction('menu:format', 'task_list') }),
+        {
+          label: '작업 상태',
+          submenu: [
+            { label: '작업 상태 전환', click: () => sendAction('task', 'toggle') },
+            { label: '완료로 표시', click: () => sendAction('task', 'complete') },
+            { label: '미완료로 표시', click: () => sendAction('task', 'incomplete') }
+          ]
+        },
+        {
+          label: '목록 들여쓰기',
+          submenu: [
+            withAcc('들여쓰기', 'CmdOrCtrl+]', { click: () => sendAction('listIndent', 1) }),
+            withAcc('내어쓰기', 'CmdOrCtrl+[', { click: () => sendAction('listIndent', -1) })
+          ]
+        },
+        { type: 'separator' },
+        { label: '위에 문단 삽입', click: () => sendAction('insertParagraph', 'before') },
+        { label: '아래에 문단 삽입', click: () => sendAction('insertParagraph', 'after') },
+        { type: 'separator' },
+        {
+          label: '링크 참조',
+          submenu: [
+            withAcc('링크 삽입 (URL)...', 'CmdOrCtrl+Alt+K', { click: () => sendAction('insertLinkByUrl') }),
+            withAcc('웹 이미지 삽입 (URL)...', 'CmdOrCtrl+Alt+I', { click: () => sendAction('insertImageByUrl') })
+          ]
+        },
+        { label: '각주', click: () => sendAction('insertFootnote') },
+        { label: '수평선', click: () => sendMenuAction('menu:format', 'horizontal_rule') },
+        { label: '목차 ([toc])', click: () => sendMenuAction('menu:format', 'toc') },
+        { label: 'YAML 머리말', click: () => sendMenuAction('menu:format', 'front_matter') }
+      ]
+    },
+    {
+      label: '서식',
+      submenu: [
+        withAcc('굵게', 'CmdOrCtrl+B', { click: () => sendMenuAction('menu:format', 'strong') }),
+        withAcc('기울임', 'CmdOrCtrl+I', { click: () => sendMenuAction('menu:format', 'em') }),
+        withAcc('밑줄', 'CmdOrCtrl+U', { click: () => sendMenuAction('menu:format', 'underline') }),
+        withAcc('코드', 'CmdOrCtrl+Shift+`', { click: () => sendMenuAction('menu:format', 'code') }),
+        { type: 'separator' },
+        withAcc('인라인 수식', 'CmdOrCtrl+Shift+E', { click: () => sendMenuAction('menu:format', 'inline_math') }),
+        withAcc('취소선', 'Alt+Shift+5', { click: () => sendMenuAction('menu:format', 'strike') }),
+        withAcc('강조 (형광펜)', 'CmdOrCtrl+Shift+H', { click: () => sendMenuAction('menu:format', 'highlight') }),
+        { label: '위 첨자', click: () => sendMenuAction('menu:format', 'sup') },
+        { label: '아래 첨자', click: () => sendMenuAction('menu:format', 'sub') },
+        withAcc('주석', undefined, { click: () => sendAction('insertComment') }),
+        { type: 'separator' },
+        withAcc('하이퍼링크', 'CmdOrCtrl+K', { click: () => sendMenuAction('menu:format', 'link') }),
+        { label: '이미지 삽입...', click: () => sendMenuAction('menu:insertImage') },
+        { type: 'separator' },
+        withAcc('서식 지우기', 'CmdOrCtrl+\\', { click: () => sendMenuAction('menu:format', 'clearFormat') })
+      ]
+    },
+    {
+      label: '보기',
+      submenu: [
+        {
+          label: '소스 코드 모드',
+          type: 'checkbox',
+          checked: ui.sourceMode,
+          accelerator: resolveAcc('소스 코드 모드', 'CmdOrCtrl+/'),
+          click: () => sendMenuAction('menu:toggleSource')
+        },
+        { type: 'separator' },
+        {
+          label: '사이드바',
+          type: 'checkbox',
+          checked: ui.sidebarVisible,
+          accelerator: resolveAcc('사이드바', 'CmdOrCtrl+Shift+L'),
+          click: () => sendMenuAction('menu:viewAction', 'toggleSidebar')
+        },
+        withAcc('개요', 'CmdOrCtrl+Shift+1', { click: () => sendMenuAction('menu:viewAction', 'sidebar:outline') }),
+        withAcc('문서 목록', 'CmdOrCtrl+Shift+2', {
+          click: () => sendMenuAction('menu:viewAction', 'sidebar:files:list')
+        }),
+        withAcc('파일 트리', 'CmdOrCtrl+Shift+3', {
+          click: () => sendMenuAction('menu:viewAction', 'sidebar:files:tree')
+        }),
+        withAcc('검색', 'CmdOrCtrl+Shift+F', { click: () => sendMenuAction('menu:viewAction', 'sidebar:search') }),
+        { type: 'separator' },
+        {
+          label: '포커스 모드',
+          type: 'checkbox',
+          checked: ui.focusMode,
+          accelerator: resolveAcc('포커스 모드', 'F8'),
+          click: () => sendMenuAction('menu:viewAction', 'toggleFocus')
+        },
+        {
+          label: '타자기 모드',
+          type: 'checkbox',
+          checked: ui.typewriterMode,
+          accelerator: resolveAcc('타자기 모드', 'F9'),
+          click: () => sendMenuAction('menu:viewAction', 'toggleTypewriter')
+        },
+        {
+          label: '읽기 전용 모드',
+          type: 'checkbox',
+          checked: ui.readOnly,
+          ...(resolveAcc('읽기 전용 모드') ? { accelerator: resolveAcc('읽기 전용 모드') } : {}),
+          click: () => sendMenuAction('menu:viewAction', 'toggleReadOnly')
+        },
+        { type: 'separator' },
+        {
+          label: '상태 표시줄',
+          type: 'checkbox',
+          checked: ui.statusBar,
+          click: (item) => void toggleSetting('showStatusBar', item.checked)
+        },
+        {
+          label: '도구 모음',
+          type: 'checkbox',
+          checked: ui.toolbar,
+          click: (item) => void toggleSetting('showToolbar', item.checked)
+        },
+        withAcc('단어 수 팝오버 토글', undefined, { click: () => sendAction('toggleWordCount') }),
+        withAcc('개요 팝오버 토글', 'CmdOrCtrl+Alt+O', { click: () => sendAction('toggleOutlinePopover') }),
+        { type: 'separator' },
+        withAcc('열린 문서 간 전환', 'CmdOrCtrl+Tab', { click: () => sendAction('switchTab', 1) }),
+        withAcc('이전 문서로 전환', 'CmdOrCtrl+Shift+Tab', { click: () => sendAction('switchTab', -1) }),
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: '전체 화면', accelerator: resolveAcc('전체 화면', 'F11') },
+        {
+          label: '항상 위에',
+          type: 'checkbox',
+          checked: Boolean(win?.isAlwaysOnTop()),
+          ...(resolveAcc('항상 위에') ? { accelerator: resolveAcc('항상 위에') } : {}),
+          click: (menuItem) => getTargetWindow()?.setAlwaysOnTop(menuItem.checked)
+        },
+        { type: 'separator' },
+        { role: 'resetZoom', label: '실제 크기', accelerator: 'CmdOrCtrl+Shift+0' },
+        { role: 'zoomIn', label: '확대', accelerator: 'CmdOrCtrl+Shift+=' },
+        { role: 'zoomOut', label: '축소', accelerator: 'CmdOrCtrl+Shift+-' },
+        { type: 'separator' },
+        { role: 'toggleDevTools', label: '개발자 도구 토글', accelerator: 'Shift+F12' }
+      ]
+    },
+    {
+      label: '테마',
+      submenu: [
+        ...builtinThemes.map(([id, label]) => ({
+          label,
+          type: 'radio' as const,
+          checked: !cachedSettings.customTheme && cachedSettings.theme === id,
+          click: () => sendMenuAction('menu:setTheme', id)
+        })),
+        ...(userThemes.length > 0 ? [{ type: 'separator' as const }] : []),
+        ...userThemes.map((name) => ({
+          label: `${name} (사용자 테마)`,
+          type: 'radio' as const,
+          checked: cachedSettings.customTheme === name,
+          click: () => sendAction('setCustomTheme', name)
+        })),
+        { type: 'separator' },
+        {
+          label: '테마 폴더 열기',
+          click: async () => {
+            const dir = await ensureThemesDir();
+            void shell.openPath(dir);
+          }
+        },
+        {
+          label: '테마 목록 새로고침',
+          click: async () => {
+            await refreshUserThemes();
+            buildMenu();
+          }
+        }
+      ]
+    },
+    {
+      label: '도움말',
+      submenu: [
+        ...helpGuideItems,
+        { type: 'separator' },
+        { label: '변경 내역 (Change Log)', click: () => void openBundledDoc('CHANGELOG.md', '변경 내역') },
+        { label: 'exe 빌드 안내', click: () => void openBundledDoc('docs/BUILD.md', 'exe 빌드 안내') },
+        { type: 'separator' },
+        withAcc('단축키 설정...', undefined, { click: () => sendAction('openSettingsPane', 'shortcuts') }),
+        withAcc('환경설정 열기...', undefined, { click: () => sendMenuAction('menu:openSettings') }),
+        {
+          label: '설정 파일 위치 열기 (conf.user.json)',
+          click: () => shell.showItemInFolder(getSettingsPath())
+        },
+        { type: 'separator' },
+        { label: '정보', click: () => showAboutDialog() }
+      ]
+    }
+  ];
+
+  shortcutCatalog = [];
+  applyCustomAccelerators(template, []);
+  try {
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  } catch (err) {
+    // A malformed accelerator in conf.user.json must never leave the app without a menu
+    console.error('[menu] invalid custom shortcut, falling back to defaults:', err);
+    const saved = cachedSettings.keyBinding;
+    cachedSettings = { ...cachedSettings, keyBinding: {} };
+    try {
+      buildMenu();
+    } finally {
+      cachedSettings = { ...cachedSettings, keyBinding: saved };
+    }
+  }
+}
+
+ipcMain.handle('shortcuts:list', async () => shortcutCatalog);
+
+async function openMarkdownDialog(
+  targetWin: BrowserWindow | null
+): Promise<{ filePath: string; content: string; encoding: string } | null> {
+  if (!targetWin) return null;
+  const activePath = windowActivePaths.get(targetWin.id);
+  const result = await dialog.showOpenDialog(targetWin, {
+    properties: ['openFile'],
+    ...(activePath ? { defaultPath: dirname(activePath) } : {}),
+    filters: [
+      { name: '마크다운 문서', extensions: ['md', 'markdown', 'mdown', 'mkd', 'txt'] },
+      { name: '모든 파일', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const filePath = result.filePaths[0];
+  const { text, encoding } = await readTextFile(filePath);
+  windowActivePaths.set(targetWin.id, filePath);
+  targetWin.setTitle(`${basename(filePath)} - 마크다운 편집기`);
+  noteRecentFile(filePath);
+  return { filePath, content: text, encoding };
+}
+
+async function openFolderDialog(targetWin: BrowserWindow | null): Promise<{ rootPath: string; tree: FileTreeNode[] } | null> {
+  if (!targetWin) return null;
+  const result = await dialog.showOpenDialog(targetWin, {
+    properties: ['openDirectory']
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const rootPath = result.filePaths[0];
+  const tree = await scanDirectoryTree(rootPath);
+  noteRecentFolder(rootPath);
+  return { rootPath, tree };
+}
+
+// ---------------------------------------------------------------------------
+// Recent folders 
+// ---------------------------------------------------------------------------
+
+let recentFolders: string[] = [];
+
+function getRecentFoldersPath(): string {
+  return join(app.getPath('userData'), 'recent-folders.json');
+}
+
+async function loadRecentFolders(): Promise<void> {
+  try {
+    const raw = JSON.parse(await readFile(getRecentFoldersPath(), 'utf8')) as unknown;
+    recentFolders = Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string').slice(0, 12) : [];
+  } catch {
+    recentFolders = [];
+  }
+}
+
+function noteRecentFolder(dirPath: string): void {
+  recentFolders = pushRecentPath(recentFolders, dirPath, 12);
+  void (async () => {
+    try {
+      await mkdir(dirname(getRecentFoldersPath()), { recursive: true });
+      await writeFile(getRecentFoldersPath(), JSON.stringify(recentFolders, null, 2), 'utf8');
+    } catch {
+      // Non-fatal
+    }
+  })();
+}
+
+ipcMain.handle('folders:recent', async () => {
+  const alive: string[] = [];
+  for (const p of recentFolders) {
+    if (existsSync(p)) alive.push(p);
+  }
+  return alive;
+});
+
+ipcMain.handle('folders:openPath', async (_evt, dirPath: string) => {
+  if (typeof dirPath !== 'string' || !existsSync(dirPath)) return null;
+  const tree = await scanDirectoryTree(dirPath);
+  noteRecentFolder(dirPath);
+  return { rootPath: dirPath, tree };
+});
+
+function getPandocCommand(): string {
+  return cachedSettings.pandocPath || 'pandoc';
+}
+
+function fallbackHtmlToMarkdown(html: string): string {
+  let out = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl, text) => `\n${'#'.repeat(Number(lvl))} ${text.replace(/<[^>]+>/g, '').trim()}\n\n`)
+    .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
+    .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
+    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
+    .replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)')
+    .replace(/<img[^>]+src=["']([^"']+)["'][^>]*alt=["']([^"']*)["'][^>]*\/?>/gi, '![$2]($1)')
+    .replace(/<br\s*\/?>/gi, '  \n')
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, '- $1\n')
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+async function importDocumentWithPandoc(
+  targetWin: BrowserWindow | null
+): Promise<{ filePath: string; content: string } | null> {
+  if (!targetWin) return null;
+  const result = await dialog.showOpenDialog(targetWin, {
+    properties: ['openFile'],
+    filters: [
+      {
+        name: '가져오기 지원 문서',
+        extensions: ['docx', 'epub', 'html', 'htm', 'tex', 'latex', 'rtf', 'odt', 'rst', 'org', 'wiki']
+      },
+      { name: '모든 파일', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const filePath = result.filePaths[0];
+  const ext = extname(filePath).toLowerCase();
+
+  try {
+    const { stdout } = await execFileAsync(
+      getPandocCommand(),
+      [filePath, '-t', 'gfm', '--wrap=none', '-o', '-'],
+      { maxBuffer: 20 * 1024 * 1024 }
+    );
+    const mdPath = filePath.replace(/\.[^.]+$/, '.md');
+    return { filePath: mdPath, content: stdout };
+  } catch (err) {
+    if (ext === '.html' || ext === '.htm') {
+      const rawHtml = await readFile(filePath, 'utf8');
+      return { filePath: filePath.replace(/\.[^.]+$/, '.md'), content: fallbackHtmlToMarkdown(rawHtml) };
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    await dialog.showMessageBox(targetWin, {
+      type: 'warning',
+      title: 'Pandoc 필요',
+      message: `${ext} 가져오기를 위해 Pandoc(>= 2.0)이 필요합니다.`,
+      detail: `Pandoc을 설치하거나 환경설정 → 내보내기에서 Pandoc 경로를 지정해 주세요.\n\n오류: ${msg}`,
+      buttons: ['확인']
+    });
+    return null;
+  }
+}
+
+ipcMain.handle('file:open', async (evt) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  return openMarkdownDialog(win);
+});
+
+ipcMain.handle(
+  'file:save',
+  async (evt, payload: { content: string; filePath?: string | null; saveAs?: boolean }) => {
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    if (!win) return null;
+    let targetPath = payload.saveAs ? null : (payload.filePath ?? null);
+    if (!targetPath) {
+      const result = await dialog.showSaveDialog(win, {
+        defaultPath: payload.filePath ?? '제목 없음.md',
+        filters: [{ name: '마크다운 문서', extensions: ['md', 'markdown'] }]
+      });
+      if (result.canceled || !result.filePath) return null;
+      targetPath = result.filePath;
+    }
+    let outContent = payload.content;
+    if (cachedSettings.insertFinalNewline && !outContent.endsWith('\n')) {
+      outContent += outContent.includes('\r\n') ? '\r\n' : '\n';
+    }
+    markSelfWrite(targetPath);
+    await writeFile(targetPath, outContent, 'utf8');
+    markSelfWrite(targetPath);
+    windowActivePaths.set(win.id, targetPath);
+    win.setTitle(`${basename(targetPath)} - 마크다운 편집기`);
+    noteRecentFile(targetPath);
+    return { filePath: targetPath };
+  }
+);
+
+ipcMain.handle('file:setWindowContext', async (evt, payload: { title: string; filePath: string | null }) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  if (!win) return;
+  const prev = windowActivePaths.get(win.id) ?? null;
+  windowActivePaths.set(win.id, payload.filePath);
+  win.setTitle(`${payload.title} - 마크다운 편집기`);
+  if (payload.filePath && payload.filePath !== prev) noteRecentFile(payload.filePath);
+});
+
+ipcMain.handle('file:pickImage', async (evt) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  if (!win) return null;
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: '이미지 파일', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }]
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
+
+ipcMain.handle(
+  'file:resolveImageSrc',
+  async (evt, rawSrc: string, rootUrl?: string | null, baseFilePath?: string | null) => {
+    if (!rawSrc) return '';
+    const cleaned = rawSrc.trim().replace(/^<|>$/g, '');
+    if (/^(https?:|data:|blob:|mdlocal:)/i.test(cleaned)) return cleaned;
+
+    let absPath: string;
+    if (/^file:/i.test(cleaned)) {
+      try {
+        absPath = decodeURIComponent(new URL(cleaned).pathname.replace(/^\/([a-zA-Z]:)/, '$1'));
+      } catch {
+        absPath = cleaned.replace(/^file:\/\/\/?/i, '');
+      }
+    } else {
+      const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+      const filePath = baseFilePath ?? (win ? (windowActivePaths.get(win.id) ?? null) : null);
+      const baseDir = filePath ? dirname(filePath) : process.cwd();
+
+      let decoded = cleaned;
+      try {
+        decoded = decodeURIComponent(cleaned);
+      } catch {
+        // Keep raw if not valid URI component
+      }
+
+      if (rootUrl && decoded.startsWith('/')) {
+        const cleanRoot = rootUrl.replace(/^file:\/\/\/?/i, '');
+        absPath = resolve(cleanRoot, decoded.replace(/^\/+/, ''));
+      } else {
+        absPath = isAbsolute(decoded) ? decoded : resolve(baseDir, decoded);
+      }
+    }
+
+    return `mdlocal://local?path=${encodeURIComponent(absPath)}`;
+  }
+);
+
+ipcMain.handle(
+  'image:copyToFolder',
+  async (
+    evt,
+    payload: { src?: string; dataUrl?: string; fileName?: string; targetFolder?: string }
+  ) => {
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
+    const baseDir = activeFile ? dirname(activeFile) : app.getPath('pictures');
+    const folderName = payload.targetFolder || cachedSettings.imageCopyFolder || 'assets';
+    const destDir = isAbsolute(folderName) ? folderName : resolve(baseDir, folderName);
+    await mkdir(destDir, { recursive: true });
+
+    let rawName = payload.fileName || (payload.src ? basename(payload.src) : `image-${Date.now()}.png`);
+    if (!extname(rawName)) rawName += '.png';
+    const ext = extname(rawName);
+    const stem = basename(rawName, ext);
+    let destPath = join(destDir, rawName);
+    try {
+      await stat(destPath);
+      destPath = join(destDir, `${stem}-${Date.now()}${ext}`);
+    } catch {
+      // Destination does not exist yet
+    }
+
+    if (payload.dataUrl) {
+      const m = /^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/.exec(payload.dataUrl);
+      if (!m) return null;
+      await writeFile(destPath, Buffer.from(m[1], 'base64'));
+    } else if (payload.src) {
+      if (/^https?:/i.test(payload.src)) return { src: payload.src, absPath: payload.src };
+      const sourcePath = isAbsolute(payload.src) ? payload.src : resolve(baseDir, payload.src);
+      if (resolve(sourcePath) !== resolve(destPath)) {
+        await copyFile(sourcePath, destPath);
+      }
+    } else {
+      return null;
+    }
+
+    const rel = activeFile && cachedSettings.imageUseRelativePath
+      ? relative(baseDir, destPath).replace(/\\/g, '/')
+      : destPath;
+    return { src: rel, absPath: destPath };
+  }
+);
+
+ipcMain.handle(
+  'image:upload',
+  async (evt, payload: { src?: string; dataUrl?: string; fileName?: string }) => {
+    const cmdTemplate = cachedSettings.imageUploadCommand.trim();
+    if (!cmdTemplate) {
+      return { error: '환경설정 → 이미지에서 업로더 명령(예: picgo upload)을 먼저 설정하세요.' };
+    }
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
+    const baseDir = activeFile ? dirname(activeFile) : process.cwd();
+
+    let targetFile = '';
+    let tempCreated = false;
+    try {
+      if (payload.dataUrl) {
+        const m = /^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/.exec(payload.dataUrl);
+        if (!m) return { error: '유효하지 않은 이미지 데이터입니다.' };
+        const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-z0-9]/gi, '');
+        targetFile = join(tmpdir(), `md-upload-${Date.now()}.${ext || 'png'}`);
+        await writeFile(targetFile, Buffer.from(m[2], 'base64'));
+        tempCreated = true;
+      } else if (payload.src) {
+        if (/^https?:/i.test(payload.src)) return { url: payload.src };
+        targetFile = isAbsolute(payload.src) ? payload.src : resolve(baseDir, payload.src);
+      } else {
+        return { error: '업로드할 이미지가 없습니다.' };
+      }
+
+      const fullCmd = cmdTemplate.includes('{path}')
+        ? cmdTemplate.replace(/\{path\}/g, `"${targetFile}"`)
+        : `${cmdTemplate} "${targetFile}"`;
+      const { stdout, stderr } = await execAsync(fullCmd, { timeout: 30000 });
+      const urlMatch = /(https?:\/\/[^\s"'<>]+)/i.exec(`${stdout}\n${stderr}`);
+      if (urlMatch) {
+        return { url: urlMatch[1] };
+      }
+      return { error: `업로더 출력에서 URL을 찾지 못했습니다: ${stdout.trim() || stderr.trim()}` };
+    } catch (err) {
+      return { error: `이미지 업로드 실패: ${err instanceof Error ? err.message : String(err)}` };
+    } finally {
+      if (tempCreated && targetFile) {
+        await unlink(targetFile).catch(() => {});
+      }
+    }
+  }
+);
+
+ipcMain.handle('image:reveal', async (evt, rawSrc: string) => {
+  if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return;
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
+  const baseDir = activeFile ? dirname(activeFile) : process.cwd();
+  const absPath = isAbsolute(rawSrc) ? rawSrc : resolve(baseDir, rawSrc);
+  shell.showItemInFolder(absPath);
+});
+
+ipcMain.handle('folder:open', async (evt) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  return openFolderDialog(win);
+});
+
+ipcMain.handle('folder:refresh', async (_evt, rootPath: string) => {
+  return scanDirectoryTree(rootPath);
+});
+
+ipcMain.handle('folder:listFiles', async (_evt, rootPath: string) => {
+  const files: string[] = [];
+  await collectMarkdownFiles(rootPath, files);
+  return files;
+});
+
+ipcMain.handle('folder:readFile', async (evt, filePath: string) => {
+  const { text, encoding } = await readTextFile(filePath);
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  if (win) {
+    windowActivePaths.set(win.id, filePath);
+  }
+  return { filePath, content: text, encoding };
+});
+
+// ---- File operations added for extended (File menu) ----
+
+ipcMain.handle('file:read', async (_evt, payload: { filePath: string; encoding?: string | null }) => {
+  try {
+    const { text, encoding } = await readTextFile(payload.filePath, payload.encoding);
+    return { filePath: payload.filePath, content: text, encoding };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('file:rename', async (evt, payload: { filePath: string; newName: string }) => {
+  const newName = payload.newName.trim();
+  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: '파일 이름에 사용할 수 없는 문자가 있습니다.' };
+  const finalName = extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
+  const target = join(dirname(payload.filePath), finalName);
+  if (existsSync(target)) return { error: `이미 같은 이름의 파일이 있습니다: ${finalName}` };
+  try {
+    markSelfWrite(payload.filePath);
+    await rename(payload.filePath, target);
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    if (win) windowActivePaths.set(win.id, target);
+    noteRecentFile(target);
+    return { filePath: target };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('file:moveTo', async (evt, payload: { filePath: string }) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  if (!win) return null;
+  const res = await dialog.showSaveDialog(win, {
+    title: '다음 위치로 이동',
+    defaultPath: payload.filePath,
+    filters: [{ name: '마크다운 문서', extensions: ['md', 'markdown'] }]
+  });
+  if (res.canceled || !res.filePath || resolve(res.filePath) === resolve(payload.filePath)) return null;
+  try {
+    markSelfWrite(payload.filePath);
+    try {
+      await rename(payload.filePath, res.filePath);
+    } catch {
+      // Cross-device move: copy then delete
+      await copyFile(payload.filePath, res.filePath);
+      await unlink(payload.filePath);
+    }
+    windowActivePaths.set(win.id, res.filePath);
+    noteRecentFile(res.filePath);
+    return { filePath: res.filePath };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('file:stat', async (_evt, filePath: string) => {
+  try {
+    const st = await stat(filePath);
+    return { size: st.size, created: st.birthtimeMs, modified: st.mtimeMs };
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('files:watch', async (evt, paths: string[]) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  if (win && Array.isArray(paths)) setWatchedFiles(win, paths.filter((p) => typeof p === 'string'));
+});
+
+ipcMain.handle('clipboard:write', async (_evt, payload: { text?: string }) => {
+  clipboard.writeText(payload.text ?? '');
+});
+
+ipcMain.handle('clipboard:readText', async () => clipboard.readText());
+
+ipcMain.handle(
+  'dialog:message',
+  async (evt, payload: { title: string; message: string; detail?: string; type?: 'info' | 'warning' }) => {
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    const opts: Electron.MessageBoxOptions = {
+      type: payload.type ?? 'info',
+      title: payload.title,
+      message: payload.message,
+      detail: payload.detail,
+      buttons: ['확인']
+    };
+    if (win) await dialog.showMessageBox(win, opts);
+    else await dialog.showMessageBox(opts);
+  }
+);
+
+ipcMain.handle('state:sync', async (evt, partial: Partial<WindowUiState>) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  if (!win) return;
+  const prev = getUiState(win);
+  const next = { ...prev, ...partial };
+  windowUiStates.set(win.id, next);
+  if (JSON.stringify(prev) !== JSON.stringify(next) && BrowserWindow.getFocusedWindow() === win) buildMenu();
+});
+
+ipcMain.handle('app:rendererReady', async (evt) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  if (win) rendererReady.add(win.id);
+});
+
+ipcMain.handle('app:askUnsaved', async (evt, names: string[]) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  const opts: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: '저장되지 않은 변경 사항',
+    message:
+      names.length === 1
+        ? `"${names[0]}"의 변경 내용을 저장하시겠습니까?`
+        : `저장하지 않은 문서가 ${names.length}개 있습니다. 저장하시겠습니까?`,
+    detail: names.length > 1 ? names.map((n) => `• ${n}`).join('\n') : '저장하지 않으면 변경 내용이 사라집니다.',
+    buttons: ['저장', '저장 안 함', '취소'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  };
+  const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+  return (['save', 'discard', 'cancel'] as const)[res.response] ?? 'cancel';
+});
+
+ipcMain.handle('app:closeConfirmed', async (evt) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  if (!win) return;
+  closeAllowed.add(win.id);
+  win.close();
+});
+
+ipcMain.handle('app:closeCancelled', async () => {
+  isQuitting = false;
+});
+
+ipcMain.handle('app:newWindow', async () => {
+  createWindow(undefined, { blank: true });
+});
+
+ipcMain.handle('themes:list', async () => refreshUserThemes());
+
+ipcMain.handle('themes:read', async (_evt, name: string) => {
+  if (typeof name !== 'string' || !isSafeThemeName(name)) return null;
+  try {
+    return await readFile(join(getThemesDir(), `${name}.css`), 'utf8');
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('folder:createFile', async (_evt, payload: { dirPath: string; fileName: string }) => {
+  const safeName = payload.fileName.trim() || '새 문서.md';
+  const finalName = extname(safeName) ? safeName : `${safeName}.md`;
+  const target = join(payload.dirPath, finalName);
+  try {
+    await stat(target);
+    const existing = await readFile(target, 'utf8');
+    return { filePath: target, content: existing };
+  } catch {
+    await writeFile(target, '', 'utf8');
+    return { filePath: target, content: '' };
+  }
+});
+
+ipcMain.handle(
+  'folder:search',
+  async (_evt, payload: { rootPath: string; query: string; caseSensitive?: boolean; regex?: boolean }) => {
+    if (!payload.query) return [] as FolderSearchHit[];
+    const files: string[] = [];
+    await collectMarkdownFiles(payload.rootPath, files);
+
+    let pattern: RegExp;
+    try {
+      const escaped = payload.regex ? payload.query : payload.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      pattern = new RegExp(escaped, payload.caseSensitive ? '' : 'i');
+    } catch {
+      return [];
+    }
+
+    const hits: FolderSearchHit[] = [];
+    for (const filePath of files) {
+      if (hits.length >= 120) break;
+      try {
+        const content = await readFile(filePath, 'utf8');
+        const lines = content.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          if (pattern.test(lines[i])) {
+            hits.push({
+              filePath,
+              fileName: basename(filePath),
+              line: i + 1,
+              preview: lines[i].trim().slice(0, 140)
+            });
+            if (hits.length >= 120) break;
+          }
+        }
+      } catch {
+        // Ignore unreadable file
+      }
+    }
+    return hits;
+  }
+);
+
+ipcMain.handle('folder:reveal', async (_evt, targetPath: string) => {
+  shell.showItemInFolder(targetPath);
+});
+
+/** Replaces `mdlocal://local?path=...` image URLs with self-contained data URIs (or file URLs for big files). */
+async function inlineLocalImages(html: string): Promise<string> {
+  const re = /mdlocal:\/\/local\/?\?path=([^"'\s)&]+)/g;
+  const found = new Set<string>();
+  for (const m of html.matchAll(re)) found.add(m[0]);
+  let out = html;
+  for (const url of found) {
+    const encoded = /path=([^"'\s)&]+)/.exec(url)?.[1] ?? '';
+    let abs = '';
+    try {
+      abs = decodeURIComponent(encoded);
+    } catch {
+      continue;
+    }
+    let replacement = pathToFileURL(abs).toString();
+    try {
+      const st = await stat(abs);
+      const mime = LOCAL_IMAGE_MIME[extname(abs).toLowerCase()];
+      if (mime && st.size <= 8 * 1024 * 1024) {
+        replacement = `data:${mime};base64,${(await readFile(abs)).toString('base64')}`;
+      }
+    } catch {
+      // Keep file URL when unreadable
+    }
+    out = out.split(url).join(replacement);
+  }
+  return out;
+}
+
+ipcMain.handle('export:html', async (evt, payload: { title: string; html: string }) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  if (!win) return null;
+  const activeFile = windowActivePaths.get(win.id);
+  const baseName = `${payload.title.replace(/\.[^.]+$/, '') || '문서'}.html`;
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: activeFile ? join(dirname(activeFile), baseName) : baseName,
+    filters: [{ name: 'HTML 문서', extensions: ['html', 'htm'] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  await writeFile(result.filePath, await inlineLocalImages(payload.html), 'utf8');
+  return { filePath: result.filePath };
+});
+
+ipcMain.handle('export:pdf', async (evt, payload: { title: string }) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  if (!win) return null;
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: (() => {
+      const activeFile = windowActivePaths.get(win.id);
+      const name = `${payload.title.replace(/\.[^.]+$/, '') || '문서'}.pdf`;
+      return activeFile ? join(dirname(activeFile), name) : name;
+    })(),
+    filters: [{ name: 'PDF 문서', extensions: ['pdf'] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  const pdfBuffer = await win.webContents.printToPDF({
+    printBackground: true,
+    pageSize: cachedSettings.pdfPageSize,
+    generateDocumentOutline: true
+  });
+  await writeFile(result.filePath, pdfBuffer);
+  return { filePath: result.filePath };
+});
+
+const PANDOC_FORMATS: Record<PandocExportFormat, { ext: string; label: string; target: string }> = {
+  docx: { ext: 'docx', label: 'Word 문서', target: 'docx' },
+  epub: { ext: 'epub', label: 'EPUB 전자책', target: 'epub' },
+  latex: { ext: 'tex', label: 'LaTeX 문서', target: 'latex' },
+  rtf: { ext: 'rtf', label: 'RTF 문서', target: 'rtf' },
+  odt: { ext: 'odt', label: 'OpenOffice 문서', target: 'odt' },
+  mediawiki: { ext: 'wiki', label: 'MediaWiki 문서', target: 'mediawiki' }
+};
+
+ipcMain.handle('pandoc:check', async () => {
+  try {
+    const { stdout } = await execFileAsync(getPandocCommand(), ['--version']);
+    const firstLine = stdout.split(/\r?\n/)[0] ?? 'pandoc';
+    return { available: true, version: firstLine.trim() };
+  } catch {
+    return { available: false };
+  }
+});
+
+ipcMain.handle(
+  'export:pandoc',
+  async (evt, payload: { title: string; markdown: string; format: PandocExportFormat }) => {
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    if (!win) return null;
+    const spec = PANDOC_FORMATS[payload.format];
+    if (!spec) return { error: `지원하지 않는 내보내기 형식: ${payload.format}` };
+
+    const saveRes = await dialog.showSaveDialog(win, {
+      defaultPath: `${payload.title.replace(/\.[^.]+$/, '') || '문서'}.${spec.ext}`,
+      filters: [{ name: spec.label, extensions: [spec.ext] }]
+    });
+    if (saveRes.canceled || !saveRes.filePath) return null;
+
+    const activeFile = windowActivePaths.get(win.id) ?? null;
+    const resourceDir = activeFile ? dirname(activeFile) : process.cwd();
+    const tempMd = join(tmpdir(), `md-export-${Date.now()}.md`);
+    try {
+      await writeFile(tempMd, payload.markdown, 'utf8');
+      await execFileAsync(
+        getPandocCommand(),
+        [
+          tempMd,
+          '-f',
+          'gfm+tex_math_dollars+yaml_metadata_block',
+          '-t',
+          spec.target,
+          '--standalone',
+          `--resource-path=${resourceDir}`,
+          '-o',
+          saveRes.filePath
+        ],
+        { maxBuffer: 20 * 1024 * 1024 }
+      );
+      return { filePath: saveRes.filePath };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Pandoc 내보내기 실패',
+        message: `${spec.label} 내보내기를 위해 Pandoc(>= 2.0)이 필요합니다.`,
+        detail: `Pandoc을 설치하거나 환경설정 → 내보내기에서 Pandoc 경로를 지정해 주세요.\n\n오류: ${msg}`,
+        buttons: ['확인']
+      });
+      return { error: msg };
+    } finally {
+      await unlink(tempMd).catch(() => {});
+    }
+  }
+);
+
+ipcMain.handle('import:pandoc', async (evt) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  return importDocumentWithPandoc(win);
+});
+
+ipcMain.handle('settings:get', async () => {
+  return cachedSettings;
+});
+
+ipcMain.handle('settings:save', async (_evt, next: Partial<AppSettings>) => {
+  return saveUserSettings(next);
+});
+
+ipcMain.handle('settings:openFile', async () => {
+  const settingsPath = getSettingsPath();
+  try {
+    await stat(settingsPath);
+  } catch {
+    await mkdir(dirname(settingsPath), { recursive: true });
+    await writeFile(settingsPath, JSON.stringify(cachedSettings, null, 2), 'utf8');
+  }
+  shell.showItemInFolder(settingsPath);
+  return settingsPath;
+});
+
+ipcMain.handle('help:openGuide', async (_evt, guideId: string) => {
+  if (isHelpGuideId(guideId)) {
+    openHelpGuideWindow(guideId);
+  }
+});
+
+ipcMain.handle('help:showAbout', async () => {
+  showAboutDialog();
+});
+
+const LOCAL_IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.avif': 'image/avif'
+};
+
+app.whenReady().then(async () => {
+  protocol.handle('mdlocal', async (request) => {
+    try {
+      const url = new URL(request.url);
+      const targetPath = url.searchParams.get('path') ?? '';
+      if (!targetPath) return new Response('Missing path', { status: 400 });
+      const ext = extname(targetPath).toLowerCase();
+      const mime = LOCAL_IMAGE_MIME[ext];
+      if (mime) {
+        const bytes = await readFile(targetPath);
+        return new Response(new Uint8Array(bytes), {
+          status: 200,
+          headers: { 'content-type': mime }
+        });
+      }
+      return net.fetch(pathToFileURL(targetPath).toString());
+    } catch {
+      return new Response('Invalid local asset', { status: 404 });
+    }
+  });
+  await loadUserSettings();
+  await loadRecentFiles();
+  await loadRecentFolders();
+  await refreshUserThemes();
+  buildMenu();
+  const launchFiles = extractFileArgs(process.argv);
+  if (launchFiles.length > 0) {
+    launchFiles.forEach((filePath, i) => {
+      const win = createWindow(undefined, { filePath });
+      if (i === 0) mainWindow = win;
+    });
+  } else {
+    mainWindow = createWindow();
+  }
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createWindow();
+    }
+  });
+});
+
+/**
+ * Files passed on the command line (double-click on an associated .md file in Explorer,
+ * "Open with", or `MarkdownEditor.exe notes.md`). Skips Electron/Chromium switches and,
+ * in development, the app path argument.
+ */
+function extractFileArgs(argv: readonly string[]): string[] {
+  const args = argv.slice(app.isPackaged ? 1 : 2);
+  return args
+    .filter((a) => a && !a.startsWith('-') && MARKDOWN_EXTS.has(extname(a).toLowerCase()))
+    .map((a) => resolve(a))
+    .filter((a) => existsSync(a));
+}
+
+// Single instance: a second launch (e.g. double-clicking another .md file) opens it in the
+// running app instead of starting a new process.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const files = extractFileArgs(argv);
+    const target = getTargetWindow() ?? BrowserWindow.getAllWindows()[0] ?? null;
+    if (files.length === 0) {
+      if (target) {
+        if (target.isMinimized()) target.restore();
+        target.focus();
+      } else {
+        mainWindow = createWindow();
+      }
+      return;
+    }
+    for (const filePath of files) {
+      if (target && rendererReady.has(target.id)) {
+        if (target.isMinimized()) target.restore();
+        target.focus();
+        void openPathInWindow(target, filePath);
+      } else {
+        createWindow(undefined, { filePath });
+      }
+    }
+  });
+}
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

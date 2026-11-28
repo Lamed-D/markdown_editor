@@ -1,0 +1,1119 @@
+/**
+ * @fileoverview Self-implemented zero-dependency Markdown block & inline parser
+ * supporting CommonMark, GFM tables/task-lists/strikethrough/autolinks, and
+ * extensions (YAML front matter, `[toc]`, callouts, footnotes, math,
+ * highlight, underline, superscript, subscript).
+ *
+ * Replaces `markdown-it` and `prosemirror-markdown`.
+ */
+
+import { DocNode, Fragment, Mark, Schema } from '../editor/model';
+
+const CALLOUT_TAG_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+([\s\S]*))?$/i;
+
+interface LineListItem {
+  indent: number;
+  isOrdered: boolean;
+  order: number;
+  markerChar: string;
+  isTask: boolean;
+  checked: boolean;
+  lines: string[];
+  hadBlankBetween: boolean;
+}
+
+/**
+ * Unescapes standard Markdown backslash-escaped ASCII punctuation.
+ */
+function unescapeMd(str: string): string {
+  return str.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1');
+}
+
+/**
+ * Splits a GFM table row into trimmed cell strings while respecting escaped `\|` and inline code spans.
+ */
+function splitTableCells(line: string): string[] {
+  let trimmed = line.trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1);
+
+  const cells: string[] = [];
+  let current = '';
+  let inCode = false;
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && i + 1 < trimmed.length) {
+      current += ch + trimmed[i + 1];
+      i++;
+      continue;
+    }
+    if (ch === '`') {
+      inCode = !inCode;
+      current += ch;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+/**
+ * Parses a GFM table alignment separator row (`| :--- | :---: | ---: | --- |`).
+ */
+function parseTableAlignments(line: string): Array<'left' | 'center' | 'right' | null> | null {
+  if (!line.includes('|') && !/^\s*[-:]+\s*$/.test(line)) return null;
+  const cells = splitTableCells(line);
+  if (cells.length === 0) return null;
+
+  const aligns: Array<'left' | 'center' | 'right' | null> = [];
+  for (const cell of cells) {
+    if (!/^:?-{1,}:?$/.test(cell)) return null;
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    if (left && right) aligns.push('center');
+    else if (left) aligns.push('left');
+    else if (right) aligns.push('right');
+    else aligns.push(null);
+  }
+  return aligns;
+}
+
+export type RefLinkMap = Map<string, { href: string; title: string }>;
+
+/**
+ * Parses inline Markdown syntax (marks, links, images, inline math, footnotes, hard breaks)
+ * into an array of inline {@link DocNode}s.
+ */
+let activeRefLinks: RefLinkMap | undefined;
+
+/**
+ * When enabled, a single newline inside a paragraph is kept as a real line break character
+ * (and written back unchanged) instead of being folded into a space. Matches the
+ * "단일 줄바꿈 유지" (preserve single line break) option.
+ */
+let preserveSingleLineBreak = false;
+
+export function setPreserveSingleLineBreak(enabled: boolean): void {
+  preserveSingleLineBreak = enabled;
+}
+
+export function isPreserveSingleLineBreak(): boolean {
+  return preserveSingleLineBreak;
+}
+
+export function parseInline(
+  text: string,
+  schema: Schema,
+  activeMarks: readonly Mark[] = Mark.none,
+  refLinks: RefLinkMap | undefined = activeRefLinks
+): DocNode[] {
+  const nodes: DocNode[] = [];
+  let plainBuf = '';
+
+  const flushPlain = () => {
+    if (plainBuf.length > 0) {
+      nodes.push(schema.text(unescapeMd(plainBuf), activeMarks));
+      plainBuf = '';
+    }
+  };
+
+  const len = text.length;
+  let i = 0;
+
+  while (i < len) {
+    const ch = text[i];
+
+    // 1. Backslash escape or backslash hard break
+    if (ch === '\\' && i + 1 < len) {
+      if (text[i + 1] === '\n') {
+        flushPlain();
+        nodes.push(schema.nodes.hard_break.create());
+        i += 2;
+        continue;
+      }
+      plainBuf += text.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+
+    // 2. Hard break: two+ trailing spaces before newline, or <br> / <br/>
+    if (ch === ' ' && /^ {2,}\n/.test(text.slice(i))) {
+      const m = /^ {2,}\n/.exec(text.slice(i))!;
+      flushPlain();
+      nodes.push(schema.nodes.hard_break.create());
+      i += m[0].length;
+      continue;
+    }
+    if (ch === '\n') {
+      plainBuf += preserveSingleLineBreak ? '\n' : ' ';
+      i++;
+      continue;
+    }
+    if (ch === '<') {
+      const brMatch = /^<br\s*\/?>/i.exec(text.slice(i));
+      if (brMatch) {
+        flushPlain();
+        nodes.push(schema.nodes.hard_break.create());
+        i += brMatch[0].length;
+        continue;
+      }
+
+      // HTML comment <!-- ... -->
+      const commentMatch = /^<!--[\s\S]*?-->/.exec(text.slice(i));
+      if (commentMatch && schema.nodes.html_inline) {
+        flushPlain();
+        nodes.push(schema.nodes.html_inline.create({ html: commentMatch[0] }));
+        i += commentMatch[0].length;
+        continue;
+      }
+
+      // <u>underline</u>
+      const uMatch = /^<u>([\s\S]*?)<\/u>/i.exec(text.slice(i));
+      if (uMatch) {
+        flushPlain();
+        const uMark = schema.marks.underline.create().addToSet(activeMarks);
+        nodes.push(...parseInline(uMatch[1], schema, uMark));
+        i += uMatch[0].length;
+        continue;
+      }
+
+      // HTML <img> tag (supports zoom / width attributes)
+      const imgMatch = /^<img\s+([^>]+?)\s*\/?>/i.exec(text.slice(i));
+      if (imgMatch) {
+        const attrs = parseHtmlTagAttrs(imgMatch[1]);
+        if (attrs.src) {
+          flushPlain();
+          const styleZoom = attrs.style ? /zoom\s*:\s*([^;]+)/i.exec(attrs.style)?.[1]?.trim() ?? null : null;
+          const styleWidth = attrs.style ? /width\s*:\s*([^;]+)/i.exec(attrs.style)?.[1]?.trim() ?? null : null;
+          nodes.push(
+            schema.nodes.image.create({
+              src: attrs.src,
+              alt: attrs.alt ?? '',
+              title: attrs.title ?? '',
+              width: attrs.width ?? styleWidth,
+              zoom: styleZoom,
+              useHtml: true
+            })
+          );
+          i += imgMatch[0].length;
+          continue;
+        }
+      }
+
+      // HTML inline semantic tags mapped to editor marks
+      const htmlMarkMatch = /^<(b|strong|i|em|del|s|mark|sup|sub|code)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(text.slice(i));
+      if (htmlMarkMatch) {
+        const tag = htmlMarkMatch[1].toLowerCase();
+        const markMap: Record<string, string> = {
+          b: 'strong',
+          strong: 'strong',
+          i: 'em',
+          em: 'em',
+          del: 'strike',
+          s: 'strike',
+          mark: 'highlight',
+          sup: 'sup',
+          sub: 'sub',
+          code: 'code'
+        };
+        const markType = schema.marks[markMap[tag]];
+        if (markType) {
+          flushPlain();
+          const nextMarks = markType.create().addToSet(activeMarks);
+          if (tag === 'code') {
+            nodes.push(schema.text(htmlMarkMatch[2], nextMarks));
+          } else {
+            nodes.push(...parseInline(htmlMarkMatch[2], schema, nextMarks));
+          }
+          i += htmlMarkMatch[0].length;
+          continue;
+        }
+      }
+
+      // HTML <a href="...">text</a>
+      const anchorMatch = /^<a\s+([^>]+?)>([\s\S]*?)<\/a>/i.exec(text.slice(i));
+      if (anchorMatch) {
+        const attrs = parseHtmlTagAttrs(anchorMatch[1]);
+        if (attrs.href !== undefined) {
+          flushPlain();
+          const linkMark = schema.marks.link
+            .create({ href: attrs.href, title: attrs.title ?? '' })
+            .addToSet(activeMarks);
+          nodes.push(...parseInline(anchorMatch[2], schema, linkMark));
+          i += anchorMatch[0].length;
+          continue;
+        }
+      }
+
+      // Rich inline HTML (<span style=...>, <kbd>, <video>, <audio>, <iframe>, <font>, etc.)
+      const richInlineMatch =
+        /^<(span|kbd|abbr|font|small|big|var|samp|cite|q|time|ruby|rt|rp|video|audio|iframe)\b[^>]*>[\s\S]*?<\/\1>/i.exec(
+          text.slice(i)
+        ) ?? /^<(video|audio|iframe|source)\b[^>]*\/?>/i.exec(text.slice(i));
+      if (richInlineMatch && schema.nodes.html_inline) {
+        flushPlain();
+        nodes.push(schema.nodes.html_inline.create({ html: richInlineMatch[0] }));
+        i += richInlineMatch[0].length;
+        continue;
+      }
+
+      // Angle-bracket autolink <https://...>
+      const angleLink = /^<(https?:\/\/[^\s<>]+)>/i.exec(text.slice(i));
+      if (angleLink) {
+        flushPlain();
+        const href = angleLink[1];
+        const linkMark = schema.marks.link.create({ href, title: '' }).addToSet(activeMarks);
+        nodes.push(schema.text(href, linkMark));
+        i += angleLink[0].length;
+        continue;
+      }
+    }
+
+    // 3. Inline code span (`...` / ``...``)
+    if (ch === '`') {
+      let tickCount = 1;
+      while (i + tickCount < len && text[i + tickCount] === '`') tickCount++;
+      const closeNeedle = '`'.repeat(tickCount);
+      let closeIdx = text.indexOf(closeNeedle, i + tickCount);
+      while (closeIdx !== -1 && text[closeIdx + tickCount] === '`') {
+        while (closeIdx < len && text[closeIdx] === '`') closeIdx++;
+        closeIdx = text.indexOf(closeNeedle, closeIdx);
+      }
+      if (closeIdx !== -1) {
+        flushPlain();
+        let codeStr = text.slice(i + tickCount, closeIdx);
+        if (codeStr.length >= 2 && codeStr.startsWith(' ') && codeStr.endsWith(' ') && codeStr.trim().length > 0) {
+          codeStr = codeStr.slice(1, -1);
+        }
+        const codeMark = schema.marks.code.create().addToSet(activeMarks);
+        nodes.push(schema.text(codeStr, codeMark));
+        i = closeIdx + tickCount;
+        continue;
+      }
+    }
+
+    // 4. Inline Math ($...$)
+    if (ch === '$' && text[i + 1] !== '$' && text[i + 1] && !/\s/.test(text[i + 1])) {
+      let pos = i + 1;
+      let foundClose = -1;
+      while (pos < len) {
+        if (text[pos] === '\\') {
+          pos += 2;
+          continue;
+        }
+        if (text[pos] === '\n') break;
+        if (text[pos] === '$') {
+          const before = text[pos - 1];
+          const after = text[pos + 1] ?? '';
+          if (before && !/\s/.test(before) && !/\d/.test(after)) {
+            foundClose = pos;
+            break;
+          }
+          break;
+        }
+        pos++;
+      }
+      if (foundClose !== -1) {
+        flushPlain();
+        const latex = text.slice(i + 1, foundClose);
+        nodes.push(schema.nodes.inline_math.create({ latex }));
+        i = foundClose + 1;
+        continue;
+      }
+    }
+
+    // 5. Image (![alt](src "title") or ![alt][ref])
+    if (ch === '!' && text[i + 1] === '[') {
+      const parsed = parseBracketLink(text, i + 1, refLinks);
+      if (parsed) {
+        flushPlain();
+        nodes.push(
+          schema.nodes.image.create({
+            alt: unescapeMd(parsed.label),
+            src: parsed.href,
+            title: parsed.title
+          })
+        );
+        i = parsed.end;
+        continue;
+      }
+    }
+
+    // 6. Footnote Reference ([^label]) or Link ([text](href "title") or [text][ref])
+    if (ch === '[') {
+      const fnMatch = /^\[\^([^\]\s\n]+)\]/.exec(text.slice(i));
+      if (fnMatch) {
+        flushPlain();
+        nodes.push(schema.nodes.footnote_ref.create({ label: fnMatch[1] }));
+        i += fnMatch[0].length;
+        continue;
+      }
+      const parsed = parseBracketLink(text, i, refLinks);
+      if (parsed) {
+        flushPlain();
+        const linkMark = schema.marks.link
+          .create({ href: parsed.href, title: parsed.title })
+          .addToSet(activeMarks);
+        nodes.push(...parseInline(parsed.label, schema, linkMark, refLinks));
+        i = parsed.end;
+        continue;
+      }
+    }
+
+    // 7. Delimiter pairs: ***, **, __, ~~, ==, *, _, ^, ~
+    if (ch === '*' || ch === '_' || ch === '~' || ch === '=' || ch === '^') {
+      const delimRes = tryParseDelimitedMark(text, i, schema, activeMarks);
+      if (delimRes) {
+        flushPlain();
+        nodes.push(...delimRes.nodes);
+        i = delimRes.nextIndex;
+        continue;
+      }
+    }
+
+    // 8. Plain URL autolink (when not already inside a link mark)
+    if (
+      (ch === 'h' || ch === 'H') &&
+      !activeMarks.some((m) => m.type.name === 'link') &&
+      (i === 0 || /[\s(]/.test(text[i - 1]))
+    ) {
+      const urlMatch = /^https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*/i.exec(text.slice(i));
+      if (urlMatch) {
+        let href = urlMatch[0];
+        while (/[.,;:!?]$/.test(href)) {
+          href = href.slice(0, -1);
+        }
+        flushPlain();
+        const linkMark = schema.marks.link.create({ href, title: '' }).addToSet(activeMarks);
+        nodes.push(schema.text(href, linkMark));
+        i += href.length;
+        continue;
+      }
+    }
+
+    plainBuf += ch;
+    i++;
+  }
+
+  flushPlain();
+  return nodes;
+}
+
+function parseBracketLink(
+  text: string,
+  bracketStart: number,
+  refLinks?: RefLinkMap
+): { label: string; href: string; title: string; end: number } | null {
+  let depth = 0;
+  let pos = bracketStart;
+  while (pos < text.length) {
+    if (text[pos] === '\\') {
+      pos += 2;
+      continue;
+    }
+    if (text[pos] === '[') depth++;
+    else if (text[pos] === ']') {
+      depth--;
+      if (depth === 0) break;
+    }
+    pos++;
+  }
+  if (depth !== 0) return null;
+
+  const label = text.slice(bracketStart + 1, pos);
+
+  if (text[pos + 1] === '[' && refLinks) {
+    const closeRef = text.indexOf(']', pos + 2);
+    if (closeRef !== -1 && !text.slice(pos + 2, closeRef).includes('\n')) {
+      const refId = (text.slice(pos + 2, closeRef) || label).trim().toLowerCase();
+      const found = refLinks.get(refId);
+      if (found) {
+        return { label, href: found.href, title: found.title, end: closeRef + 1 };
+      }
+    }
+  }
+
+  if (text[pos + 1] !== '(') {
+    if (refLinks) {
+      const found = refLinks.get(label.trim().toLowerCase());
+      if (found) {
+        return { label, href: found.href, title: found.title, end: pos + 1 };
+      }
+    }
+    return null;
+  }
+  let p = pos + 2;
+  // Parse destination until matching ')'
+  let parenDepth = 1;
+  while (p < text.length && parenDepth > 0) {
+    if (text[p] === '\\') {
+      p += 2;
+      continue;
+    }
+    if (text[p] === '(') parenDepth++;
+    else if (text[p] === ')') {
+      parenDepth--;
+      if (parenDepth === 0) break;
+    }
+    p++;
+  }
+  if (parenDepth !== 0) return null;
+
+  const rawInner = text.slice(pos + 2, p).trim();
+  const titleMatch = /^(?:<([^>]+)>|(\S+))(?:\s+["']([^"']*)["'])?$/.exec(rawInner);
+  const href = titleMatch ? (titleMatch[1] ?? titleMatch[2] ?? '') : rawInner;
+  const title = titleMatch?.[3] ?? '';
+
+  return { label, href, title, end: p + 1 };
+}
+
+function tryParseDelimitedMark(
+  text: string,
+  start: number,
+  schema: Schema,
+  activeMarks: readonly Mark[]
+): { nodes: DocNode[]; nextIndex: number } | null {
+  const ch = text[start];
+  let run = 1;
+  while (text[start + run] === ch) run++;
+
+  // ***strong+em*** or ___strong+em___
+  if ((ch === '*' || ch === '_') && run >= 3) {
+    const closeStr = ch.repeat(3);
+    const closeIdx = findClosingDelimiter(text, start + 3, closeStr);
+    if (closeIdx !== -1) {
+      const inner = text.slice(start + 3, closeIdx);
+      if (inner.length > 0 && !/^\s|\s$/.test(inner)) {
+        const nextMarks = schema.marks.em
+          .create()
+          .addToSet(schema.marks.strong.create().addToSet(activeMarks));
+        return { nodes: parseInline(inner, schema, nextMarks), nextIndex: closeIdx + 3 };
+      }
+    }
+  }
+
+  // **, __, ~~, ==
+  if (run >= 2 && (ch === '*' || ch === '_' || ch === '~' || ch === '=')) {
+    const markName =
+      ch === '*' || ch === '_'
+        ? 'strong'
+        : ch === '~'
+          ? 'strike'
+          : 'highlight';
+    const marker = ch.repeat(2);
+    const closeIdx = findClosingDelimiter(text, start + 2, marker);
+    if (closeIdx !== -1) {
+      const inner = text.slice(start + 2, closeIdx);
+      if (inner.length > 0 && !/^\s|\s$/.test(inner)) {
+        const nextMarks = schema.marks[markName].create().addToSet(activeMarks);
+        return { nodes: parseInline(inner, schema, nextMarks), nextIndex: closeIdx + 2 };
+      }
+    }
+  }
+
+  // Single *, _, ^, ~
+  if (ch === '*' || ch === '_' || ch === '^' || ch === '~') {
+    // Underscore intraword rule: don't open emphasis inside `foo_bar_baz`
+    if (ch === '_' && start > 0 && /\w/.test(text[start - 1])) return null;
+
+    const markName = ch === '*' || ch === '_' ? 'em' : ch === '^' ? 'sup' : 'sub';
+    const closeIdx = findClosingSingleDelimiter(text, start + 1, ch);
+    if (closeIdx !== -1) {
+      const inner = text.slice(start + 1, closeIdx);
+      if (inner.length > 0 && !/^\s|\s$/.test(inner)) {
+        const nextMarks = schema.marks[markName].create().addToSet(activeMarks);
+        return { nodes: parseInline(inner, schema, nextMarks), nextIndex: closeIdx + 1 };
+      }
+    }
+  }
+
+  return null;
+}
+
+function findClosingDelimiter(text: string, from: number, marker: string): number {
+  let pos = from;
+  while (pos < text.length) {
+    if (text[pos] === '\\') {
+      pos += 2;
+      continue;
+    }
+    if (text[pos] === '`') {
+      const end = text.indexOf('`', pos + 1);
+      if (end !== -1) {
+        pos = end + 1;
+        continue;
+      }
+    }
+    if (text.startsWith(marker, pos)) {
+      return pos;
+    }
+    pos++;
+  }
+  return -1;
+}
+
+function findClosingSingleDelimiter(text: string, from: number, ch: string): number {
+  let pos = from;
+  while (pos < text.length) {
+    if (text[pos] === '\\') {
+      pos += 2;
+      continue;
+    }
+    if (text[pos] === '`') {
+      const end = text.indexOf('`', pos + 1);
+      if (end !== -1) {
+        pos = end + 1;
+        continue;
+      }
+    }
+    if (text[pos] === ch) {
+      // Skip double marker (e.g. ** inside *...**)
+      if (text[pos + 1] === ch) {
+        pos += 2;
+        continue;
+      }
+      if (ch === '_' && pos + 1 < text.length && /\w/.test(text[pos + 1])) {
+        pos++;
+        continue;
+      }
+      return pos;
+    }
+    pos++;
+  }
+  return -1;
+}
+
+// ---------------------------------------------------------------------------
+// Block Parser
+// ---------------------------------------------------------------------------
+
+function parseHtmlTagAttrs(attrText: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const re = /([a-zA-Z_:][\w:.-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrText)) !== null) {
+    const key = m[1].toLowerCase();
+    const val = m[2] ?? m[3] ?? m[4] ?? '';
+    attrs[key] = val;
+  }
+  return attrs;
+}
+
+const HTML_BLOCK_START_RE =
+  /^ {0,3}<(div|video|audio|iframe|details|summary|table|center|figure|figcaption|section|article|header|footer|aside|nav|main|pre|style|form|fieldset|dl)\b[^>]*>/i;
+
+function isBlockBoundary(lines: string[], idx: number): boolean {
+  const line = lines[idx];
+  if (!line || !line.trim()) return true;
+  if (/^\s{0,3}#{1,6}(?:\s|$)/.test(line)) return true;
+  if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) return true;
+  if (/^\s{0,3}\$\$/.test(line)) return true;
+  if (/^\s{0,3}>/.test(line)) return true;
+  if (/^\s{0,3}(?:([-*_])\s*){3,}$/.test(line)) return true;
+  if (/^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)) return true;
+  if (/^\s{0,3}\[toc\]\s*$/i.test(line)) return true;
+  if (/^\s{0,3}\[\^([^\]]+)\]:\s*/.test(line)) return true;
+  if (/^\s{0,3}<!--/.test(line)) return true;
+  if (HTML_BLOCK_START_RE.test(line)) return true;
+  if (idx + 1 < lines.length && line.includes('|') && parseTableAlignments(lines[idx + 1])) return true;
+  return false;
+}
+
+function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean): DocNode[] {
+  const blocks: DocNode[] = [];
+  let i = 0;
+
+  // 1. YAML Front Matter (only at start of root document)
+  if (allowFrontMatter && lines.length > 1 && lines[0].trim() === '---') {
+    let endIdx = -1;
+    for (let j = 1; j < lines.length; j++) {
+      const trimmed = lines[j].trim();
+      if (trimmed === '---' || trimmed === '...') {
+        endIdx = j;
+        break;
+      }
+    }
+    if (endIdx !== -1) {
+      const yaml = lines.slice(1, endIdx).join('\n').trimEnd();
+      blocks.push(schema.nodes.front_matter.create({ yaml }));
+      i = endIdx + 1;
+    }
+  }
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Skip blank lines
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    // [toc]
+    if (/^\s{0,3}\[toc\]\s*$/i.test(line)) {
+      blocks.push(schema.nodes.toc.create());
+      i++;
+      continue;
+    }
+
+    // HTML Block Comments (<!-- ... -->)
+    if (schema.nodes.html_block && /^ {0,3}<!--/.test(line)) {
+      let j = i;
+      const htmlLines: string[] = [line];
+      if (!line.includes('-->')) {
+        j = i + 1;
+        while (j < lines.length) {
+          htmlLines.push(lines[j]);
+          if (lines[j].includes('-->')) {
+            j++;
+            break;
+          }
+          j++;
+        }
+      } else {
+        j = i + 1;
+      }
+      blocks.push(schema.nodes.html_block.create({ html: htmlLines.join('\n') }));
+      i = j;
+      continue;
+    }
+
+    // Block HTML (<video>, <iframe>, <div>, <details>, <table>, <center>, etc.)
+    const htmlStartMatch = schema.nodes.html_block ? HTML_BLOCK_START_RE.exec(line) : null;
+    if (htmlStartMatch && schema.nodes.html_block) {
+      const tagName = htmlStartMatch[1].toLowerCase();
+      const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+      const openRe = new RegExp(`<${tagName}\\b[^>]*>`, 'gi');
+      const htmlLines: string[] = [line];
+      let j = i + 1;
+
+      const isSelfClosing = /\/>\s*$/.test(line.trim());
+      if (!isSelfClosing && !closeRe.test(line)) {
+        let depth =
+          (line.match(openRe) ?? []).length -
+          (line.match(new RegExp(`</${tagName}\\s*>`, 'gi')) ?? []).length;
+        while (j < lines.length && depth > 0) {
+          const cur = lines[j];
+          htmlLines.push(cur);
+          depth += (cur.match(openRe) ?? []).length;
+          const closes = cur.match(new RegExp(`</${tagName}\\s*>`, 'gi')) ?? [];
+          depth -= closes.length;
+          j++;
+        }
+      }
+      blocks.push(schema.nodes.html_block.create({ html: htmlLines.join('\n') }));
+      i = j;
+      continue;
+    }
+
+    // Display Math Block ($$ ... $$)
+    const mathSingle = /^\s{0,3}\$\$(.+?)\$\$\s*$/.exec(line);
+    if (mathSingle) {
+      blocks.push(schema.nodes.math_block.create({ latex: mathSingle[1].trim() }));
+      i++;
+      continue;
+    }
+    if (/^\s{0,3}\$\$\s*$/.test(line)) {
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() !== '$$') j++;
+      const latex = lines.slice(i + 1, j).join('\n').trimEnd();
+      blocks.push(schema.nodes.math_block.create({ latex }));
+      i = j < lines.length ? j + 1 : j;
+      continue;
+    }
+
+    // Fenced Code Block (``` or ~~~)
+    const fenceOpen = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fenceOpen) {
+      const fenceChar = fenceOpen[1][0];
+      const fenceLen = fenceOpen[1].length;
+      const info = fenceOpen[2].trim().split(/\s+/)[0] ?? '';
+      let j = i + 1;
+      const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
+      while (j < lines.length && !closeRe.test(lines[j])) j++;
+      const codeText = lines.slice(i + 1, j).join('\n');
+      blocks.push(
+        schema.nodes.code_block.create(
+          { language: info },
+          codeText ? schema.text(codeText) : undefined
+        )
+      );
+      i = j < lines.length ? j + 1 : j;
+      continue;
+    }
+
+    // ATX Heading (# .. ######)
+    const atxMatch = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+\s*)?$/.exec(line);
+    if (atxMatch) {
+      const level = atxMatch[1].length;
+      const content = (atxMatch[2] ?? '').trim();
+      blocks.push(schema.nodes.heading.create({ level }, parseInline(content, schema)));
+      i++;
+      continue;
+    }
+
+    // Horizontal Rule (---, ***, ___)
+    if (/^ {0,3}(?:([-*_])\s*){3,}$/.test(line)) {
+      const stripped = line.replace(/\s+/g, '');
+      if (stripped.split('').every((c) => c === stripped[0])) {
+        blocks.push(schema.nodes.horizontal_rule.create());
+        i++;
+        continue;
+      }
+    }
+
+    // Footnote Definition ([^id]: ...)
+    const fnMatch = /^ {0,3}\[\^([^\]]+)\]:\s*(.*)$/.exec(line);
+    if (fnMatch) {
+      const label = fnMatch[1].trim();
+      const parts: string[] = [fnMatch[2]];
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() && /^(?:\s{2,}|\t)/.test(lines[j])) {
+        parts.push(lines[j].trim());
+        j++;
+      }
+      blocks.push(
+        schema.nodes.footnote_def.create({ label }, parseInline(parts.join(' ').trim(), schema))
+      );
+      i = j;
+      continue;
+    }
+
+    // Blockquote & GitHub Callout (> [!NOTE])
+    if (/^ {0,3}>/.test(line)) {
+      const quoteLines: string[] = [];
+      let j = i;
+      while (j < lines.length) {
+        const cur = lines[j];
+        if (/^ {0,3}>/.test(cur)) {
+          quoteLines.push(cur.replace(/^ {0,3}>\s?/, ''));
+          j++;
+        } else if (cur.trim() && !isBlockBoundary(lines, j) && quoteLines.length > 0 && quoteLines[quoteLines.length - 1].trim()) {
+          // Lazy continuation
+          quoteLines.push(cur);
+          j++;
+        } else {
+          break;
+        }
+      }
+
+      const firstNonEmpty = quoteLines.find((l) => l.trim().length > 0) ?? '';
+      const calloutMatch = CALLOUT_TAG_RE.exec(firstNonEmpty.trim());
+      if (calloutMatch) {
+        const kind = calloutMatch[1].toUpperCase();
+        const restFirst = calloutMatch[2] ?? '';
+        const firstIdx = quoteLines.indexOf(firstNonEmpty);
+        const bodyLines = quoteLines.slice();
+        if (restFirst) {
+          bodyLines[firstIdx] = restFirst;
+        } else {
+          bodyLines.splice(firstIdx, 1);
+        }
+        const innerBlocks = parseBlocks(bodyLines, schema, false);
+        blocks.push(
+          schema.nodes.callout.create(
+            { kind },
+            innerBlocks.length > 0 ? innerBlocks : [schema.nodes.paragraph.create()]
+          )
+        );
+      } else {
+        const innerBlocks = parseBlocks(quoteLines, schema, false);
+        blocks.push(
+          schema.nodes.blockquote.create(
+            null,
+            innerBlocks.length > 0 ? innerBlocks : [schema.nodes.paragraph.create()]
+          )
+        );
+      }
+      i = j;
+      continue;
+    }
+
+    // GFM Table
+    if (i + 1 < lines.length && line.includes('|')) {
+      const aligns = parseTableAlignments(lines[i + 1]);
+      if (aligns) {
+        const headers = splitTableCells(line);
+        const colCount = Math.max(headers.length, aligns.length);
+        const headerRow = schema.nodes.table_row.create(
+          null,
+          Array.from({ length: colCount }, (_, c) =>
+            schema.nodes.table_header.create(
+              { align: aligns[c] ?? null },
+              schema.nodes.paragraph.create(null, parseInline(headers[c] ?? '', schema))
+            )
+          )
+        );
+
+        const rows: DocNode[] = [headerRow];
+        let j = i + 2;
+        while (j < lines.length && lines[j].trim() && lines[j].includes('|')) {
+          const cells = splitTableCells(lines[j]);
+          rows.push(
+            schema.nodes.table_row.create(
+              null,
+              Array.from({ length: colCount }, (_, c) =>
+                schema.nodes.table_cell.create(
+                  { align: aligns[c] ?? null },
+                  schema.nodes.paragraph.create(null, parseInline(cells[c] ?? '', schema))
+                )
+              )
+            )
+          );
+          j++;
+        }
+        blocks.push(schema.nodes.table.create(null, rows));
+        i = j;
+        continue;
+      }
+    }
+
+    // Lists (bullet, ordered, task)
+    const listMatch = /^(\s*)(([-+*])|(\d+)([.)]))\s+(.*)$/.exec(line);
+    if (listMatch) {
+      const { node: listNode, nextIndex } = parseListBlock(lines, i, schema);
+      blocks.push(listNode);
+      i = nextIndex;
+      continue;
+    }
+
+    // Indented Code Block (4 spaces or tab)
+    if (/^(?: {4}|\t)/.test(line)) {
+      const codeLines: string[] = [];
+      let j = i;
+      while (j < lines.length) {
+        if (/^(?: {4}|\t)/.test(lines[j])) {
+          codeLines.push(lines[j].replace(/^(?: {4}|\t)/, ''));
+          j++;
+        } else if (!lines[j].trim() && j + 1 < lines.length && /^(?: {4}|\t)/.test(lines[j + 1])) {
+          codeLines.push('');
+          j++;
+        } else {
+          break;
+        }
+      }
+      const text = codeLines.join('\n').replace(/\n+$/, '');
+      blocks.push(schema.nodes.code_block.create({ language: '' }, text ? schema.text(text) : undefined));
+      i = j;
+      continue;
+    }
+
+    // Paragraph (and Setext Heading check)
+    const paraLines: string[] = [line];
+    let j = i + 1;
+    let setextLevel: number | null = null;
+    while (j < lines.length) {
+      const next = lines[j];
+      if (paraLines.length === 1 && /^ {0,3}(=+|-+)\s*$/.test(next)) {
+        const trimmed = next.trim();
+        // Setext H1 (`===`) or H2 (`---`) when preceded by plain paragraph text
+        setextLevel = trimmed[0] === '=' ? 1 : 2;
+        j++;
+        break;
+      }
+      if (isBlockBoundary(lines, j)) break;
+      paraLines.push(next);
+      j++;
+    }
+
+    if (setextLevel !== null) {
+      blocks.push(
+        schema.nodes.heading.create({ level: setextLevel }, parseInline(paraLines[0].trim(), schema))
+      );
+    } else {
+      blocks.push(schema.nodes.paragraph.create(null, parseInline(paraLines.join('\n').trim(), schema)));
+    }
+    i = j;
+  }
+
+  return blocks;
+}
+
+function parseListBlock(
+  lines: string[],
+  startIndex: number,
+  schema: Schema
+): { node: DocNode; nextIndex: number } {
+  const firstMatch = /^(\s*)(([-+*])|(\d+)([.)]))\s+(.*)$/.exec(lines[startIndex])!;
+  const baseIndent = firstMatch[1].length;
+  const isOrdered = Boolean(firstMatch[4]);
+  const startOrder = isOrdered ? Number(firstMatch[4]) : 1;
+
+  const items: LineListItem[] = [];
+  let i = startIndex;
+  let tight = true;
+
+  while (i < lines.length) {
+    // Check blank lines between items
+    let blankCount = 0;
+    while (i + blankCount < lines.length && !lines[i + blankCount].trim()) {
+      blankCount++;
+    }
+    if (i + blankCount >= lines.length) {
+      i += blankCount;
+      break;
+    }
+    if (blankCount > 0) {
+      const afterBlank = lines[i + blankCount];
+      const nextItemMatch = /^(\s*)(([-+*])|(\d+)([.)]))\s+(.*)$/.exec(afterBlank);
+      if (
+        nextItemMatch &&
+        nextItemMatch[1].length <= baseIndent + 1 &&
+        Boolean(nextItemMatch[4]) === isOrdered
+      ) {
+        tight = false;
+        i += blankCount;
+      } else if (/^\s+/.test(afterBlank) && afterBlank.search(/\S/) > baseIndent && items.length > 0) {
+        tight = false;
+        items[items.length - 1].lines.push('');
+        i += blankCount;
+        continue;
+      } else {
+        break;
+      }
+    }
+
+    const curLine = lines[i];
+    const m = /^(\s*)(([-+*])|(\d+)([.)]))\s+(.*)$/.exec(curLine);
+    if (m && m[1].length <= baseIndent + 1 && Boolean(m[4]) === isOrdered) {
+      let body = m[6];
+      let isTask = false;
+      let checked = false;
+      if (!isOrdered) {
+        const taskM = /^\[([ xX])\](?:\s+(.*))?$/.exec(body);
+        if (taskM) {
+          isTask = true;
+          checked = taskM[1].toLowerCase() === 'x';
+          body = taskM[2] ?? '';
+        }
+      }
+      items.push({
+        indent: m[1].length,
+        isOrdered,
+        order: m[4] ? Number(m[4]) : 1,
+        markerChar: m[3] ?? m[5] ?? '-',
+        isTask,
+        checked,
+        lines: [body],
+        hadBlankBetween: false
+      });
+      i++;
+      continue;
+    }
+
+    // Continuation or nested block belonging to current item
+    if (items.length > 0 && (/^\s+/.test(curLine) && curLine.search(/\S/) > baseIndent)) {
+      const stripLen = Math.min(curLine.search(/\S/), baseIndent + 2);
+      items[items.length - 1].lines.push(curLine.slice(stripLen));
+      i++;
+      continue;
+    }
+
+    // Lazy continuation line inside paragraph of list item
+    if (items.length > 0 && !isBlockBoundary(lines, i)) {
+      items[items.length - 1].lines.push(curLine);
+      i++;
+      continue;
+    }
+
+    break;
+  }
+
+  const allTask = items.length > 0 && items.every((it) => it.isTask);
+  if (allTask) {
+    const taskItems = items.map((it) => {
+      const childBlocks = parseBlocks(it.lines, schema, false);
+      const ensured = ensureListItemBlocks(childBlocks, schema);
+      return schema.nodes.task_item.create({ checked: it.checked }, ensured);
+    });
+    return { node: schema.nodes.task_list.create(null, taskItems), nextIndex: i };
+  }
+
+  const listItems = items.map((it) => {
+    const childBlocks = parseBlocks(it.lines, schema, false);
+    const ensured = ensureListItemBlocks(childBlocks, schema);
+    return schema.nodes.list_item.create(null, ensured);
+  });
+
+  if (isOrdered) {
+    return {
+      node: schema.nodes.ordered_list.create({ order: startOrder, tight }, listItems),
+      nextIndex: i
+    };
+  }
+  return {
+    node: schema.nodes.bullet_list.create({ tight }, listItems),
+    nextIndex: i
+  };
+}
+
+function ensureListItemBlocks(blocks: DocNode[], schema: Schema): DocNode[] {
+  if (blocks.length === 0) return [schema.nodes.paragraph.create()];
+  if (blocks[0].type.name !== 'paragraph') {
+    return [schema.nodes.paragraph.create(), ...blocks];
+  }
+  return blocks;
+}
+
+const REF_DEF_RE = /^ {0,3}\[([^\]^\s][^\]]*)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/;
+
+function extractRefLinkDefinitions(lines: string[]): { cleanedLines: string[]; refLinks: RefLinkMap } {
+  const refLinks: RefLinkMap = new Map();
+  const cleanedLines: string[] = [];
+  let inFence = false;
+  let fenceChar = '';
+
+  for (const line of lines) {
+    const fenceM = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceM) {
+      if (!inFence) {
+        inFence = true;
+        fenceChar = fenceM[1][0];
+      } else if (fenceM[1][0] === fenceChar) {
+        inFence = false;
+      }
+      cleanedLines.push(line);
+      continue;
+    }
+    if (!inFence) {
+      const refM = REF_DEF_RE.exec(line);
+      if (refM) {
+        const key = refM[1].trim().toLowerCase();
+        const href = refM[2] ?? refM[3] ?? '';
+        const title = refM[4] ?? refM[5] ?? refM[6] ?? '';
+        if (!refLinks.has(key)) {
+          refLinks.set(key, { href, title });
+        }
+        continue;
+      }
+    }
+    cleanedLines.push(line);
+  }
+  return { cleanedLines, refLinks };
+}
+
+/**
+ * Parses a Markdown string into an immutable {@link DocNode} tree conforming to `schema`.
+ */
+export function parseMarkdownWithSchema(markdown: string, schema: Schema): DocNode {
+  const normalized = markdown.replace(/\r\n/g, '\n');
+  const rawLines = normalized.split('\n');
+  const { cleanedLines, refLinks } = extractRefLinkDefinitions(rawLines);
+  activeRefLinks = refLinks;
+  try {
+    const blocks = parseBlocks(cleanedLines, schema, true);
+    if (blocks.length === 0) {
+      return schema.topNodeType.createAndFill()!;
+    }
+    return schema.topNodeType.create(null, Fragment.fromArray(blocks));
+  } finally {
+    activeRefLinks = undefined;
+  }
+}

@@ -1,0 +1,235 @@
+/**
+ * @fileoverview Electron preload bridge exposing typed file, folder, image, export/import,
+ * settings (`conf.user.json`), Pandoc, and native menu IPC APIs to the renderer via `contextBridge`.
+ */
+
+import { contextBridge, ipcRenderer } from 'electron';
+import type { FileTreeNode, FolderSearchHit, PandocExportFormat } from '../main/index';
+import type { HelpGuideId } from '../shared/helpGuides';
+import type { AppSettings } from '../shared/settings';
+import type { ShortcutEntry } from '../shared/shortcuts';
+
+export type { FileTreeNode, FolderSearchHit, PandocExportFormat };
+
+export interface OpenedFile {
+  filePath: string;
+  content: string;
+  /** Detected (or explicitly requested) text encoding, e.g. `utf-8`, `euc-kr`. */
+  encoding?: string;
+}
+
+/** UI state mirrored to the main process so native menu checkmarks stay in sync. */
+export interface UiStateSync {
+  sourceMode?: boolean;
+  focusMode?: boolean;
+  typewriterMode?: boolean;
+  readOnly?: boolean;
+  sidebarVisible?: boolean;
+  statusBar?: boolean;
+  toolbar?: boolean;
+  lineEnding?: 'lf' | 'crlf';
+  hasFile?: boolean;
+}
+
+export interface OpenedFolder {
+  rootPath: string;
+  tree: FileTreeNode[];
+}
+
+export interface EditorAPI {
+  openFile: () => Promise<OpenedFile | null>;
+  saveFile: (content: string, filePath?: string | null, saveAs?: boolean) => Promise<{ filePath: string } | null>;
+  setWindowContext: (title: string, filePath: string | null) => Promise<void>;
+  pickImage: () => Promise<string | null>;
+  resolveImageSrc: (rawSrc: string, rootUrl?: string | null, baseFilePath?: string | null) => Promise<string>;
+  copyImageToFolder: (payload: {
+    src?: string;
+    dataUrl?: string;
+    fileName?: string;
+    targetFolder?: string;
+  }) => Promise<{ src: string; absPath: string } | null>;
+  uploadImage: (payload: {
+    src?: string;
+    dataUrl?: string;
+    fileName?: string;
+  }) => Promise<{ url?: string; error?: string }>;
+  revealImage: (rawSrc: string) => Promise<void>;
+  openFolder: () => Promise<OpenedFolder | null>;
+  refreshFolder: (rootPath: string) => Promise<FileTreeNode[]>;
+  listFolderFiles: (rootPath: string) => Promise<string[]>;
+  readFolderFile: (filePath: string) => Promise<OpenedFile>;
+  createFolderFile: (dirPath: string, fileName: string) => Promise<OpenedFile>;
+  searchFolder: (
+    rootPath: string,
+    query: string,
+    caseSensitive?: boolean,
+    regex?: boolean
+  ) => Promise<FolderSearchHit[]>;
+  revealInFolder: (targetPath: string) => Promise<void>;
+  exportHtml: (title: string, html: string) => Promise<{ filePath: string } | null>;
+  exportPdf: (title: string) => Promise<{ filePath: string } | null>;
+  checkPandoc: () => Promise<{ available: boolean; version?: string }>;
+  exportPandoc: (
+    title: string,
+    markdown: string,
+    format: PandocExportFormat
+  ) => Promise<{ filePath?: string; error?: string } | null>;
+  importPandoc: () => Promise<OpenedFile | null>;
+  getSettings: () => Promise<AppSettings>;
+  saveSettings: (next: Partial<AppSettings>) => Promise<AppSettings>;
+  openSettingsFile: () => Promise<string>;
+  openHelpGuide: (guideId: HelpGuideId) => Promise<void>;
+  showAbout: () => Promise<void>;
+  onMenuNew: (cb: () => void) => void;
+  onMenuNewTab: (cb: () => void) => void;
+  onMenuCloseTab: (cb: () => void) => void;
+  onMenuOpened: (cb: (file: OpenedFile) => void) => void;
+  onMenuFolderOpened: (cb: (folder: OpenedFolder) => void) => void;
+  onMenuRequestSave: (cb: (saveAs: boolean) => void) => void;
+  onMenuToggleSource: (cb: () => void) => void;
+  onMenuFormat: (cb: (command: string) => void) => void;
+  onMenuFind: (cb: (replaceMode: boolean) => void) => void;
+  onMenuViewAction: (cb: (action: string) => void) => void;
+  onMenuSetTheme: (cb: (theme: string) => void) => void;
+  onMenuExport: (cb: (kind: 'html' | 'pdf' | PandocExportFormat) => void) => void;
+  onMenuInsertImage: (cb: () => void) => void;
+  onMenuQuickOpen: (cb: () => void) => void;
+  onMenuOpenSettings: (cb: () => void) => void;
+  onMenuSettingsUpdated: (cb: (settings: AppSettings) => void) => void;
+  // ---- Extended additions ----
+  readFile: (filePath: string, encoding?: string | null) => Promise<OpenedFile | { error: string }>;
+  renameFile: (filePath: string, newName: string) => Promise<{ filePath?: string; error?: string }>;
+  moveFile: (filePath: string) => Promise<{ filePath?: string; error?: string } | null>;
+  statFile: (filePath: string) => Promise<{ size: number; created: number; modified: number } | null>;
+  watchFiles: (paths: string[]) => Promise<void>;
+  writeClipboard: (text: string) => Promise<void>;
+  readClipboardText: () => Promise<string>;
+  showMessage: (payload: { title: string; message: string; detail?: string; type?: 'info' | 'warning' }) => Promise<void>;
+  syncUiState: (state: UiStateSync) => Promise<void>;
+  rendererReady: () => Promise<void>;
+  askUnsaved: (names: string[]) => Promise<'save' | 'discard' | 'cancel'>;
+  confirmClose: () => Promise<void>;
+  cancelClose: () => Promise<void>;
+  newWindow: () => Promise<void>;
+  listUserThemes: () => Promise<string[]>;
+  listRecentFolders: () => Promise<string[]>;
+  /** Every customizable menu command with its default and current shortcut. */
+  listShortcuts: () => Promise<ShortcutEntry[]>;
+  openFolderPath: (dirPath: string) => Promise<OpenedFolder | null>;
+  readUserTheme: (name: string) => Promise<string | null>;
+  onMenuAction: (cb: (action: string, arg?: unknown) => void) => void;
+  onQueryClose: (cb: () => void) => void;
+  onFileChangedOnDisk: (cb: (info: { filePath: string; deleted: boolean }) => void) => void;
+}
+
+const api: EditorAPI = {
+  openFile: () => ipcRenderer.invoke('file:open'),
+  saveFile: (content: string, filePath = null, saveAs = false) =>
+    ipcRenderer.invoke('file:save', { content, filePath, saveAs }),
+  setWindowContext: (title: string, filePath: string | null) =>
+    ipcRenderer.invoke('file:setWindowContext', { title, filePath }),
+  pickImage: () => ipcRenderer.invoke('file:pickImage'),
+  resolveImageSrc: (rawSrc: string, rootUrl = null, baseFilePath = null) =>
+    ipcRenderer.invoke('file:resolveImageSrc', rawSrc, rootUrl, baseFilePath),
+  copyImageToFolder: (payload) => ipcRenderer.invoke('image:copyToFolder', payload),
+  uploadImage: (payload) => ipcRenderer.invoke('image:upload', payload),
+  revealImage: (rawSrc: string) => ipcRenderer.invoke('image:reveal', rawSrc),
+  openFolder: () => ipcRenderer.invoke('folder:open'),
+  refreshFolder: (rootPath: string) => ipcRenderer.invoke('folder:refresh', rootPath),
+  listFolderFiles: (rootPath: string) => ipcRenderer.invoke('folder:listFiles', rootPath),
+  readFolderFile: (filePath: string) => ipcRenderer.invoke('folder:readFile', filePath),
+  createFolderFile: (dirPath: string, fileName: string) =>
+    ipcRenderer.invoke('folder:createFile', { dirPath, fileName }),
+  searchFolder: (rootPath: string, query: string, caseSensitive = false, regex = false) =>
+    ipcRenderer.invoke('folder:search', { rootPath, query, caseSensitive, regex }),
+  revealInFolder: (targetPath: string) => ipcRenderer.invoke('folder:reveal', targetPath),
+  exportHtml: (title: string, html: string) => ipcRenderer.invoke('export:html', { title, html }),
+  exportPdf: (title: string) => ipcRenderer.invoke('export:pdf', { title }),
+  checkPandoc: () => ipcRenderer.invoke('pandoc:check'),
+  exportPandoc: (title: string, markdown: string, format: PandocExportFormat) =>
+    ipcRenderer.invoke('export:pandoc', { title, markdown, format }),
+  importPandoc: () => ipcRenderer.invoke('import:pandoc'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (next) => ipcRenderer.invoke('settings:save', next),
+  openSettingsFile: () => ipcRenderer.invoke('settings:openFile'),
+  openHelpGuide: (guideId: HelpGuideId) => ipcRenderer.invoke('help:openGuide', guideId),
+  showAbout: () => ipcRenderer.invoke('help:showAbout'),
+  onMenuNew: (cb) => {
+    ipcRenderer.on('menu:new', () => cb());
+  },
+  onMenuNewTab: (cb) => {
+    ipcRenderer.on('menu:newTab', () => cb());
+  },
+  onMenuCloseTab: (cb) => {
+    ipcRenderer.on('menu:closeTab', () => cb());
+  },
+  onMenuOpened: (cb) => {
+    ipcRenderer.on('menu:opened', (_e, file: OpenedFile) => cb(file));
+  },
+  onMenuFolderOpened: (cb) => {
+    ipcRenderer.on('menu:folderOpened', (_e, folder: OpenedFolder) => cb(folder));
+  },
+  onMenuRequestSave: (cb) => {
+    ipcRenderer.on('menu:requestSave', (_e, saveAs: boolean) => cb(saveAs));
+  },
+  onMenuToggleSource: (cb) => {
+    ipcRenderer.on('menu:toggleSource', () => cb());
+  },
+  onMenuFormat: (cb) => {
+    ipcRenderer.on('menu:format', (_e, command: string) => cb(command));
+  },
+  onMenuFind: (cb) => {
+    ipcRenderer.on('menu:find', (_e, replaceMode: boolean) => cb(replaceMode));
+  },
+  onMenuViewAction: (cb) => {
+    ipcRenderer.on('menu:viewAction', (_e, action: string) => cb(action));
+  },
+  onMenuSetTheme: (cb) => {
+    ipcRenderer.on('menu:setTheme', (_e, theme: string) => cb(theme));
+  },
+  onMenuExport: (cb) => {
+    ipcRenderer.on('menu:export', (_e, kind: 'html' | 'pdf' | PandocExportFormat) => cb(kind));
+  },
+  onMenuInsertImage: (cb) => {
+    ipcRenderer.on('menu:insertImage', () => cb());
+  },
+  onMenuQuickOpen: (cb) => {
+    ipcRenderer.on('menu:quickOpen', () => cb());
+  },
+  onMenuOpenSettings: (cb) => {
+    ipcRenderer.on('menu:openSettings', () => cb());
+  },
+  onMenuSettingsUpdated: (cb) => {
+    ipcRenderer.on('menu:settingsUpdated', (_e, settings: AppSettings) => cb(settings));
+  },
+  readFile: (filePath, encoding = null) => ipcRenderer.invoke('file:read', { filePath, encoding }),
+  renameFile: (filePath, newName) => ipcRenderer.invoke('file:rename', { filePath, newName }),
+  moveFile: (filePath) => ipcRenderer.invoke('file:moveTo', { filePath }),
+  statFile: (filePath) => ipcRenderer.invoke('file:stat', filePath),
+  watchFiles: (paths) => ipcRenderer.invoke('files:watch', paths),
+  writeClipboard: (text) => ipcRenderer.invoke('clipboard:write', { text }),
+  readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
+  showMessage: (payload) => ipcRenderer.invoke('dialog:message', payload),
+  syncUiState: (state) => ipcRenderer.invoke('state:sync', state),
+  rendererReady: () => ipcRenderer.invoke('app:rendererReady'),
+  askUnsaved: (names) => ipcRenderer.invoke('app:askUnsaved', names),
+  confirmClose: () => ipcRenderer.invoke('app:closeConfirmed'),
+  cancelClose: () => ipcRenderer.invoke('app:closeCancelled'),
+  newWindow: () => ipcRenderer.invoke('app:newWindow'),
+  listUserThemes: () => ipcRenderer.invoke('themes:list'),
+  listRecentFolders: () => ipcRenderer.invoke('folders:recent'),
+  listShortcuts: () => ipcRenderer.invoke('shortcuts:list'),
+  openFolderPath: (dirPath) => ipcRenderer.invoke('folders:openPath', dirPath),
+  readUserTheme: (name) => ipcRenderer.invoke('themes:read', name),
+  onMenuAction: (cb) => {
+    ipcRenderer.on('menu:action', (_e, action: string, arg?: unknown) => cb(action, arg));
+  },
+  onQueryClose: (cb) => {
+    ipcRenderer.on('app:queryClose', () => cb());
+  },
+  onFileChangedOnDisk: (cb) => {
+    ipcRenderer.on('file:changedOnDisk', (_e, info: { filePath: string; deleted: boolean }) => cb(info));
+  }
+};
+
+contextBridge.exposeInMainWorld('editorAPI', api);

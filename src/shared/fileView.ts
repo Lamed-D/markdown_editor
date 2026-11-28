@@ -1,0 +1,174 @@
+/**
+ * @fileoverview Pure helpers for the simplified Markdown-only folder-path file view.
+ * Filters strictly to Markdown documents and formats normalized relative folder paths.
+ */
+
+export interface FileTreeEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  children?: FileTreeEntry[];
+  /** Last modification time (ms since epoch), when known. */
+  mtimeMs?: number;
+  /** Creation time (ms since epoch), when known. */
+  birthtimeMs?: number;
+}
+
+/** Sidebar sort order . */
+export type FileSortMode = 'natural' | 'name' | 'modified' | 'created';
+
+export const FILE_SORT_MODES: readonly FileSortMode[] = ['natural', 'name', 'modified', 'created'];
+
+/** Comparator for sidebar entries: folders first, then by the chosen order (times: newest first). */
+export function compareFileEntries(a: FileTreeEntry, b: FileTreeEntry, mode: FileSortMode): number {
+  if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+  if (mode === 'modified' || mode === 'created') {
+    const key = mode === 'modified' ? 'mtimeMs' : 'birthtimeMs';
+    const diff = (b[key] ?? 0) - (a[key] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  if (mode === 'name') {
+    const x = a.name.toLowerCase();
+    const y = b.name.toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  return a.name.localeCompare(b.name, 'ko', { numeric: true, sensitivity: 'base' });
+}
+
+/** Returns a recursively sorted copy of a directory tree. */
+export function sortFileTree<T extends FileTreeEntry>(nodes: readonly T[], mode: FileSortMode): T[] {
+  return [...nodes]
+    .sort((a, b) => compareFileEntries(a, b, mode))
+    .map((n) => (n.children ? { ...n, children: sortFileTree(n.children as T[], mode) } : n));
+}
+
+export interface MarkdownPathItem {
+  name: string;
+  stem: string;
+  ext: string;
+  fullPath: string;
+  folderPath: string;
+  relativePath: string;
+  mtimeMs?: number;
+  birthtimeMs?: number;
+}
+
+export type FileViewMode = 'list' | 'tree';
+
+export const STRICT_MARKDOWN_EXTS = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mkdn']);
+
+/** Normalize path separators to forward slashes and strip trailing slash (except root '/'). */
+export function normalizeSlashes(rawPath: string): string {
+  const replaced = rawPath.replace(/\\/g, '/');
+  if (replaced.length > 1 && replaced.endsWith('/')) {
+    return replaced.replace(/\/+$/, '') || '/';
+  }
+  return replaced;
+}
+
+/** Return true only for Markdown extensions (excludes plain `.txt` and non-markdown files). */
+export function isMarkdownFile(filePath: string): boolean {
+  const normalized = normalizeSlashes(filePath);
+  const fileName = normalized.split('/').pop() ?? '';
+  const dotIdx = fileName.lastIndexOf('.');
+  if (dotIdx <= 0) return false;
+  const ext = fileName.slice(dotIdx).toLowerCase();
+  return STRICT_MARKDOWN_EXTS.has(ext);
+}
+
+/** Split a filename into stem and extension for muted extension styling. */
+export function splitFileNameAndExt(fileName: string): { stem: string; ext: string } {
+  const dotIdx = fileName.lastIndexOf('.');
+  if (dotIdx <= 0) {
+    return { stem: fileName, ext: '' };
+  }
+  return {
+    stem: fileName.slice(0, dotIdx),
+    ext: fileName.slice(dotIdx)
+  };
+}
+
+/** Compute a clean relative folder label (`/` for root, `sub/dir` for nested folders). */
+export function computeRelativeFolderPath(rootPath: string, filePath: string): string {
+  const normRoot = normalizeSlashes(rootPath);
+  const normFile = normalizeSlashes(filePath);
+  const lastSlash = normFile.lastIndexOf('/');
+  const parentDir = lastSlash > 0 ? normFile.slice(0, lastSlash) : '/';
+
+  if (parentDir.toLowerCase() === normRoot.toLowerCase()) {
+    return '/';
+  }
+
+  const prefix = normRoot === '/' ? '/' : `${normRoot}/`;
+  if (parentDir.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const rel = parentDir.slice(prefix.length).replace(/^\/+|\/+$/g, '');
+    return rel || '/';
+  }
+
+  return parentDir;
+}
+
+/**
+ * Flatten a directory tree into a sorted list of Markdown-only items
+ * annotated with their relative folder paths.
+ */
+export function flattenMarkdownFiles(
+  nodes: FileTreeEntry[],
+  rootPath: string,
+  sortMode: FileSortMode = 'natural'
+): MarkdownPathItem[] {
+  const out: MarkdownPathItem[] = [];
+  const seen = new Set<string>();
+
+  const walk = (items: FileTreeEntry[]) => {
+    for (const item of items) {
+      if (item.isDirectory) {
+        if (item.children && item.children.length > 0) {
+          walk(item.children);
+        }
+        continue;
+      }
+      if (!isMarkdownFile(item.path)) continue;
+      const key = normalizeSlashes(item.path).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const folderPath = computeRelativeFolderPath(rootPath, item.path);
+      const { stem, ext } = splitFileNameAndExt(item.name);
+      const relativePath = folderPath === '/' ? item.name : `${folderPath}/${item.name}`;
+      out.push({
+        name: item.name,
+        stem,
+        ext,
+        fullPath: item.path,
+        folderPath,
+        relativePath,
+        mtimeMs: item.mtimeMs,
+        birthtimeMs: item.birthtimeMs
+      });
+    }
+  };
+
+  walk(nodes);
+
+  out.sort((a, b) => {
+    if (sortMode === 'modified' || sortMode === 'created') {
+      const key = sortMode === 'modified' ? 'mtimeMs' : 'birthtimeMs';
+      const diff = (b[key] ?? 0) - (a[key] ?? 0);
+      if (diff !== 0) return diff;
+    }
+    if (a.folderPath !== b.folderPath) {
+      if (a.folderPath === '/') return -1;
+      if (b.folderPath === '/') return 1;
+      return a.folderPath.localeCompare(b.folderPath, 'ko', { numeric: true });
+    }
+    if (sortMode === 'name') {
+      const x = a.name.toLowerCase();
+      const y = b.name.toLowerCase();
+      return x < y ? -1 : x > y ? 1 : 0;
+    }
+    return a.name.localeCompare(b.name, 'ko', { numeric: true });
+  });
+
+  return out;
+}

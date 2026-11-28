@@ -1,0 +1,55 @@
+# 아키텍처 개요 (Architecture)
+
+이 프로젝트는 **실시간 렌더링 마크다운 뷰어 · 에디터**(데스크톱 앱)로, 외부 에디터 프레임워크(`prosemirror-*`, `markdown-it`) 의존성을 제거하고 **자체 구현 코어 엔진(`src/core/`)** 위에 **CodeMirror 6**, **MathJax 4**, **Electron**을 결합한 구조입니다.
+
+---
+
+## 1. 계층 구조
+
+```text
+src/
+├── core/                         # 자체 구현 제로 의존성 코어 엔진
+│   ├── editor/                   # 불변 문서 트리·선택·트랜잭션·플러그인·뷰 엔진
+│   │   ├── model.ts              # Schema, NodeType, MarkType, Mark, Fragment, DocNode, ResolvedPos
+│   │   ├── selection.ts          # StepMap, Mapping, Selection, TextSelection, NodeSelection
+│   │   ├── transaction.ts        # 가역 Step(Replace/AddMark/RemoveMark/SetNodeMarkup) & Transaction
+│   │   ├── decoration.ts         # Decoration(node, inline, widget) & DecorationSet
+│   │   ├── state.ts              # EditorState, Plugin, PluginKey
+│   │   ├── commands.ts           # keymap, history(undo/redo), list commands, InputRule 엔진
+│   │   ├── tables.ts             # GFM 표 노드·셀 이동(Tab)·행/열·정렬 명령
+│   │   └── view.ts               # EditorView (DOM 재조정, NodeView 수명주기, IME 보호)
+│   └── markdown/                 # 자체 구현 마크다운 파서 & 직렬화기
+│       ├── parser.ts             # CommonMark + GFM + 확장 블록/인라인 파서
+│       └── serializer.ts         # DocNode → 무손실 Markdown 직렬화기
+├── renderer/
+│   ├── editor/
+│   │   ├── schema.ts             # 문서 노드/마크 스키마 정의
+│   │   ├── createEditor.ts       # 에디터 조립, 단축키, 스마트 복사/붙여넣기, 보기 모드
+│   │   ├── markdown/             # 코어 파서/직렬화기 연결부
+│   │   ├── math/mathjaxEngine.ts # MathJax 4 SVG 렌더러 & 캐시
+│   │   ├── nodeviews/            # CodeMirror 6, MathJax 4, Image, TOC, Front Matter, TableToolbar
+│   │   └── plugins/              # imeGuardPlugin, markerRevealPlugin, inputRules, searchPlugin
+│   ├── styles/                   # 테마 변수, 에디터·마커·콜아웃 CSS
+│   └── App.ts                    # 사이드바·다중 탭·찾기/바꾸기·초안 복구·소스 모드 컨트롤러
+├── main/index.ts                 # Electron 메인 프로세스 (한국어 메뉴, 파일/폴더/내보내기 IPC)
+├── preload/index.ts              # contextBridge IPC 브리지
+└── shared/helpGuides.ts          # 내장 한국어 도움말 가이드 4종
+```
+
+---
+
+## 2. 핵심 설계 메커니즘
+
+### 2.1 실시간 인라인 마커 표시/숨김 (`markerRevealPlugin`)
+- 문법 기호(`**`, `*`, `` ` ``, `~~`, `==`, `^`, `~`, `<u>`, `[](url)`, `# `)는 문서 모델(`DocNode`)을 오염시키지 않고 **일시적 `Decoration.widget`(`.pm-md-meta`)** 으로만 렌더링됩니다.
+- `EditorView.posAtDOM()`은 `data-md-widget="true"` 속성을 가진 위젯 DOM 노드를 건너뛰므로, 마커가 보이든 숨겨지든 모델 오프셋과 커서 매핑이 항상 일치합니다.
+
+### 2.2 한글 / CJK IME 조합 보호 (`imeGuardPlugin` + `EditorView`)
+1. `compositionstart` 시 `view.composing = true` 설정 및 현재 블록 텍스트 기준선(`composingBaseline`) 기록.
+2. 조합 중(`composing === true`)에는 `markerRevealPlugin`이 새 `Decoration.widget`을 삽입/제거하지 않고 `DecorationSet.map()`만 수행하며, `EditorView.updateState()`도 DOM 재렌더링을 보류합니다.
+3. `keydown`에서 `event.isComposing || event.keyCode === 229` 이벤트를 가로채지 않습니다.
+4. `compositionend` 시 브라우저가 DOM을 실제로 변경한 경우에만 **최소 접두/접미 차분(minimal diff)** 으로 변경된 텍스트 구간만 패치하여 주변 서식 마크(`**한글**` 등)를 손상 없이 유지합니다.
+
+### 2.3 무손실 Markdown 왕복 및 스마트 클립보드
+- `src/core/markdown/parser.ts`는 YAML 말머리(`---`), `[toc]`, ATX/Setext 제목, GitHub 콜아웃(`> [!NOTE]`), 각주(`[^id]`, `[^id]:`), GFM 표(정렬 + 이스케이프 `\|`), 태스크 목록, 인라인/블록 수식, `<u>`·`^sup^`·`~sub~`·`==highlight==`를 파싱합니다.
+- `createEditor.ts`는 `clipboardTextParser` / `clipboardTextSerializer`를 연결해 마크다운 복사·붙여넣기 시 서식을 보존합니다.
