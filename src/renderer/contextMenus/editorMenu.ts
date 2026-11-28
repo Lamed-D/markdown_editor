@@ -26,12 +26,22 @@ export interface EditorMenuActions {
   setColumnAlign: (align: 'left' | 'center' | 'right' | null) => void;
   insertImage: () => void;
   searchWeb: (text: string) => void;
+  uploadImage: (pos: number, src: string) => void;
+  copyImageToFolder: (pos: number, src: string) => void;
+  moveImage: (pos: number, src: string) => void;
+  saveImageAs: (src: string) => void;
+  /** Copies the clicked diagram / math as a PNG image. */
+  copyGraphic: () => void;
+  /** Saves the clicked diagram / math as PNG or SVG. */
+  saveGraphic: () => void;
 }
 
 export interface EditorMenuContext {
   info: EditorContextInfo;
   payload: Pick<ContextMenuPayload, 'selectionText' | 'misspelledWord' | 'dictionarySuggestions' | 'linkURL'>;
   actions: EditorMenuActions;
+  /** Rendered diagram / math under the pointer (enables copy as image / save as). */
+  graphic?: 'diagram' | 'math' | null;
   /** Current accelerator for a menu label (user overrides included), for display. */
   shortcut: (label: string) => string | undefined;
 }
@@ -77,6 +87,12 @@ function imageGroup(ctx: EditorMenuContext): MenuEntry[] {
     item('이미지 위치 열기', () => actions.revealImage(img.src), { disabled: isWebUrl(img.src) }),
     item('이미지 복사', () => actions.copyImage()),
     item('이미지 경로 복사', () => actions.copyText(displayImagePath(img.src))),
+    item('다른 이름으로 이미지 저장...', () => actions.saveImageAs(img.src)),
+    sep(),
+    item('이미지 폴더로 복사', () => actions.copyImageToFolder(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    item('이미지 이동 / 이름 바꾸기...', () => actions.moveImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    item('이미지 업로드', () => actions.uploadImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    sep(),
     submenu(
       '이미지 확대/축소',
       IMAGE_ZOOM_STEPS.map((z) =>
@@ -97,6 +113,16 @@ function imageGroup(ctx: EditorMenuContext): MenuEntry[] {
   ];
 }
 
+function graphicGroup(ctx: EditorMenuContext): MenuEntry[] {
+  if (!ctx.graphic) return [];
+  const what = ctx.graphic === 'diagram' ? '다이어그램' : '수식';
+  return [
+    item(`${what}을 이미지로 복사`, () => ctx.actions.copyGraphic()),
+    item(`다른 이름으로 ${what} 저장 (PNG / SVG)...`, () => ctx.actions.saveGraphic()),
+    sep()
+  ];
+}
+
 function copyPasteAsMenu(ctx: EditorMenuContext): MenuEntry {
   const { info, actions, shortcut } = ctx;
   const entries: MenuEntry[] = [
@@ -108,6 +134,9 @@ function copyPasteAsMenu(ctx: EditorMenuContext): MenuEntry {
   ];
   if (info.inMath) {
     entries.push(sep(), item('MathML로 복사', () => actions.action('copyMathML')), item('TeX로 복사', () => actions.action('copyTeX')));
+  }
+  if (ctx.graphic) {
+    entries.push(sep(), item('이미지로 복사', () => actions.copyGraphic()));
   }
   entries.push(
     sep(),
@@ -144,6 +173,7 @@ function tableMenu(ctx: EditorMenuContext): MenuEntry[] {
         item('행 삭제', () => f('table:deleteRow'), { shortcut: ctx.shortcut('행 삭제') }),
         item('열 삭제', () => f('table:deleteCol')),
         sep(),
+        item('표 소스 정렬', () => f('table:togglePretty'), { checked: ctx.info.tablePretty }),
         item('표 복사 (마크다운)', () => ctx.actions.action('copyTable')),
         item('표 삭제', () => f('table:deleteTable'), { danger: true })
       ],
@@ -219,7 +249,7 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
   const sel = info.hasSelection;
   const ro = info.readOnly;
   const has = (mark: string) => info.marks.includes(mark);
-  const entries: MenuEntry[] = [...spellingGroup(ctx), ...linkGroup(ctx), ...imageGroup(ctx)];
+  const entries: MenuEntry[] = [...spellingGroup(ctx), ...linkGroup(ctx), ...imageGroup(ctx), ...graphicGroup(ctx)];
 
   entries.push(
     icons([

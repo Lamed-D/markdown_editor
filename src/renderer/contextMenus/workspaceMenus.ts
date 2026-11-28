@@ -134,6 +134,7 @@ export interface TabMenuContext {
     copyPath: (path: string) => void;
     reveal: (path: string) => void;
     rename: (id: string) => void;
+    saveAs: (id: string) => void;
     newTab: () => void;
     reopenClosed: () => void;
   };
@@ -155,6 +156,8 @@ export function buildTabMenu(ctx: TabMenuContext): MenuEntry[] {
           sep()
         ]
       : []),
+    item('다른 이름으로 저장...', () => actions.saveAs(tab.id), { shortcut: 'Ctrl+Shift+S' }),
+    sep(),
     item('새 탭', () => actions.newTab(), { shortcut: 'Ctrl+T' }),
     item('닫은 탭 다시 열기', () => actions.reopenClosed(), { shortcut: 'Ctrl+Shift+T', disabled: !ctx.canReopenClosed })
   ];

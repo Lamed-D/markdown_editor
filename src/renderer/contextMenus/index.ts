@@ -8,6 +8,7 @@
 import type { ContextMenuPayload } from '../../preload/index';
 import type { FileViewMode } from '../../shared/fileView';
 import type { MarkdownEditorController } from '../editor/createEditor';
+import { findGraphic, toStandaloneSvg } from '../editor/graphicExport';
 import { setColumnAlign } from '../editor/nodeviews/tableToolbar';
 import { showPromptDialog } from '../promptDialog';
 import { openMenu, type MenuEntry } from '../ui/menu';
@@ -41,6 +42,7 @@ export interface ContextMenuHost {
   getTabs: () => { id: string; filePath: string | null; title: string }[];
   switchToTab: (id: string) => void;
   closeTab: (id: string) => void;
+  saveTabAs: (id: string) => void;
   newTab: () => void;
   canReopenClosed: () => boolean;
   // outline
@@ -77,11 +79,42 @@ export function installContextMenus(host: ContextMenuHost): void {
     const { editor } = host;
     editor.placeCursorAtCoords(payload.x, payload.y);
     const info = editor.getContextInfo(target);
+    const graphic = findGraphic(target);
+    const setImageSrc = (pos: number, src: string) => editor.setImageAttrs(pos, { src });
+    const reportError = (title: string, res: { error?: string } | null | undefined) => {
+      if (res?.error) host.notify(title, res.error);
+    };
     return buildEditorMenu({
       info,
       payload,
       shortcut,
+      graphic: graphic?.kind ?? null,
       actions: {
+        uploadImage: async (pos, src) => {
+          const res = await api()?.uploadImage({ src });
+          if (res?.url) setImageSrc(pos, res.url);
+          else reportError('이미지 업로드', res);
+        },
+        copyImageToFolder: async (pos, src) => {
+          const res = await api()?.copyImageToFolder({ src });
+          if (res?.src) setImageSrc(pos, res.src);
+          else host.notify('이미지 복사', '이미지를 복사하지 못했습니다.');
+        },
+        moveImage: async (pos, src) => {
+          const res = await api()?.moveImage(src);
+          if (res?.src) setImageSrc(pos, res.src);
+          else reportError('이미지 이동', res);
+        },
+        saveImageAs: async (src) => reportError('이미지 저장', await api()?.saveImageAs(src)),
+        copyGraphic: async () => {
+          if (!graphic) return;
+          reportError('이미지로 복사', await api()?.copyGraphicAsImage(toStandaloneSvg(graphic.svg)));
+        },
+        saveGraphic: async () => {
+          if (!graphic) return;
+          const name = graphic.kind === 'diagram' ? 'diagram.png' : 'math.png';
+          reportError('다른 이름으로 저장', await api()?.saveGraphicAs({ ...toStandaloneSvg(graphic.svg), defaultName: name }));
+        },
         native: (cmd) => void api()?.nativeEdit(cmd),
         format: host.dispatchFormat,
         action: (name, arg) => void host.dispatchAction(name, arg),
@@ -240,6 +273,7 @@ export function installContextMenus(host: ContextMenuHost): void {
           host.switchToTab(id);
           void host.dispatchAction('rename');
         },
+        saveAs: host.saveTabAs,
         newTab: host.newTab,
         reopenClosed: () => void host.dispatchAction('reopenClosed')
       }

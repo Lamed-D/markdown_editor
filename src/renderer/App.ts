@@ -1335,7 +1335,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.2)');
+      window.alert('실시간 렌더링 마크다운 뷰어 · 에디터 (v0.1.3)');
     }
   });
 
@@ -2631,6 +2631,12 @@ function bootstrap(): void {
     getTabs: () => tabs.map((t) => ({ id: t.id, filePath: t.filePath, title: t.title })),
     switchToTab,
     closeTab,
+    saveTabAs: (id) => {
+      const t = tabs.find((x) => x.id === id);
+      if (!t) return;
+      if (t.id !== activeTabId) switchToTab(t.id);
+      void saveTab(getActiveTab(), true);
+    },
     newTab: () => openInTab({ title: '제목 없음.md', filePath: null, content: '' }),
     canReopenClosed: () => closedTabs.length > 0,
     getHeadings: () => editor.getHeadings(),

@@ -4,6 +4,7 @@
  */
 
 import { DocNode, Mark } from '../editor/model';
+import { displayWidth, padToWidth } from './textWidth';
 
 export interface SerializeOptions {
   tightLists?: boolean;
@@ -403,6 +404,24 @@ export class MarkdownSerializerState {
         });
         if (rows.length === 0) break;
         const header = rows[0];
+        if (node.attrs.pretty) {
+          // Aligned source: every column padded to its widest cell (wide CJK chars = 2 columns)
+          const widths = header.map((_, c) => Math.max(3, ...rows.map((row) => displayWidth(row[c] ?? ''))));
+          const line = (cells: string[]) =>
+            `| ${widths.map((w, c) => padToWidth(cells[c] ?? '', w, aligns[c] ?? null)).join(' | ')} |\n`;
+          this.write(line(header));
+          const sepCells = widths.map((w, c) => {
+            const a = aligns[c];
+            if (a === 'left') return `:${'-'.repeat(w - 1)}`;
+            if (a === 'center') return `:${'-'.repeat(w - 2)}:`;
+            if (a === 'right') return `${'-'.repeat(w - 1)}:`;
+            return '-'.repeat(w);
+          });
+          this.write(`| ${sepCells.join(' | ')} |\n`);
+          for (let r = 1; r < rows.length; r++) this.write(line(rows[r]));
+          this.closeBlock(node);
+          break;
+        }
         this.write(`| ${header.join(' | ')} |\n`);
         const sep = header.map((_, i) => {
           const a = aligns[i];

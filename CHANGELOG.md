@@ -5,6 +5,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-28
+
+### Tables
+- "표 소스 정렬" (Paragraph → Table menu and the table context menu): writes the table's Markdown source with padded, aligned columns. Column widths count Hangul/CJK as two columns, and alignment markers (`:---`, `---:`, `:---:`) are respected. Tables that are already aligned in the source stay aligned after editing.
+
+### Images
+- Image context menu: save image as (local copy, data URI or web download), copy image to the image folder, move / rename the image file (the Markdown path is updated), and upload with the configured uploader.
+
+### Diagrams and math
+- Right-click a mermaid / sequence / flowchart diagram or a math expression to copy it as an image (PNG on the clipboard) or save it as PNG or SVG. Rendering happens in an offscreen window, so diagrams with HTML labels export correctly.
+
+### Tabs
+- Tab context menu: "다른 이름으로 저장...".
+
+### Internal
+- GitHub Actions use `actions/checkout@v5` / `actions/setup-node@v5` (Node 24).
+- Tests for table alignment, the new menu items and SVG export.
+
 ## [0.1.2] - 2026-11-28
 
 ### Sidebar

@@ -140,6 +140,8 @@ export interface EditorContextInfo {
   blockType: string;
   headingLevel: number;
   inTable: boolean;
+  /** Table around the caret is serialized with aligned columns. */
+  tablePretty: boolean;
   inCodeBlock: boolean;
   inMath: boolean;
   inList: boolean;
@@ -905,6 +907,15 @@ export function createMarkdownEditor(
         deleteColumn(view.state, view.dispatch);
       } else if (command === 'table:deleteTable') {
         deleteTable(view.state, view.dispatch);
+      } else if (command === 'table:togglePretty') {
+        // Toggle aligned (padded) Markdown source for the table holding the caret
+        for (let d = $from.depth; d > 0; d--) {
+          const node = $from.node(d);
+          if (node.type.name === 'table') {
+            view.dispatch(view.state.tr.setNodeMarkup($from.before(d), undefined, { ...node.attrs, pretty: !node.attrs.pretty }));
+            break;
+          }
+        }
       } else if (command === 'horizontal_rule') {
         const hr = editorSchema.nodes.horizontal_rule.create();
         const p = editorSchema.nodes.paragraph.create();
@@ -1172,6 +1183,10 @@ export function createMarkdownEditor(
         blockType: blockName,
         headingLevel: !blockHit && $from.parent.type.name === 'heading' ? Number($from.parent.attrs.level) : 0,
         inTable: has('table'),
+        tablePretty: (() => {
+          const t = ancestors.find((x) => x.name === 'table');
+          return t ? Boolean(state.doc.resolve(t.pos).nodeAfter?.attrs.pretty) : false;
+        })(),
         inCodeBlock: blockName === 'code_block' || has('code_block'),
         inMath: blockName === 'math_block' || Boolean(target?.closest('.pm-inline-math')),
         inList: Boolean(listAncestor),

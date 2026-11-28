@@ -131,6 +131,19 @@ export interface EditorAPI {
   renamePath: (filePath: string, newName: string) => Promise<{ filePath?: string; error?: string }>;
   duplicatePath: (filePath: string) => Promise<{ filePath?: string; error?: string }>;
   openFileInNewWindow: (filePath: string) => Promise<void>;
+  // ---- Image / graphic file actions ----
+  moveImage: (src: string) => Promise<{ src?: string; absPath?: string; error?: string } | null>;
+  saveImageAs: (src: string) => Promise<{ filePath?: string; error?: string } | null>;
+  copyGraphicAsImage: (payload: GraphicExport) => Promise<{ ok?: boolean; error?: string }>;
+  saveGraphicAs: (payload: GraphicExport & { defaultName?: string }) => Promise<{ filePath?: string; error?: string } | null>;
+}
+
+/** A standalone SVG (diagram / math) with its CSS pixel size, for copy-as-image / save-as. */
+export interface GraphicExport {
+  svg: string;
+  width: number;
+  height: number;
+  background?: string;
 }
 
 const api: EditorAPI = {
@@ -252,7 +265,11 @@ const api: EditorAPI = {
   createFolder: (parentPath, name) => ipcRenderer.invoke('folder:createDir', { parentPath, name }),
   renamePath: (filePath, newName) => ipcRenderer.invoke('file:renamePath', { filePath, newName }),
   duplicatePath: (filePath) => ipcRenderer.invoke('file:duplicatePath', filePath),
-  openFileInNewWindow: (filePath) => ipcRenderer.invoke('window:openFile', filePath)
+  openFileInNewWindow: (filePath) => ipcRenderer.invoke('window:openFile', filePath),
+  moveImage: (src) => ipcRenderer.invoke('image:moveTo', src),
+  saveImageAs: (src) => ipcRenderer.invoke('image:saveAs', src),
+  copyGraphicAsImage: (payload) => ipcRenderer.invoke('graphic:copyImage', payload),
+  saveGraphicAs: (payload) => ipcRenderer.invoke('graphic:saveAs', payload)
 };
 
 contextBridge.exposeInMainWorld('editorAPI', api);

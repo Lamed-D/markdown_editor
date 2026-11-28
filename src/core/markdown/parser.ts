@@ -8,6 +8,7 @@
  */
 
 import { DocNode, Fragment, Mark, Schema } from '../editor/model';
+import { displayWidth } from './textWidth';
 
 const CALLOUT_TAG_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+([\s\S]*))?$/i;
 
@@ -869,7 +870,10 @@ function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean)
           );
           j++;
         }
-        blocks.push(schema.nodes.table.create(null, rows));
+        // Source whose rows all have the same display width was written aligned: keep it that way
+        const srcWidths = lines.slice(i, j).map((l) => displayWidth(l.trimEnd()));
+        const pretty = j - i >= 3 && srcWidths.every((w) => w === srcWidths[0]);
+        blocks.push(schema.nodes.table.create(pretty ? { pretty: true } : null, rows));
         i = j;
         continue;
       }

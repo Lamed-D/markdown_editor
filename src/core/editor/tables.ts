@@ -71,6 +71,8 @@ export function tableNodes(options: TableNodesOptions): Record<string, NodeSpec>
   return {
     table: {
       content: 'table_row+',
+      // `pretty`: serialize with padded, aligned columns ("표 소스 정렬")
+      attrs: { pretty: { default: false } },
       group: options.tableGroup,
       tableRole: 'table',
       isolating: true,

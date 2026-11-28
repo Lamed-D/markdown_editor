@@ -48,6 +48,7 @@ const baseInfo = (over: Partial<EditorContextInfo> = {}): EditorContextInfo => (
   blockType: 'paragraph',
   headingLevel: 0,
   inTable: false,
+  tablePretty: false,
   inCodeBlock: false,
   inMath: false,
   inList: false,
@@ -76,7 +77,13 @@ function makeActions(): EditorMenuActions {
     deleteBlock: vi.fn(),
     setColumnAlign: vi.fn(),
     insertImage: vi.fn(),
-    searchWeb: vi.fn()
+    searchWeb: vi.fn(),
+    uploadImage: vi.fn(),
+    copyImageToFolder: vi.fn(),
+    moveImage: vi.fn(),
+    saveImageAs: vi.fn(),
+    copyGraphic: vi.fn(),
+    saveGraphic: vi.fn()
   };
 }
 
@@ -245,6 +252,7 @@ describe('workspace context menus', () => {
       copyPath: vi.fn(),
       reveal: vi.fn(),
       rename: vi.fn(),
+      saveAs: vi.fn(),
       newTab: vi.fn(),
       reopenClosed: vi.fn()
     };
@@ -342,5 +350,65 @@ describe('editor context info and block operations', () => {
     expect(editor.getMarkdown()).toMatch(/<img[^>]*zoom:\s*50%/);
     editor.deleteImageAt(imgPos);
     expect(editor.getMarkdown()).not.toContain('a.png');
+  });
+});
+
+describe('0.1.3: table source alignment, image and graphic actions', () => {
+  it('aligns table source (wide Hangul = 2 columns) and keeps aligned tables aligned', async () => {
+    const { displayWidth } = await import('../src/core/markdown/textWidth');
+    expect(displayWidth('한글ab')).toBe(6);
+
+    const editor = makeEditor('| 이름 | 값 |\n| :-- | --: |\n| 사과 | 1000 |\n| b | 2 |\n');
+    placeCursor(editor, '사과');
+    expect(editor.getContextInfo().tablePretty).toBe(false);
+    editor.applyFormatCommand('table:togglePretty');
+    expect(editor.getContextInfo().tablePretty).toBe(true);
+    const md = editor.getMarkdown();
+    const lines = md.trim().split('\n');
+    expect(lines).toEqual(['| 이름 |   값 |', '| :--- | ---: |', '| 사과 | 1000 |', '| b    |    2 |']);
+    expect(new Set(lines.map((l) => displayWidth(l))).size).toBe(1);
+
+    // Re-opening aligned source keeps it aligned after edits
+    const again = makeEditor(md);
+    placeCursor(again, '사과');
+    expect(again.getContextInfo().tablePretty).toBe(true);
+    expect(again.getMarkdown()).toBe(md);
+  });
+
+  it('offers image file actions and table alignment in the menu', () => {
+    const img = labels(buildEditorMenu(ctx({ image: { pos: 1, src: 'img/a.png', zoom: null, useHtml: false } })));
+    expect(img).toEqual(expect.arrayContaining(['다른 이름으로 이미지 저장...', '이미지 폴더로 복사', '이미지 이동 / 이름 바꾸기...', '이미지 업로드']));
+    const web = buildEditorMenu(ctx({ image: { pos: 1, src: 'https://x/a.png', zoom: null, useHtml: false } }));
+    const move = findItem(web, '이미지 이동 / 이름 바꾸기...');
+    expect(move?.type === 'item' && move.disabled).toBe(true);
+
+    const pretty = findItem(buildEditorMenu(ctx({ inTable: true, tablePretty: true })), '표 소스 정렬');
+    expect(pretty?.type === 'item' && pretty.checked).toBe(true);
+  });
+
+  it('offers copy as image / save as on diagrams and math', () => {
+    const c = ctx();
+    c.graphic = 'diagram';
+    const entries = buildEditorMenu(c);
+    expect(labels(entries).slice(0, 2)).toEqual(['다이어그램을 이미지로 복사', '다른 이름으로 다이어그램 저장 (PNG / SVG)...']);
+    const first = entries[0];
+    if (first.type === 'item') first.run();
+    expect(c.actions.copyGraphic).toHaveBeenCalled();
+    expect(labels(buildEditorMenu(ctx())).some((l) => l.includes('이미지로 복사'))).toBe(false);
+  });
+
+  it('builds a standalone SVG for export', async () => {
+    const { toStandaloneSvg, findGraphic } = await import('../src/renderer/editor/graphicExport');
+    const host = document.createElement('div');
+    host.className = 'pm-math-block';
+    host.innerHTML = '<svg viewBox="0 0 10 10"><path fill="currentColor" d="M0 0h10v10z"/></svg>';
+    document.body.appendChild(host);
+    const svg = host.querySelector('svg') as SVGSVGElement;
+    svg.getBoundingClientRect = () => ({ width: 40, height: 20, top: 0, left: 0, right: 40, bottom: 20, x: 0, y: 0, toJSON: () => ({}) });
+    expect(findGraphic(svg.querySelector('path'))?.kind).toBe('math');
+    const out = toStandaloneSvg(svg);
+    expect(out.width).toBe(40);
+    expect(out.svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(out.svg).not.toContain('currentColor');
   });
 });

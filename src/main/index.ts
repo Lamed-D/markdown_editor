@@ -5,7 +5,7 @@
  * and Help Guide windows.
  */
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
 import { exec, execFile } from 'child_process';
 import { existsSync, watch, type FSWatcher } from 'fs';
 import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises';
@@ -1111,6 +1111,7 @@ function buildMenu(): void {
             }),
             { label: '열 삭제', click: () => sendMenuAction('menu:format', 'table:deleteCol') },
             { type: 'separator' },
+            { label: '표 소스 정렬', click: () => sendMenuAction('menu:format', 'table:togglePretty') },
             { label: '표 복사 (마크다운)', click: () => sendAction('copyTable') },
             { label: '표 삭제', click: () => sendMenuAction('menu:format', 'table:deleteTable') }
           ]
@@ -1681,6 +1682,170 @@ ipcMain.handle(
     }
   }
 );
+
+/** Absolute file path of an image `src` as written in the document (relative to the active file). */
+function resolveDocImagePath(evt: Electron.IpcMainInvokeEvent, rawSrc: string): { absPath: string; baseDir: string; activeFile: string | null } {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
+  const baseDir = activeFile ? dirname(activeFile) : process.cwd();
+  let src = rawSrc.trim().replace(/^<|>$/g, '');
+  const local = /[?&]path=([^&]+)/.exec(src);
+  if (/^mdlocal:/i.test(src) && local) return { absPath: decodeURIComponent(local[1]), baseDir, activeFile };
+  if (/^file:/i.test(src)) {
+    try {
+      src = decodeURIComponent(new URL(src).pathname.replace(/^\/([a-zA-Z]:)/, '$1'));
+    } catch {
+      src = src.replace(/^file:\/\/\/?/i, '');
+    }
+  } else {
+    try {
+      src = decodeURIComponent(src);
+    } catch {
+      // keep raw
+    }
+  }
+  return { absPath: isAbsolute(src) ? src : resolve(baseDir, src), baseDir, activeFile };
+}
+
+/** Markdown `src` for an absolute image path, honouring the "relative path" image setting. */
+function toDocImageSrc(absPath: string, baseDir: string, activeFile: string | null): string {
+  return activeFile && cachedSettings.imageUseRelativePath ? relative(baseDir, absPath).replace(/\\/g, '/') : absPath;
+}
+
+const IMAGE_FILTERS = [{ name: '이미지 파일', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
+
+ipcMain.handle('image:moveTo', async (evt, rawSrc: string) => {
+  if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return { error: '웹 이미지는 이동할 수 없습니다.' };
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const { absPath, baseDir, activeFile } = resolveDocImagePath(evt, rawSrc);
+  if (!existsSync(absPath)) return { error: `이미지 파일을 찾을 수 없습니다: ${absPath}` };
+  const opts: Electron.SaveDialogOptions = { title: '이미지 이동 / 이름 바꾸기', defaultPath: absPath, filters: IMAGE_FILTERS };
+  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (res.canceled || !res.filePath) return null;
+  let target = res.filePath;
+  if (!extname(target)) target += extname(absPath);
+  if (resolve(target) === resolve(absPath)) return null;
+  try {
+    await mkdir(dirname(target), { recursive: true });
+    try {
+      await rename(absPath, target);
+    } catch {
+      await copyFile(absPath, target);
+      await unlink(absPath);
+    }
+    return { src: toDocImageSrc(target, baseDir, activeFile), absPath: target };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('image:saveAs', async (evt, rawSrc: string) => {
+  if (!rawSrc) return null;
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const isWeb = /^https?:/i.test(rawSrc);
+  const isData = /^data:image\//i.test(rawSrc);
+  const local = isWeb || isData ? null : resolveDocImagePath(evt, rawSrc);
+  let defaultName = 'image.png';
+  if (local) defaultName = basename(local.absPath);
+  else if (isWeb) defaultName = basename(new URL(rawSrc).pathname) || 'image.png';
+  const opts: Electron.SaveDialogOptions = {
+    title: '다른 이름으로 이미지 저장',
+    defaultPath: join(app.getPath('pictures'), defaultName),
+    filters: IMAGE_FILTERS
+  };
+  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (res.canceled || !res.filePath) return null;
+  try {
+    if (local) {
+      await copyFile(local.absPath, res.filePath);
+    } else if (isData) {
+      const m = /^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/.exec(rawSrc);
+      if (!m) return { error: '이미지 데이터를 읽을 수 없습니다.' };
+      await writeFile(res.filePath, Buffer.from(m[1], 'base64'));
+    } else {
+      const resp = await net.fetch(rawSrc);
+      if (!resp.ok) return { error: `다운로드 실패: HTTP ${resp.status}` };
+      await writeFile(res.filePath, Buffer.from(await resp.arrayBuffer()));
+    }
+    return { filePath: res.filePath };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+interface GraphicPayload {
+  svg: string;
+  width: number;
+  height: number;
+  background?: string;
+  defaultName?: string;
+}
+
+/**
+ * Rasterizes an SVG (diagram / math) in a hidden offscreen window. Chromium refuses to export a
+ * canvas that drew SVG with <foreignObject> (mermaid HTML labels), but capturing a page works.
+ */
+async function renderSvgToImage(payload: GraphicPayload, scale = 2): Promise<Electron.NativeImage> {
+  const w = Math.max(1, Math.ceil(payload.width * scale));
+  const h = Math.max(1, Math.ceil(payload.height * scale));
+  const win = new BrowserWindow({
+    show: false,
+    width: w,
+    height: h,
+    useContentSize: true,
+    frame: false,
+    webPreferences: { offscreen: true, javascript: false, sandbox: true }
+  });
+  try {
+    const bg = payload.background || 'transparent';
+    const html =
+      `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:${bg}}` +
+      `svg{display:block;width:${w}px!important;height:${h}px!important;max-width:none!important}</style></head>` +
+      `<body>${payload.svg}</body></html>`;
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await new Promise((r) => setTimeout(r, 120));
+    return await win.webContents.capturePage({ x: 0, y: 0, width: w, height: h });
+  } finally {
+    win.destroy();
+  }
+}
+
+ipcMain.handle('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
+  try {
+    const img = await renderSvgToImage(payload);
+    if (img.isEmpty()) return { error: '이미지를 만들 수 없습니다.' };
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
+    return { ok: true };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('graphic:saveAs', async (evt, payload: GraphicPayload) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const opts: Electron.SaveDialogOptions = {
+    title: '다른 이름으로 저장',
+    defaultPath: join(app.getPath('pictures'), payload.defaultName || 'diagram.png'),
+    filters: [
+      { name: 'PNG 이미지', extensions: ['png'] },
+      { name: 'SVG 벡터 이미지', extensions: ['svg'] }
+    ]
+  };
+  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (res.canceled || !res.filePath) return null;
+  try {
+    if (/\.svg$/i.test(res.filePath)) {
+      await writeFile(res.filePath, `<?xml version="1.0" encoding="UTF-8"?>\n${payload.svg}`, 'utf8');
+    } else {
+      const img = await renderSvgToImage(payload);
+      const target = extname(res.filePath) ? res.filePath : `${res.filePath}.png`;
+      await writeFile(target, img.toPNG());
+    }
+    return { filePath: res.filePath };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+});
 
 ipcMain.handle('image:reveal', async (evt, rawSrc: string) => {
   if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return;
