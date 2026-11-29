@@ -38,7 +38,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [4/4] Building installer and portable exe (first run downloads build tools)...
+echo [4/4] Building installer, portable exe and zip (first run downloads build tools)...
 call npm run dist
 if errorlevel 1 (
   echo [FAIL] exe build failed. See docs\BUILD.md - "Troubleshooting".
@@ -48,7 +48,7 @@ if errorlevel 1 (
 
 echo.
 echo [OK] Done. Output files:
-dir /b "dist\*.exe"
+dir /b "dist\*.exe" "dist\*.zip"
 start "" "%~dp0dist"
 if /i "%~1" NEQ "--no-pause" pause
 endlocal

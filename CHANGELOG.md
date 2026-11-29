@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-29
+
+### Code blocks
+- ` ```text ` / ` ```plaintext ` blocks were highlighted as LaTeX (the fuzzy language match found `tex` inside `text`), so brackets and the first number in `[0.5, ...]` were coloured. Plain-text info strings (`text`, `plaintext`, `txt`, `plain`, `none`, `output`, ...) now get no highlighting, and an alias is only matched as a whole word.
+- File-extension info strings such as ` ```py ` now resolve to their language (Python).
+
+### Build
+- New zip build: `npm run dist:zip` writes `dist/MarkdownEditor-<version>-win-x64.zip`. Extract it anywhere and run `MarkdownEditor.exe` — no installation, and unlike the portable exe it does not unpack itself to a temp folder on every start. File associations are not registered.
+- `npm run dist` (and `build-exe.bat`) now builds the installer, the portable exe and the zip.
+- The release workflow publishes the zip alongside the Setup / Portable exe.
+
 ## [0.1.3] - 2026-11-28
 
 ### Tables

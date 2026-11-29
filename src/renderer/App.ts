@@ -1369,7 +1369,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert(t('app.about', { version: '0.1.4' }));
+      window.alert(t('app.about', { version: '0.1.5' }));
     }
   });
 

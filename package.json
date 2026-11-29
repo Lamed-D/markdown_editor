@@ -1,6 +1,6 @@
 {
   "name": "markdown-editor",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "MIT",
   "description": "Live-rendering Markdown viewer & editor for the desktop, powered by a self-implemented document/Markdown core, CodeMirror 6, MathJax 4, mermaid and Electron",
   "keywords": [
@@ -22,9 +22,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "icon": "node build/make-icon.mjs",
-    "dist": "electron-vite build && electron-builder --win nsis portable --x64",
+    "dist": "electron-vite build && electron-builder --win nsis portable zip --x64",
     "dist:installer": "electron-vite build && electron-builder --win nsis --x64",
     "dist:portable": "electron-vite build && electron-builder --win portable --x64",
+    "dist:zip": "electron-vite build && electron-builder --win zip --x64",
     "dist:dir": "electron-vite build && electron-builder --win dir --x64"
   },
   "devDependencies": {

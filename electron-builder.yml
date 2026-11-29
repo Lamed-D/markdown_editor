@@ -1,6 +1,6 @@
-# electron-builder configuration — Windows installer (NSIS) + portable exe.
-# Usage: npm run dist          (both)
-#        npm run dist:installer / dist:portable / dist:dir
+# electron-builder configuration — Windows installer (NSIS) + portable exe + zip.
+# Usage: npm run dist          (all)
+#        npm run dist:installer / dist:portable / dist:zip / dist:dir
 # Output: dist/   — see docs/BUILD.md for details.
 
 appId: io.github.markdown-editor
@@ -48,6 +48,10 @@ win:
       arch: [x64]
     - target: portable
       arch: [x64]
+    - target: zip
+      arch: [x64]
+  # Name for the zip (extract anywhere and run MarkdownEditor.exe); nsis/portable set their own below.
+  artifactName: ${productName}-${version}-win-x64.${ext}
   # Unsigned builds by default; see docs/BUILD.md → "코드 서명"
   signAndEditExecutable: true
 

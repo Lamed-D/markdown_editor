@@ -6,7 +6,7 @@
 
 import { t } from '../../../shared/i18n';
 import { defaultKeymap, indentSelection, indentWithTab } from '@codemirror/commands';
-import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { Compartment, EditorState as CMState } from '@codemirror/state';
 import { EditorView as CMView, keymap as cmKeymap } from '@codemirror/view';
@@ -20,6 +20,7 @@ import {
   TextSelection
 } from '../../../core/editor';
 import { isDarkThemeActive, isDiagramLanguage, renderDiagramToSvg } from '../diagrams/diagramRenderer';
+import { resolveCodeLanguage } from '../codeLanguage';
 
 /** Dispatched on `window` by the app whenever the theme changes so diagrams re-render. */
 export const THEME_CHANGED_EVENT = 'md-editor-theme-changed';
@@ -257,7 +258,7 @@ export class CodeBlockView implements NodeView {
       this.cm.dispatch({ effects: this.langCompartment.reconfigure([]) });
       return;
     }
-    const found = LanguageDescription.matchLanguageName(languages, lang, true);
+    const found = resolveCodeLanguage(languages, lang);
     if (!found) {
       this.cm.dispatch({ effects: this.langCompartment.reconfigure([]) });
       return;

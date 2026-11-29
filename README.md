@@ -82,9 +82,10 @@ npm run build
 **`build-exe.bat`을 더블 클릭**하면 의존성 설치 → 타입 검사 → 테스트 → exe 빌드까지 한 번에 진행하고 `dist` 폴더를 열어 줍니다.
 
 ```bash
-npm run dist            # 설치 파일 + 포터블 exe
+npm run dist            # 설치 파일 + 포터블 exe + zip
 npm run dist:installer  # 설치 파일만  → dist/MarkdownEditor-Setup-<버전>.exe
 npm run dist:portable   # 포터블만     → dist/MarkdownEditor-Portable-<버전>.exe
+npm run dist:zip        # zip만 (압축 풀고 실행) → dist/MarkdownEditor-<버전>-win-x64.zip
 npm run dist:dir        # 설치하지 않은 폴더만 (빠른 확인용) → dist/win-unpacked/
 ```
 

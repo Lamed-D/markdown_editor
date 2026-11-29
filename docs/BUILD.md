@@ -38,16 +38,17 @@
 # 1) 의존성 설치 (처음 한 번)
 npm install
 
-# 2) 설치 파일 + 포터블 exe 둘 다 만들기
+# 2) 설치 파일 + 포터블 exe + zip 모두 만들기
 npm run dist
 
 # 하나만 만들고 싶을 때
 npm run dist:installer   # 설치 파일만
 npm run dist:portable    # 포터블 exe만
+npm run dist:zip         # zip만 (압축을 풀어서 실행)
 npm run dist:dir         # 설치하지 않은 앱 폴더만 (가장 빠름, 동작 확인용)
 ```
 
-`npm run dist`는 내부적으로 `electron-vite build`(소스 → `out/`)를 실행한 뒤 `electron-builder --win nsis portable --x64`를 실행합니다.
+`npm run dist`는 내부적으로 `electron-vite build`(소스 → `out/`)를 실행한 뒤 `electron-builder --win nsis portable zip --x64`를 실행합니다.
 
 ---
 
@@ -57,6 +58,7 @@ npm run dist:dir         # 설치하지 않은 앱 폴더만 (가장 빠름, 동
 | :--- | :--- |
 | `MarkdownEditor-Setup-<버전>.exe` | **설치 파일.** 설치 경로를 고를 수 있고, 바탕화면과 시작 메뉴에 바로 가기를 만들며, `.md` / `.markdown` 파일을 이 앱과 연결합니다. 제어판의 "앱 및 기능"에서 제거할 수 있습니다. |
 | `MarkdownEditor-Portable-<버전>.exe` | **포터블 exe.** 설치 없이 바로 실행됩니다. USB 등에 넣어 다닐 수 있습니다. 파일 연결은 등록하지 않습니다. |
+| `MarkdownEditor-<버전>-win-x64.zip` | **zip 압축본.** 원하는 폴더에 압축을 풀고 `MarkdownEditor.exe`를 실행합니다. 설치가 필요 없고, 포터블 exe와 달리 실행할 때마다 임시 폴더에 풀지 않아 시작이 빠릅니다. 파일 연결은 등록하지 않습니다. |
 | `win-unpacked\MarkdownEditor.exe` | 압축하지 않은 앱 폴더. 빌드 결과를 빠르게 확인할 때 씁니다. |
 | `*.blockmap`, `builder-debug.yml` 등 | 빌드 부산물. 배포할 필요 없습니다. |
 
