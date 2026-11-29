@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { EditorView as CMView } from '@codemirror/view';
+import { setLocale } from '../src/shared/i18n';
+import type { MenuItemEntry, MenuSubmenuEntry } from '../src/renderer/ui/menu';
 import { TextSelection } from '../src/core/editor';
 import {
   blockToMarkdown,
@@ -79,6 +82,102 @@ describe('block source editing', () => {
   });
 });
 
+describe('double-click opens the source of elements a single click cannot edit', () => {
+  const dblclick = (el: Element | null) => {
+    expect(el).not.toBeNull();
+    el!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  };
+  const panelText = () =>
+    [...document.querySelectorAll('.pm-block-source .cm-line')].map((l) => l.textContent).join('\n');
+  const setPanelText = (text: string) => {
+    const cmDom = document.querySelector('.pm-block-source .cm-editor') as HTMLElement;
+    const cm = CMView.findFromDOM(cmDom)!;
+    cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: text } });
+  };
+
+  it('image: edits the full source including the title', () => {
+    const editor = mount('앞 ![그림](a.png "제목") 뒤');
+    dblclick(document.querySelector('.pm-image img'));
+    expect(isBlockSourceEditorOpen()).toBe(true);
+    expect(panelText()).toBe('![그림](a.png "제목")');
+    setPanelText('![그림](b.png "새 제목")');
+    closeBlockSourceEditor(true);
+    expect(editor.getMarkdown()).toBe('앞 ![그림](b.png "새 제목") 뒤');
+    editor.runAction('undo');
+    expect(editor.getMarkdown()).toBe('앞 ![그림](a.png "제목") 뒤');
+  });
+
+  it('footnote reference: edits its label', () => {
+    const editor = mount('본문[^1] 끝\n\n[^1]: 각주');
+    dblclick(document.querySelector('.pm-footnote-ref'));
+    expect(panelText()).toBe('[^1]');
+    setPanelText('[^note]');
+    closeBlockSourceEditor(true);
+    expect(editor.getMarkdown()).toContain('본문[^note] 끝');
+  });
+
+  it('callout kind bar: edits the whole callout', () => {
+    const editor = mount('> [!NOTE]\n> 알림 내용');
+    dblclick(document.querySelector('.pm-callout-title'));
+    expect(panelText()).toBe('> [!NOTE]\n> 알림 내용');
+    setPanelText('> [!TIP]\n> 알림 내용');
+    closeBlockSourceEditor(true);
+    expect(editor.view.state.doc.firstChild?.attrs.kind).toBe('TIP');
+  });
+
+  it('closes and applies when clicking outside the panel; Escape still cancels', async () => {
+    const editor = mount('---\n\n문단');
+    dblclick(document.querySelector('.pm-hr'));
+    expect(isBlockSourceEditorOpen()).toBe(true);
+    // A click inside the panel keeps it open.
+    await new Promise((r) => setTimeout(r, 0));
+    document.querySelector('.pm-block-source .cm-content')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(isBlockSourceEditorOpen()).toBe(true);
+    setPanelText('***\n\n추가 문단');
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(isBlockSourceEditorOpen()).toBe(false);
+    expect(editor.getMarkdown()).toBe('---\n\n추가 문단\n\n문단');
+
+    dblclick(document.querySelector('.pm-hr'));
+    setPanelText('바뀌면 안 됨');
+    const cmContent = document.querySelector('.pm-block-source .cm-content')!;
+    cmContent.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(isBlockSourceEditorOpen()).toBe(false);
+    expect(editor.getMarkdown()).toBe('---\n\n추가 문단\n\n문단');
+  });
+
+  it('works the same in the English UI, with English labels', () => {
+    setLocale('en');
+    try {
+      const editor = mount('> [!NOTE]\n> body\n\n---');
+      // Hover hint on a double-click target.
+      const hr = document.querySelector('.pm-hr')!;
+      hr.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      expect(hr.getAttribute('title')).toBe('Double-click to edit the Markdown source');
+
+      dblclick(document.querySelector('.pm-callout-title'));
+      const panel = document.querySelector('.pm-block-source')!;
+      expect(panel.querySelector('.pm-block-source-title')?.textContent).toBe('Edit Block Source');
+      expect(panel.querySelector('.pm-block-source-hint')?.textContent).toBe(
+        'Click outside or Ctrl+Enter to apply · Esc to cancel'
+      );
+      const buttons = [...panel.querySelectorAll('button')].map((b) => b.textContent);
+      expect(buttons).toEqual(['Cancel', 'Apply']);
+      setPanelText('> [!WARNING]\n> body');
+      closeBlockSourceEditor(true);
+      expect(editor.view.state.doc.firstChild?.attrs.kind).toBe('WARNING');
+    } finally {
+      setLocale('ko');
+    }
+  });
+
+  it('text: a double-click keeps selecting words (no panel)', () => {
+    mount('그냥 문단');
+    dblclick(document.querySelector('.ProseMirror p'));
+    expect(isBlockSourceEditorOpen()).toBe(false);
+  });
+});
+
 describe('formatting markers as editable Markdown', () => {
   it('expands bold into **text** and re-applies it when the cursor leaves', () => {
     const editor = mount('앞 **굵게** 뒤');
@@ -131,6 +230,112 @@ describe('formatting markers as editable Markdown', () => {
     await Promise.resolve();
     expect(getRawRange(editor.view.state)).toBeNull();
     expect(editor.getMarkdown()).toBe('a **b** c');
+  });
+});
+
+describe('image alignment', () => {
+  const para = () => document.querySelector('.ProseMirror p') as HTMLElement;
+
+  it('centers an image that stands alone in a paragraph by default', () => {
+    mount('![그림](a.png)\n\n본문 ![작은](b.png) 사이');
+    const [first, second] = [...document.querySelectorAll('.ProseMirror p')];
+    expect(first.classList.contains('pm-image-align-center')).toBe(true);
+    // An image inside running text is not aligned as a block.
+    expect(second.classList.contains('pm-image-para')).toBe(false);
+  });
+
+  it('left / right are saved as <img align> and read back; center resets to Markdown', () => {
+    const editor = mount('![그림](a.png "제목")');
+    const pos = 1;
+    editor.setImageAttrs(pos, { align: 'right', useHtml: true });
+    expect(para().classList.contains('pm-image-align-right')).toBe(true);
+    const md = editor.getMarkdown();
+    expect(md).toBe('<img src="a.png" alt="그림" title="제목" align="right" />');
+
+    const reopened = mount(md);
+    const img = reopened.view.state.doc.firstChild?.firstChild;
+    expect(img?.attrs.align).toBe('right');
+    expect(reopened.getMarkdown()).toBe(md);
+
+    editor.setImageAttrs(pos, { align: null, useHtml: false });
+    expect(editor.getMarkdown()).toBe('![그림](a.png "제목")');
+    expect(para().classList.contains('pm-image-align-center')).toBe(true);
+  });
+
+  it('lays out several images in one paragraph side by side, and line-broken images one per row', () => {
+    mount('![a](a.png) ![b](b.png)\n\n![a](a.png) ![b](b.png) ![c](c.png)\n\n![a](a.png)  \n![b](b.png)');
+    const [two, three, lines] = [...document.querySelectorAll('.ProseMirror p')];
+    expect([...two.classList]).toEqual(expect.arrayContaining(['pm-image-para', 'pm-image-align-center', 'pm-image-cols-2']));
+    expect(three.classList.contains('pm-image-cols-3')).toBe(true);
+    expect(lines.classList.contains('pm-image-para')).toBe(true);
+    expect(lines.classList.contains('pm-image-multi')).toBe(false);
+  });
+
+  it('uses a shared left/right alignment, and center when the images disagree', () => {
+    mount('<img src="a.png" align="right" /> <img src="b.png" align="right" />\n\n<img src="a.png" align="left" /> <img src="b.png" align="right" />');
+    const [same, mixed] = [...document.querySelectorAll('.ProseMirror p')];
+    expect(same.classList.contains('pm-image-align-right')).toBe(true);
+    expect(mixed.classList.contains('pm-image-align-center')).toBe(true);
+  });
+
+  it('shows tables written back to back side by side; a paragraph between keeps them stacked', () => {
+    const t = (x: string) => `| ${x} | v |\n| --- | --- |\n| 1 | 2 |`;
+    mount(`${t('A')}\n\n${t('B')}\n\n사이 문단\n\n${t('C')}`);
+    const tables = [...document.querySelectorAll('.ProseMirror table')];
+    expect(tables[0].classList.contains('pm-table-run-2')).toBe(true);
+    expect(tables[1].classList.contains('pm-table-run-2')).toBe(true);
+    expect(tables[2].classList.contains('pm-table-run')).toBe(false);
+  });
+
+  it('offers Align Image ▸ Left / Center (default) / Right in the image context menu', async () => {
+    const { buildEditorMenu } = await import('../src/renderer/contextMenus/editorMenu');
+    const editor = mount('![그림](a.png)');
+    const info = editor.getContextInfo(document.querySelector('.pm-image img'));
+    expect(info.image?.align).toBeNull();
+    const setImageAlign = (pos: number, align: string) =>
+      editor.setImageAttrs(pos, align === 'center' ? { align: null } : { align, useHtml: true });
+    const actions = new Proxy({ setImageAlign } as Record<string, unknown>, {
+      get: (target, key) => (key in target ? target[key as string] : () => undefined)
+    });
+    const menu = buildEditorMenu({
+      info,
+      payload: { selectionText: '', misspelledWord: '', dictionarySuggestions: [], linkURL: '' },
+      actions: actions as never,
+      shortcut: () => undefined
+    });
+    const alignMenu = menu.find((e) => e.type === 'submenu' && e.label === '이미지 정렬') as MenuSubmenuEntry;
+    const items = alignMenu.items as MenuItemEntry[];
+    expect(items.map((i) => i.label)).toEqual(['왼쪽', '가운데 (기본)', '오른쪽']);
+    expect(items.map((i) => Boolean(i.checked))).toEqual([false, true, false]);
+    void items[0].run();
+    expect(editor.getMarkdown()).toBe('<img src="a.png" alt="그림" align="left" />');
+  });
+});
+
+describe('code blocks are edited directly', () => {
+  it('make the code editor its own editing host (clicks and keys go to CodeMirror, not the document)', () => {
+    mount('앞\n\n```text\nalpha beta\n```\n\n뒤');
+    const fences = document.querySelector('.pm-fences') as HTMLElement;
+    expect(fences.getAttribute('contenteditable')).toBe('false');
+    expect(fences.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('true');
+  });
+
+  it('typing in the code editor changes only the code block', () => {
+    const editor = mount('앞\n\n```text\nalpha beta\n```\n\n뒤');
+    const cm = CMView.findFromDOM(document.querySelector('.pm-fences .cm-editor') as HTMLElement)!;
+    cm.dispatch({ changes: { from: 'alpha'.length, to: 'alpha'.length, insert: 'X' } });
+    cm.dispatch({ changes: { from: 0, to: 1 } });
+    expect(editor.getMarkdown()).toBe('앞\n\n```text\nlphaX beta\n```\n\n뒤');
+  });
+
+  it('keeps focus in an embedded editor when the document re-renders after its edit', () => {
+    const editor = mount('앞\n\n```text\nalpha\n```');
+    const cm = CMView.findFromDOM(document.querySelector('.pm-fences .cm-editor') as HTMLElement)!;
+    cm.focus();
+    expect(document.activeElement).toBe(cm.contentDOM);
+    cm.dispatch({ changes: { from: 5, insert: '!' } });
+    expect(editor.getMarkdown()).toContain('alpha!');
+    expect(document.activeElement).toBe(cm.contentDOM);
   });
 });
 

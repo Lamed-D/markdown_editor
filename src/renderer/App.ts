@@ -81,6 +81,15 @@ interface EditorTab {
   filePath: string | null;
   content: string;
   dirty: boolean;
+  /**
+   * The document as the editor rendered it right after opening / saving: `dirty` is recomputed
+   * against it on every change, so undoing back to the saved text clears the unsaved mark.
+   * `undefined` = capture on the next load into the editor; `null` = no clean version (dirty
+   * until saved, e.g. a restored draft).
+   */
+  cleanMarkdown?: string | null;
+  /** Line ending of the clean version (changing it alone also makes the tab dirty). */
+  cleanLineEnding?: LineEnding;
   isGuide?: boolean;
   /** Saved editor state (document + undo history) while the tab is in the background. */
   state?: EditorState;
@@ -297,6 +306,9 @@ function bootstrap(): void {
   let typewriterMode = false;
   let readOnlyMode = false;
   let sidebarVisible = !initialDoc.isGuide;
+  /** View → Clean View: toolbar, tab bar, status bar, sidebar and window menu bar hidden. */
+  let cleanView = false;
+  let sidebarBeforeClean = sidebarVisible;
   let sidebarSearchCase = false;
   let sidebarSearchRegex = false;
   let findCase = false;
@@ -310,6 +322,30 @@ function bootstrap(): void {
 
   const getCurrentMarkdown = (): string => {
     return isSourceMode && sourceCm ? sourceCm.state.doc.toString() : editor.getMarkdown();
+  };
+
+  /** Recomputes `tab.dirty` against its clean version (undo back to the saved text → clean). */
+  const refreshDirty = (tab: EditorTab, markdown: string) => {
+    tab.dirty =
+      typeof tab.cleanMarkdown !== 'string' ||
+      markdown !== tab.cleanMarkdown ||
+      tab.lineEnding !== tab.cleanLineEnding;
+  };
+
+  /** Records `markdown` as the tab's clean (saved) version. */
+  const markClean = (tab: EditorTab, markdown: string) => {
+    tab.cleanMarkdown = markdown;
+    tab.cleanLineEnding = tab.lineEnding;
+    tab.dirty = false;
+  };
+
+  /**
+   * After `tab`'s text was loaded into the editor: a clean tab takes the rendered document as its
+   * clean version (the serializer may normalize the file text); a dirty one has none.
+   */
+  const captureCleanBaseline = (tab: EditorTab) => {
+    if (!tab.dirty) markClean(tab, editor.getMarkdown());
+    else tab.cleanMarkdown ??= null;
   };
 
   const syncWindowContext = (tab: EditorTab) => {
@@ -334,6 +370,8 @@ function bootstrap(): void {
       sidebarVisible,
       statusBar: currentSettings.showStatusBar,
       toolbar: currentSettings.showToolbar,
+      tabBar: currentSettings.showTabBar,
+      cleanView,
       lineEnding: tab.lineEnding,
       hasFile: Boolean(tab.filePath)
     });
@@ -354,6 +392,7 @@ function bootstrap(): void {
       editor.setState(tab.state);
     } else {
       editor.setMarkdown(tab.content);
+      if (tab.cleanMarkdown === undefined) captureCleanBaseline(tab);
     }
   };
 
@@ -498,7 +537,7 @@ function bootstrap(): void {
     onChange: (md) => {
       const tab = getActiveTab();
       tab.content = md;
-      tab.dirty = true;
+      refreshDirty(tab, md);
       syncWindowContext(tab);
       renderTabs();
       updateStats();
@@ -512,6 +551,7 @@ function bootstrap(): void {
       updateStats();
     }
   });
+  captureCleanBaseline(getActiveTab());
 
   /**
    * Runs `align` now and once more after async content (CodeMirror measuring, MathJax, mermaid,
@@ -561,7 +601,7 @@ function bootstrap(): void {
               if (u.docChanged) {
                 const tab = getActiveTab();
                 tab.content = u.state.doc.toString();
-                tab.dirty = true;
+                refreshDirty(tab, tab.content);
                 syncWindowContext(tab);
                 renderTabs();
                 scheduleDraftPersist();
@@ -671,8 +711,10 @@ function bootstrap(): void {
       active.lineEnding = incoming.lineEnding;
       active.encoding = opts.encoding;
       active.state = undefined;
+      active.cleanMarkdown = undefined;
       syncWindowContext(active);
       editor.setMarkdown(incoming.content);
+      captureCleanBaseline(active);
       renderTabs();
       updateStats();
       renderOutline();
@@ -696,11 +738,13 @@ function bootstrap(): void {
     activeTabId = created.id;
     syncWindowContext(created);
     editor.setMarkdown(created.content);
+    captureCleanBaseline(created);
     renderTabs();
     updateStats();
     renderOutline();
     renderFileTree();
-    editor.view.focus();
+    // No focus here: a freshly opened document should not show a caret (and the `# ` / h1 hint)
+    // on its first line; the first click places the caret where the user wants it.
   };
 
   const closeTab = (tabId: string) => {
@@ -727,7 +771,9 @@ function bootstrap(): void {
       target.state = undefined;
       target.lineEnding = currentSettings.defaultLineEnding;
       target.encoding = undefined;
+      target.cleanMarkdown = undefined;
       editor.setMarkdown('');
+      captureCleanBaseline(target);
       syncWindowContext(target);
       renderTabs();
       updateStats();
@@ -759,7 +805,7 @@ function bootstrap(): void {
     tab.filePath = res.filePath;
     tab.title = baseNameOf(res.filePath);
     tab.content = markdown;
-    tab.dirty = false;
+    markClean(tab, markdown);
     tab.isGuide = false;
     tab.encoding = 'utf-8';
     if (isActive) syncWindowContext(tab);
@@ -1134,9 +1180,65 @@ function bootstrap(): void {
   const applyChromeVisibility = () => {
     const toolbarEl = document.querySelector<HTMLElement>('.app-toolbar');
     const footerEl = document.querySelector<HTMLElement>('.app-footer');
-    if (toolbarEl) toolbarEl.style.display = currentSettings.showToolbar ? '' : 'none';
-    if (footerEl) footerEl.style.display = currentSettings.showStatusBar ? '' : 'none';
+    const tabBarEl = document.getElementById('tab-bar');
+    if (toolbarEl) toolbarEl.style.display = currentSettings.showToolbar && !cleanView ? '' : 'none';
+    if (footerEl) footerEl.style.display = currentSettings.showStatusBar && !cleanView ? '' : 'none';
+    if (tabBarEl) tabBarEl.style.display = currentSettings.showTabBar && !cleanView ? '' : 'none';
+    document.body.classList.toggle('is-clean-view', cleanView);
   };
+
+  // Clean view: a floating "show UI" button (faint until hovered) and a short hint on entering.
+  const cleanExitBtn = document.createElement('button');
+  cleanExitBtn.type = 'button';
+  cleanExitBtn.className = 'clean-view-exit';
+  cleanExitBtn.textContent = t('cleanView.showUi');
+  cleanExitBtn.title = t('cleanView.showUiTip');
+  document.body.appendChild(cleanExitBtn);
+  const cleanHintEl = document.createElement('div');
+  cleanHintEl.className = 'clean-view-hint';
+  cleanHintEl.textContent = t('cleanView.hint');
+  document.body.appendChild(cleanHintEl);
+  let cleanHintTimer: number | null = null;
+
+  const toggleCleanView = (force?: boolean) => {
+    const next = force ?? !cleanView;
+    if (next === cleanView) return;
+    cleanView = next;
+    if (cleanView) {
+      sidebarBeforeClean = sidebarVisible;
+      applySidebarVisibility(false);
+      cleanHintEl.classList.add('is-visible');
+      if (cleanHintTimer !== null) window.clearTimeout(cleanHintTimer);
+      cleanHintTimer = window.setTimeout(() => cleanHintEl.classList.remove('is-visible'), 2600);
+    } else {
+      cleanHintEl.classList.remove('is-visible');
+      applySidebarVisibility(sidebarBeforeClean);
+    }
+    applyChromeVisibility();
+    syncUiState();
+  };
+  cleanExitBtn.addEventListener('click', () => toggleCleanView(false));
+
+  /** Shows / hides one part of the UI (saved to settings, sidebar per window). */
+  const setChromePart = async (part: 'toolbar' | 'tabBar' | 'statusBar' | 'sidebar', visible: boolean) => {
+    if (part === 'sidebar') {
+      applySidebarVisibility(visible);
+      return;
+    }
+    // Showing a part while everything is hidden leaves clean view first.
+    if (visible && cleanView) toggleCleanView(false);
+    const key = part === 'toolbar' ? 'showToolbar' : part === 'tabBar' ? 'showTabBar' : 'showStatusBar';
+    const saved = await window.editorAPI?.saveSettings?.({ [key]: visible } as Partial<AppSettings>);
+    applyAllSettings(saved ?? { ...currentSettings, [key]: visible });
+  };
+
+  const getViewState = () => ({
+    clean: cleanView,
+    toolbar: currentSettings.showToolbar && !cleanView,
+    tabBar: currentSettings.showTabBar && !cleanView,
+    statusBar: currentSettings.showStatusBar && !cleanView,
+    sidebar: sidebarVisible
+  });
 
   const applyAllSettings = (settings: AppSettings) => {
     const prevPreserve = currentSettings.preserveSingleLineBreak;
@@ -1444,7 +1546,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert(t('app.about', { version: '0.1.6' }));
+      window.alert(t('app.about', { version: '0.1.7' }));
     }
   });
 
@@ -1857,7 +1959,12 @@ function bootstrap(): void {
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       openFindPanel(false);
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+    } else if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyH') {
+      // Clean view. Handled here because the Ctrl+H branch below would otherwise swallow it
+      // (a prevented key never reaches the menu accelerator).
+      e.preventDefault();
+      toggleCleanView();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'h') {
       e.preventDefault();
       openFindPanel(true);
     } else if (e.key === 'F8') {
@@ -1921,7 +2028,9 @@ function bootstrap(): void {
     void shortcutController.refresh();
   });
   const dispatchView = (action: string) => {
-    if (action === 'toggleSidebar') {
+    if (action === 'toggleCleanView') {
+      toggleCleanView();
+    } else if (action === 'toggleSidebar') {
       applySidebarVisibility(!sidebarVisible);
     } else if (action === 'sidebar:files') {
       applySidebarVisibility(true);
@@ -2007,9 +2116,11 @@ function bootstrap(): void {
     tab.encoding = res.encoding;
     tab.dirty = false;
     tab.state = undefined;
+    tab.cleanMarkdown = undefined;
     if (tab.id === activeTabId) {
       ensureRenderedView();
       editor.setMarkdown(tab.content);
+      captureCleanBaseline(tab);
       syncWindowContext(tab);
       updateStats();
       renderOutline();
@@ -2447,7 +2558,10 @@ function bootstrap(): void {
         const next: LineEnding = arg === 'crlf' ? 'crlf' : 'lf';
         if (tab.lineEnding !== next) {
           tab.lineEnding = next;
-          if (tab.filePath) tab.dirty = true;
+          // A saved file becomes dirty (switching back clears it again); an untitled one has
+          // nothing on disk to differ from.
+          if (tab.filePath) refreshDirty(tab, getCurrentMarkdown());
+          else tab.cleanLineEnding = next;
           syncWindowContext(tab);
           renderTabs();
         }
@@ -2832,6 +2946,7 @@ function bootstrap(): void {
           // Keep the content so it can be saved again elsewhere
           t.filePath = null;
           t.dirty = true;
+          t.cleanMarkdown = null;
           affected = true;
         }
       }
@@ -2856,7 +2971,10 @@ function bootstrap(): void {
       if (isSourceMode) toggleSourceMode();
       editor.scrollToPos(pos);
     },
-    toggleOutlinePopover: () => toggleOutlinePopover()
+    toggleOutlinePopover: () => toggleOutlinePopover(),
+    getViewState,
+    toggleCleanView: () => toggleCleanView(),
+    setChromePart: (part, visible) => void setChromePart(part, visible)
   });
 
   // Tell the main process the page is ready, so closing the window asks about unsaved work.

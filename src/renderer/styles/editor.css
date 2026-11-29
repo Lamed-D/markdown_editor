@@ -2331,3 +2331,54 @@ body {
 .sidebar-empty-recent .sb-recent-item {
   padding-left: 10px;
 }
+
+/* ---------------------------------------------------------------- clean view (hide UI) */
+.clean-view-exit {
+  display: none;
+}
+body.is-clean-view .clean-view-exit {
+  display: block;
+  position: fixed;
+  bottom: 12px;
+  right: 22px;
+  z-index: 1000;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35));
+  border-radius: 6px;
+  background: var(--bg-color, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.12;
+  transition: opacity 0.18s ease;
+}
+body.is-clean-view .clean-view-exit:hover,
+body.is-clean-view .clean-view-exit:focus-visible {
+  opacity: 0.95;
+}
+.clean-view-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  z-index: 1000;
+  transform: translate(-50%, 8px);
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(30, 30, 30, 0.86);
+  color: #fff;
+  font-size: 12.5px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.clean-view-hint.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media print {
+  .clean-view-exit,
+  .clean-view-hint {
+    display: none !important;
+  }
+}

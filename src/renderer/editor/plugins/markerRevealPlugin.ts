@@ -234,6 +234,12 @@ export function createMarkerRevealPlugin(
   onEditMark?: (view: EditorView, mark: string) => boolean
 ): Plugin<DecorationSet> {
   let activeView: EditorView | null = null;
+  /**
+   * Markers and the focused-block hints only show while the editor has focus. A document that was
+   * just opened (caret at the start, nobody typing) therefore shows no `# ` / h1 hint on its first
+   * heading.
+   */
+  let editorFocused = false;
 
   return new Plugin<DecorationSet>({
     key: markerRevealKey,
@@ -250,18 +256,43 @@ export function createMarkerRevealPlugin(
     },
     view(editorView) {
       activeView = editorView;
+      editorFocused = editorView.dom.contains(document.activeElement);
+      let timer: number | null = null;
+      const sync = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        // After the click that moved focus has placed the caret (re-rendering during mousedown
+        // would disturb it).
+        timer = window.setTimeout(() => {
+          timer = null;
+          const view = activeView;
+          if (!view || view.isDestroyed) return;
+          const focused = view.dom.contains(document.activeElement);
+          if (focused === editorFocused || isImeComposing(view.state, view)) return;
+          editorFocused = focused;
+          view.dispatch(view.state.tr.setMeta(markerRevealKey, 'focus'));
+        }, 0);
+      };
+      // focus / blur in the capture phase also cover descendants (node view editors) and environments without focusin.
+      const focusEvents = ['focusin', 'focusout'] as const;
+      for (const type of focusEvents) editorView.dom.addEventListener(type, sync);
+      editorView.dom.addEventListener('focus', sync, true);
+      editorView.dom.addEventListener('blur', sync, true);
       return {
         update(view) {
           activeView = view;
         },
         destroy() {
+          if (timer !== null) window.clearTimeout(timer);
+          for (const type of focusEvents) editorView.dom.removeEventListener(type, sync);
+          editorView.dom.removeEventListener('focus', sync, true);
+          editorView.dom.removeEventListener('blur', sync, true);
           activeView = null;
         }
       };
     },
     props: {
       decorations(state) {
-        return markerRevealKey.getState(state);
+        return editorFocused ? markerRevealKey.getState(state) : DecorationSet.create(state.doc, []);
       },
       handleClick(view, _pos, event) {
         const target = event.target as HTMLElement | null;
@@ -306,16 +337,6 @@ export function createMarkerBoundaryKeymap(): Plugin {
           dispatch(tr.scrollIntoView());
         }
         return true;
-      }
-
-      // Unwrap blockquote when pressing Backspace at offset 0 of first empty/leading paragraph
-      if (
-        $from.depth >= 2 &&
-        $from.node($from.depth - 1).type.name === 'blockquote' &&
-        $from.index($from.depth - 1) === 0 &&
-        $from.parentOffset === 0
-      ) {
-        return false; // Let default lift command handle this in keymap chain
       }
 
       return false;

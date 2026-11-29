@@ -62,6 +62,7 @@ import { createImeGuardPlugin, isImeComposing } from './plugins/imeGuardPlugin';
 import { createMarkdownInputRules, createTaskCheckboxPlugin } from './plugins/inputRules';
 import { createMarkerBoundaryKeymap, createMarkerRevealPlugin } from './plugins/markerRevealPlugin';
 import { createRawMarkEditPlugin, expandMarkSourceAtSelection } from './plugins/rawMarkEditPlugin';
+import { createImageAlignPlugin } from './plugins/imageAlignPlugin';
 import { findBlockSourceTarget, openBlockSourceEditor } from './blockSourceEditor';
 import { createSearchPlugin } from './plugins/searchPlugin';
 import { editorSchema } from './schema';
@@ -161,7 +162,14 @@ export interface EditorContextInfo {
   inQuote: boolean;
   /** Innermost deletable block around the caret / clicked node. */
   outerBlock: { name: string; label: string; pos: number } | null;
-  image: { pos: number; src: string; zoom: string | null; useHtml: boolean } | null;
+  image: {
+    pos: number;
+    src: string;
+    zoom: string | null;
+    useHtml: boolean;
+    /** 'left' | 'center' | 'right', or null for the default (centered when alone in a paragraph). */
+    align: string | null;
+  } | null;
   linkHref: string | null;
 }
 
@@ -387,9 +395,11 @@ function createVisibleBrPlugin(isEnabled: () => boolean): Plugin {
 
 function buildEditorKeymap(): Plugin {
   return keymap({
-    'Mod-z': undo,
-    'Mod-y': redo,
-    'Mod-Shift-z': redo,
+    // Always claim the key, even with nothing to undo: otherwise the browser's native
+    // contenteditable undo runs and edits the DOM behind the model's back.
+    'Mod-z': (state, dispatch) => (undo(state, dispatch), true),
+    'Mod-y': (state, dispatch) => (redo(state, dispatch), true),
+    'Mod-Shift-z': (state, dispatch) => (redo(state, dispatch), true),
     'Mod-b': toggleMark(editorSchema.marks.strong),
     'Mod-i': toggleMark(editorSchema.marks.em),
     'Mod-u': toggleMark(editorSchema.marks.underline),
@@ -508,6 +518,36 @@ function createSubstitutionsPlugin(getCfg: () => {
   });
 }
 
+/**
+ * Elements that open the source panel on double-click → the node DOM to look up. Only places
+ * that cannot be edited with a single click (see docs/shortcuts): rules, TOC, images (title /
+ * size), footnote references and labels, and the callout kind bar.
+ */
+const DBLCLICK_SOURCE_TARGETS: Array<{ selector: string; nodeDom: (el: Element) => Element | null }> = [
+  { selector: '.pm-hr', nodeDom: (el) => el },
+  { selector: '.pm-toc-box', nodeDom: (el) => el },
+  { selector: '.pm-image img', nodeDom: (el) => el.closest('.pm-image') },
+  { selector: '.pm-footnote-ref', nodeDom: (el) => el },
+  { selector: '.pm-callout-title', nodeDom: (el) => el.closest('.pm-callout') },
+  { selector: '.pm-footnote-def .pm-md-blockmeta', nodeDom: (el) => el.closest('.pm-footnote-def') }
+];
+
+/** The element under `target` that reacts to a double-click (the hovered part), or null. */
+function findDblclickHit(target: Element): { hit: Element; nodeDom: Element | null } | null {
+  // Never inside an embedded editor (code block, math, inputs of node views).
+  if (target.closest('.cm-editor, input, textarea, .pm-block-source')) return null;
+  for (const { selector, nodeDom } of DBLCLICK_SOURCE_TARGETS) {
+    const hit = target.closest(selector);
+    if (hit) return { hit, nodeDom: nodeDom(hit) };
+  }
+  return null;
+}
+
+/** The node DOM whose source a double-click on `target` should open, or null. */
+export function findDblclickSourceElement(target: Element): Element | null {
+  return findDblclickHit(target)?.nodeDom ?? null;
+}
+
 export function createMarkdownEditor(
   mount: HTMLElement,
   initialMarkdown = '',
@@ -538,6 +578,7 @@ export function createMarkdownEditor(
     createImeGuardPlugin(),
     createMarkerRevealPlugin(openLinkEditorPopover, (v, mark) => expandMarkSourceAtSelection(v, mark)),
     createRawMarkEditPlugin(),
+    createImageAlignPlugin(),
     createSearchPlugin(),
     createSubstitutionsPlugin(() => substitutionCfg),
     createMarkdownInputRules(editorSchema),
@@ -688,20 +729,40 @@ export function createMarkdownEditor(
   const blockSourceContainer = (): HTMLElement =>
     options?.scrollContainer ?? mount.parentElement ?? mount;
 
-  // Double-click a horizontal rule or a TOC (no text to edit) to edit its Markdown.
+  // Double-click opens the Markdown source of elements a single click cannot edit. Text (where a
+  // double-click selects a word) and elements with their own click-to-edit UI are left alone.
   view.dom.addEventListener('dblclick', (event) => {
-    if (isReadOnly) return;
-    const target = event.target instanceof Element ? event.target.closest('.pm-hr, .pm-toc-box') : null;
-    if (!target) return;
+    if (isReadOnly || !(event.target instanceof Element)) return;
+    const nodeDom = findDblclickSourceElement(event.target);
+    if (!nodeDom) return;
     let pos = -1;
-    view.state.doc.descendants((node, p) => {
+    view.state.doc.descendants((_node, p) => {
       if (pos >= 0) return false;
-      if (view.nodeDOM(p) === target) pos = p;
-      return node.isBlock && !node.isTextblock;
+      if (view.nodeDOM(p) === nodeDom) pos = p;
+      return true;
     });
     if (pos < 0) return;
+    const target = findBlockSourceTarget(view.state, pos);
+    if (!target) return;
     event.preventDefault();
-    openBlockSourceEditor(view, blockSourceContainer(), findBlockSourceTarget(view.state, pos));
+    window.getSelection()?.removeAllRanges();
+    openBlockSourceEditor(view, blockSourceContainer(), target);
+  });
+
+  // Hint on hover. The tooltip is only attached while hovered so it never ends up in copied or
+  // exported HTML, and an element's own title (e.g. an image title) is left alone.
+  view.dom.addEventListener('mouseover', (event) => {
+    if (isReadOnly || !(event.target instanceof Element)) return;
+    const found = findDblclickHit(event.target);
+    if (!found || found.hit.hasAttribute('title')) return;
+    found.hit.setAttribute('title', t('blockSource.dblclickHint'));
+    found.hit.setAttribute('data-dblclick-hint', '');
+  });
+  view.dom.addEventListener('mouseout', (event) => {
+    const el = event.target instanceof Element ? event.target.closest('[data-dblclick-hint]') : null;
+    if (!el || (event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
+    el.removeAttribute('title');
+    el.removeAttribute('data-dblclick-hint');
   });
 
   const getViewportAnchor = (): { pos: number; offsetPx: number } | null => {
@@ -1303,7 +1364,8 @@ export function createMarkdownEditor(
               pos: imageHit.pos,
               src: String(imageHit.node.attrs.src ?? ''),
               zoom: (imageHit.node.attrs.zoom as string | null) ?? null,
-              useHtml: Boolean(imageHit.node.attrs.useHtml)
+              useHtml: Boolean(imageHit.node.attrs.useHtml),
+              align: (imageHit.node.attrs.align as string | null) ?? null
             }
           : null,
         linkHref: linkMark ? String(linkMark.attrs.href ?? '') : null

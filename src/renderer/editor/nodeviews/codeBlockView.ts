@@ -101,6 +101,11 @@ export class CodeBlockView implements NodeView {
 
     this.dom = document.createElement('div');
     this.dom.className = 'pm-block pm-fences';
+    // Make CodeMirror its own editing host. Without this the code block was part of the outer
+    // editor's contenteditable: a click focused the outer editor instead of CodeMirror, so the
+    // caret was wrong and Backspace / typing were handled by the outer editor at its own
+    // selection (deleting text elsewhere). Same as the other node views (math, html, image…).
+    this.dom.setAttribute('contenteditable', 'false');
     this.dom.setAttribute('data-language', String(node.attrs.language ?? ''));
 
     const header = document.createElement('div');

@@ -50,6 +50,8 @@ export interface AppSettings {
   pdfPageSize: PdfPageSize;
   showStatusBar: boolean;
   showToolbar: boolean;
+  /** Tab bar above the document (View → Tab Bar). */
+  showTabBar: boolean;
   keyBinding: Record<string, string>;
 }
 
@@ -98,6 +100,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pdfPageSize: 'A4',
   showStatusBar: true,
   showToolbar: true,
+  showTabBar: true,
   keyBinding: {}
 };
 
@@ -205,6 +208,7 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
       : DEFAULT_SETTINGS.pdfPageSize,
     showStatusBar: typeof raw.showStatusBar === 'boolean' ? raw.showStatusBar : DEFAULT_SETTINGS.showStatusBar,
     showToolbar: typeof raw.showToolbar === 'boolean' ? raw.showToolbar : DEFAULT_SETTINGS.showToolbar,
+    showTabBar: typeof raw.showTabBar === 'boolean' ? raw.showTabBar : DEFAULT_SETTINGS.showTabBar,
     keyBinding:
       raw.keyBinding && typeof raw.keyBinding === 'object' && !Array.isArray(raw.keyBinding)
         ? Object.fromEntries(

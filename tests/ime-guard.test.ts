@@ -11,6 +11,9 @@ describe('Korean IME guard & composition safety', () => {
 
     const editor = createMarkdownEditor(mount, '앞 **한글** 뒤', { enableTableToolbar: false });
     const { view } = editor;
+    // Markers only show while the editor has focus
+    view.focus();
+    await new Promise((r) => setTimeout(r, 0));
 
     // Place cursor outside bold first (no markers revealed)
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));

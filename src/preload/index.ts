@@ -27,6 +27,8 @@ export interface UiStateSync {
   sidebarVisible?: boolean;
   statusBar?: boolean;
   toolbar?: boolean;
+  tabBar?: boolean;
+  cleanView?: boolean;
   lineEnding?: 'lf' | 'crlf';
   hasFile?: boolean;
 }

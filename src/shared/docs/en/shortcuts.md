@@ -27,10 +27,12 @@ A summary of frequently used editing, formatting, view, and navigation shortcuts
 | Action | Shortcut |
 | :--- | :--- |
 | Toggle Sidebar (Files · Outline · Search) | `Ctrl+Shift+L` |
+| Clean View: hide / restore the toolbar, tab bar, status bar, sidebar and menu bar at once (right-click → **View** hides them one by one; while hidden, "Show UI" at the bottom right also brings them back) | `Ctrl+Alt+H` |
 | Switch Source Code Mode ↔ Rendered Mode (keeps the scroll position and cursor) | `Ctrl+/` |
 | Edit only the block at the cursor as Markdown, in place (tables / rules / TOC: toolbar "Source" button or double-click) | `Ctrl+Alt+E` |
 | Show the formatting at the cursor as Markdown (`**`, `[](…)`, `## `) and edit it directly (or click a marker) | `Ctrl+Alt+M` |
 | Apply / cancel block source editing | `Ctrl+Enter` / `Esc` |
+| Edit the source of elements a click cannot edit (rule, TOC, image title/size, footnote label, callout kind) | Double-click |
 | Toggle Focus Mode | `F8` |
 | Toggle Typewriter Mode | `F9` |
 | Open Quick Start Guide | `F1` |

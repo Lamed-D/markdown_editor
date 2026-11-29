@@ -62,4 +62,18 @@ Type one to six `#` characters at the start of a line, then press `Space`.
 - Press `Shift+Backspace` to instantly remove the inline style at the cursor.
 - Press `Ctrl+\` (or use **Format → Clear Format**) to remove all inline styles from the selection.
 
+## 3. Image Alignment · Images Side by Side
+
+- An image that is **alone in a paragraph** is **centered** by default. An image inside running text stays on the text line.
+- Right-click an image → **Align Image → Left / Center (default) / Right**. Markdown has no alignment syntax, so left and right are saved as HTML like `<img src="a.png" align="right" />`; going back to center saves it as `![alt](a.png)` again.
+- Write several images **on one line** and they are shown side by side, centered: two take half the width each, three or more a third (three per row).
+
+```markdown
+![Front](front.png) ![Side](side.png)
+```
+
+- To put one image per row, end the line with two spaces (line break) or separate them with a blank line; they then keep their size.
+- If the images in one paragraph have different alignments, they are centered.
+- **Double-click** an image to edit its full source (`![alt](src "title")` / `<img …>`), including title and size.
+
 [^1]: An example footnote definition.

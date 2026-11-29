@@ -53,15 +53,7 @@
   vertical-align: middle;
 }
 
-.ProseMirror p > .pm-image:only-child:not(.pm-img-error) {
-  display: block;
-  width: 100%;
-  text-align: center;
-}
-
-.ProseMirror p > .pm-image:only-child:not(.pm-img-error) .pm-image-img {
-  margin: 0 auto;
-}
+/* Image-only paragraphs are aligned as a whole (see imageAlignPlugin and the alignment section). */
 
 .pm-image-meta {
   display: none;
@@ -662,4 +654,58 @@ pre.pm-diagram-error {
 .pm-block-source-editor .cm-content {
   padding: 8px 10px;
   min-height: 2.5em;
+}
+/* ---------------------------------------------------------------- double-click to edit source */
+.ProseMirror .pm-hr:hover,
+.ProseMirror .pm-toc-box:hover,
+.ProseMirror .pm-image img:hover,
+.ProseMirror .pm-footnote-ref:hover,
+.ProseMirror .pm-callout-title:hover,
+.ProseMirror .pm-footnote-def .pm-md-blockmeta:hover {
+  outline: 1px dashed var(--accent-color, #2563eb);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+/* ---------------------------------------------------------------- image & table alignment */
+/* An image alone in a paragraph is centered by default; <img align="left|right"> moves it. */
+.ProseMirror p.pm-image-para.pm-image-align-center {
+  text-align: center;
+}
+.ProseMirror p.pm-image-para.pm-image-align-left {
+  text-align: left;
+}
+.ProseMirror p.pm-image-para.pm-image-align-right {
+  text-align: right;
+}
+/* Several images in one paragraph: a small centered gallery (2 per row = halves, 3+ = thirds). */
+.ProseMirror p.pm-image-para .pm-image {
+  margin: 4px 0.6%;
+  vertical-align: middle;
+}
+.ProseMirror p.pm-image-para.pm-image-cols-2 .pm-image {
+  max-width: 48%;
+}
+.ProseMirror p.pm-image-para.pm-image-cols-3 .pm-image {
+  max-width: 31.5%;
+}
+.ProseMirror p.pm-image-para.pm-image-multi .pm-image-wrap,
+.ProseMirror p.pm-image-para.pm-image-multi .pm-image-img {
+  max-width: 100%;
+}
+/* Tables sit centered in the text column by default. */
+.ProseMirror table {
+  margin-left: auto;
+  margin-right: auto;
+}
+/* Tables written back to back are shown side by side (halves / thirds), wrapping when too wide. */
+.ProseMirror table.pm-table-run {
+  display: inline-table;
+  vertical-align: top;
+  margin: 1em 0.75%;
+}
+.ProseMirror table.pm-table-run-2 {
+  width: 48.5%;
+}
+.ProseMirror table.pm-table-run-3 {
+  width: 31.8%;
 }

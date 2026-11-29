@@ -27,6 +27,9 @@ electronLanguages:
 extraResources:
   - from: build/icon.png
     to: icon.png
+  # Windows taskbar / window icon (multi-size); see getAppIconPath / applyTaskbarIdentity
+  - from: build/icon.ico
+    to: icon.ico
   - from: CHANGELOG.md
     to: docs-bundle/CHANGELOG.md
   - from: docs

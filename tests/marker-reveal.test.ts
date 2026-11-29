@@ -8,11 +8,18 @@ function mountContainer(): HTMLElement {
   return el;
 }
 
+/** Markers only show while the editor has focus (the focus change is applied on the next tick). */
+async function focusEditor(view: { focus: () => void }): Promise<void> {
+  view.focus();
+  await new Promise((r) => setTimeout(r, 0));
+}
+
 describe('markerRevealPlugin', () => {
-  it('hides inline mark markers when cursor is outside and reveals them when cursor enters', () => {
+  it('hides inline mark markers when cursor is outside and reveals them when cursor enters', async () => {
     const mount = mountContainer();
     const editor = createMarkdownEditor(mount, 'hello **bold** world', { enableTableToolbar: false });
     const { view } = editor;
+    await focusEditor(view);
 
     // Move cursor to offset 2 inside "hello" (outside **bold**)
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)));
@@ -32,10 +39,11 @@ describe('markerRevealPlugin', () => {
     mount.remove();
   });
 
-  it('reveals heading # prefix and .pm-md-focus only when focused, and downgrades heading on Backspace at offset 0', () => {
+  it('reveals heading # prefix and .pm-md-focus only when focused, and downgrades heading on Backspace at offset 0', async () => {
     const mount = mountContainer();
     const editor = createMarkdownEditor(mount, '## 제목\n\n본문', { enableTableToolbar: false });
     const { view } = editor;
+    await focusEditor(view);
 
     // Put cursor in second block ("본문")
     const secondBlockStart = view.state.doc.child(0).nodeSize + 1;
@@ -59,15 +67,37 @@ describe('markerRevealPlugin', () => {
     mount.remove();
   });
 
-  it('reveals link brackets and url marker when cursor is inside link', () => {
+  it('reveals link brackets and url marker when cursor is inside link', async () => {
     const mount = mountContainer();
     const editor = createMarkdownEditor(mount, 'visit [Docs](https://example.com) now', { enableTableToolbar: false });
     const { view } = editor;
+    await focusEditor(view);
 
     // Cursor inside "Docs"
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 9)));
     const metas = Array.from(mount.querySelectorAll('.pm-md-meta')).map((el) => el.textContent);
     expect(metas).toEqual(['[', '](https://example.com)']);
+
+    editor.destroy();
+    mount.remove();
+  });
+
+  it('shows no markers or heading hint while the editor is not focused (e.g. right after opening)', async () => {
+    const mount = mountContainer();
+    const editor = createMarkdownEditor(mount, '# 제목 **굵게**\n\n본문', { enableTableToolbar: false });
+    const { view } = editor;
+    // The caret sits at the start of the heading, but nobody has focused the editor yet.
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6)));
+    expect(mount.querySelector('.pm-md-blockmeta')).toBeNull();
+    expect(mount.querySelector('h1')?.classList.contains('pm-md-focus')).toBe(false);
+    expect(mount.querySelectorAll('.pm-md-meta').length).toBe(0);
+
+    // Focusing shows them; losing focus hides them again.
+    await focusEditor(view);
+    expect(mount.querySelector('.pm-md-blockmeta')?.textContent).toBe('# ');
+    (document.activeElement as HTMLElement | null)?.blur();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mount.querySelector('.pm-md-blockmeta')).toBeNull();
 
     editor.destroy();
     mount.remove();

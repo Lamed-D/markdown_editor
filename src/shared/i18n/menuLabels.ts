@@ -207,6 +207,8 @@ export const MENU_LABELS_EN: Readonly<Record<string, string>> = {
   '읽기 전용 모드': 'Read-Only Mode',
   '상태 표시줄': 'Status Bar',
   '도구 모음': 'Toolbar',
+  '탭 막대': 'Tab Bar',
+  '깔끔하게 보기': 'Clean View (Hide UI)',
   '단어 수 팝오버 토글': 'Toggle Word Count Popover',
   '개요 팝오버 토글': 'Toggle Outline Popover',
   '열린 문서 간 전환': 'Switch Between Open Documents',

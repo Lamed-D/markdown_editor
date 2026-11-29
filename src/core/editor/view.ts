@@ -58,6 +58,12 @@ export class EditorView {
   private nodeDomByPos = new Map<number, HTMLElement>();
   private posByDom = new Map<globalThis.Node, number>();
   private textNodeRanges: Array<{ dom: Text; from: number; to: number }> = [];
+  /** Text node → its model range (O(1) lookup for {@link posAtDOM}). */
+  private textRangeByDom = new Map<globalThis.Node, { from: number; to: number }>();
+  /** Content host element of each rendered non-leaf node, keyed by its content start (`pos + 1`). */
+  private holeByPos = new Map<number, HTMLElement>();
+  /** Reverse of {@link holeByPos}: content host element → content start. */
+  private holeStartByDom = new Map<globalThis.Node, number>();
   private lastSelectedNodeView: NodeView | null = null;
   private syncingDom = false;
   private composingBaseline: { blockPos: number; text: string } | null = null;
@@ -99,7 +105,8 @@ export class EditorView {
   }
 
   private syncEditableAttr(): void {
-    this.dom.contentEditable = this.editable ? 'true' : 'false';
+    // As an attribute (same as the property in browsers; also honoured by DOM test environments).
+    this.dom.setAttribute('contenteditable', this.editable ? 'true' : 'false');
   }
 
   /** Updates view properties (such as `editable`) and triggers re-sync. */
@@ -187,36 +194,98 @@ export class EditorView {
     return { pos: this.state.selection.from, inside: -1 };
   }
 
-  /** Maps a DOM `(node, offset)` pair back to a model document offset, skipping `.pm-md-meta` widgets. */
+  /**
+   * Maps a DOM `(node, offset)` pair back to a model document offset, skipping `.pm-md-meta` widgets.
+   *
+   * Element carets (`(p, 0)` in an empty paragraph, `(p, n)` after a widget or at line end,
+   * `(strong, 1)` after bold text) are resolved from the nearest rendered text / node / widget
+   * around the boundary, so they land inside the textblock rather than before it.
+   */
   posAtDOM(domNode: globalThis.Node, offset: number): number {
-    if (domNode.nodeType === 3) {
-      const entry = this.textNodeRanges.find((r) => r.dom === domNode);
-      if (entry) {
-        return Math.min(entry.to, entry.from + Math.max(0, offset));
-      }
+    const range = this.textRangeByDom.get(domNode);
+    if (range) {
+      return Math.min(range.to, range.from + Math.max(0, offset));
     }
-    // Check if inside a synthetic widget -> map to nearest enclosing/adjacent position
-    let cur: globalThis.Node | null = domNode;
-    while (cur && cur !== this.dom) {
-      if (cur instanceof HTMLElement && cur.getAttribute('data-md-widget') === 'true') {
+    // Inside a synthetic widget -> its position
+    for (let cur: globalThis.Node | null = domNode; cur && cur !== this.dom; cur = cur.parentNode) {
+      if (isWidgetEl(cur)) {
         const widgetPos = this.posByDom.get(cur);
         if (widgetPos !== undefined) return widgetPos;
       }
-      const mapped = this.posByDom.get(cur);
-      if (mapped !== undefined) {
-        if (cur instanceof HTMLElement && offset > 0) {
-          // Approximate child offset
-          const child = cur.childNodes[Math.min(offset - 1, cur.childNodes.length - 1)];
-          if (child) {
-            const childMapped = this.posByDom.get(child);
-            if (childMapped !== undefined) return childMapped;
-          }
+    }
+
+    let node: globalThis.Node | null = domNode;
+    let off = offset;
+    while (node) {
+      if (node.nodeType === 1) {
+        const kids = node.childNodes;
+        const at = Math.max(0, Math.min(off, kids.length));
+        for (let i = at - 1; i >= 0; i--) {
+          const p = this.lastPosIn(kids[i]);
+          if (p !== null) return p;
         }
-        return mapped;
+        for (let i = at; i < kids.length; i++) {
+          const p = this.firstPosIn(kids[i]);
+          if (p !== null) return p;
+        }
       }
-      cur = cur.parentNode;
+      const holeStart = this.holeStartByDom.get(node);
+      if (holeStart !== undefined) return holeStart;
+      if (node === this.dom) break;
+      const mapped = this.posByDom.get(node);
+      if (mapped !== undefined) return mapped;
+      const parent: globalThis.Node | null = node.parentNode;
+      if (!parent) break;
+      off = Array.prototype.indexOf.call(parent.childNodes, node) as number;
+      node = parent;
     }
     return this.state.selection.from;
+  }
+
+  /** First model position rendered inside `n` (text start, widget, node start), or null. */
+  private firstPosIn(n: globalThis.Node): number | null {
+    const range = this.textRangeByDom.get(n);
+    if (range) return range.from;
+    if (n.nodeType !== 1) return null;
+    if (isWidgetEl(n)) return this.posByDom.get(n) ?? null;
+    const mapped = this.posByDom.get(n);
+    const holeStart = this.holeStartByDom.get(n);
+    if (mapped !== undefined && holeStart === undefined) {
+      const hole = this.holeByPos.get(mapped + 1);
+      if (hole) return this.firstPosIn(hole) ?? mapped + 1;
+      return mapped;
+    }
+    for (let i = 0; i < n.childNodes.length; i++) {
+      const p = this.firstPosIn(n.childNodes[i]);
+      if (p !== null) return p;
+    }
+    return holeStart ?? null;
+  }
+
+  /** Last model position rendered inside `n` (text end, widget, node end), or null. */
+  private lastPosIn(n: globalThis.Node): number | null {
+    const range = this.textRangeByDom.get(n);
+    if (range) return range.to;
+    if (n.nodeType !== 1) return null;
+    if (isWidgetEl(n)) return this.posByDom.get(n) ?? null;
+    const mapped = this.posByDom.get(n);
+    const holeStart = this.holeStartByDom.get(n);
+    if (mapped !== undefined && holeStart === undefined) {
+      const hole = this.holeByPos.get(mapped + 1);
+      if (hole) return this.lastPosIn(hole) ?? mapped + 1;
+      return mapped + this.nodeSizeAt(mapped);
+    }
+    for (let i = n.childNodes.length - 1; i >= 0; i--) {
+      const p = this.lastPosIn(n.childNodes[i]);
+      if (p !== null) return p;
+    }
+    return holeStart ?? null;
+  }
+
+  /** Size of the node starting at `pos` (0 if none). */
+  private nodeSizeAt(pos: number): number {
+    if (pos < 0 || pos > this.state.doc.content.size) return 0;
+    return this.state.doc.resolve(pos).nodeAfter?.nodeSize ?? 0;
   }
 
   /** Maps a model document offset `pos` to a DOM `{ node, offset }`. */
@@ -227,6 +296,28 @@ export class EditorView {
       }
     }
     const $pos = this.state.doc.resolve(pos);
+    if ($pos.depth > 0 && $pos.parent.isTextblock) {
+      const hole = this.holeByPos.get($pos.start());
+      if (hole) {
+        const kids = Array.from(hole.childNodes);
+        // Just before an inline node (image, hard break...) starting at pos
+        const beforeIdx = kids.findIndex((k) => !isWidgetEl(k) && this.posByDom.get(k) === pos);
+        if (beforeIdx >= 0) return { node: hole, offset: beforeIdx };
+        // Just after an inline node ending at pos
+        const afterIdx = kids.findIndex((k) => {
+          if (isWidgetEl(k)) return false;
+          const p = this.posByDom.get(k);
+          return p !== undefined && p + this.nodeSizeAt(p) === pos;
+        });
+        if (afterIdx >= 0) return { node: hole, offset: afterIdx + 1 };
+        // Empty textblock: before the trailing <br>, after any leading widgets
+        const brIdx = kids.findIndex(
+          (k) => k instanceof HTMLElement && k.getAttribute('data-md-trailing-break') === 'true'
+        );
+        if (brIdx >= 0) return { node: hole, offset: brIdx };
+        return { node: hole, offset: pos <= $pos.start() ? 0 : kids.length };
+      }
+    }
     for (let d = $pos.depth; d >= 1; d--) {
       const el = this.nodeDomByPos.get($pos.before(d));
       if (el) return { node: el, offset: 0 };
@@ -266,6 +357,11 @@ export class EditorView {
   }
 
   private renderDocument(): void {
+    // Re-attaching reused node view DOM moves it (already while building the fragment below),
+    // which drops focus from an editor inside it (code block / math CodeMirror, html or YAML
+    // textarea, image inputs) after every keystroke. Remember the focused element and its caret
+    // first, and restore them once the new DOM is in place.
+    const focusKeeper = this.captureNodeViewFocus();
     const decorations = this.collectDecorations();
     const nodeDecos = new Map<number, string[]>();
     const inlineDecos: Decoration[] = [];
@@ -292,6 +388,8 @@ export class EditorView {
     const nextNodeDomByPos = new Map<number, HTMLElement>();
     const nextPosByDom = new Map<globalThis.Node, number>();
     const nextTextRanges: Array<{ dom: Text; from: number; to: number }> = [];
+    const nextHoleByPos = new Map<number, HTMLElement>();
+    const nextHoleStartByDom = new Map<globalThis.Node, number>();
 
     // Helper to find or build a NodeView
     const getOrCreateNodeView = (node: DocNode, pos: number): NodeView | null => {
@@ -354,6 +452,8 @@ export class EditorView {
       }
 
       if (contentHole && !node.isLeaf) {
+        nextHoleByPos.set(pos + 1, contentHole);
+        nextHoleStartByDom.set(contentHole, pos + 1);
         if (node.isTextblock && !node.type.spec.code) {
           renderTextblockChildren(node, pos + 1, contentHole);
         } else {
@@ -476,12 +576,16 @@ export class EditorView {
 
     this.syncingDom = true;
     this.dom.replaceChildren(fragment);
+    focusKeeper?.();
     this.syncingDom = false;
 
     this.nodeViews = nextNodeViews;
     this.nodeDomByPos = nextNodeDomByPos;
     this.posByDom = nextPosByDom;
     this.textNodeRanges = nextTextRanges;
+    this.textRangeByDom = new Map(nextTextRanges.map((r) => [r.dom, { from: r.from, to: r.to }]));
+    this.holeByPos = nextHoleByPos;
+    this.holeStartByDom = nextHoleStartByDom;
 
     // Trigger NodeSelection callbacks on matching NodeView
     const sel = this.state.selection;
@@ -501,9 +605,50 @@ export class EditorView {
     this.lastSelectedNodeView = selectedNv;
   }
 
+  /**
+   * When focus is on an element inside a node view (not the editor root), returns a function that
+   * re-focuses it and restores its caret / DOM selection; otherwise null.
+   */
+  private captureNodeViewFocus(): (() => void) | null {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || active === this.dom || !this.dom.contains(active)) return null;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      const { selectionStart, selectionEnd, selectionDirection } = active;
+      return () => {
+        if (!active.isConnected || document.activeElement === active) return;
+        active.focus({ preventScroll: true });
+        if (selectionStart !== null && selectionEnd !== null) {
+          try {
+            active.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+          } catch {
+            // Input types without a text selection (number etc.)
+          }
+        }
+      };
+    }
+    const sel = window.getSelection();
+    const range =
+      sel && sel.rangeCount > 0 && sel.anchorNode && active.contains(sel.anchorNode)
+        ? { an: sel.anchorNode, ao: sel.anchorOffset, fn: sel.focusNode ?? sel.anchorNode, fo: sel.focusOffset }
+        : null;
+    return () => {
+      if (!active.isConnected || document.activeElement === active) return;
+      active.focus({ preventScroll: true });
+      if (range && range.an.isConnected && range.fn.isConnected) {
+        try {
+          window.getSelection()?.setBaseAndExtent(range.an, range.ao, range.fn, range.fo);
+        } catch {
+          // The caret's nodes changed; the embedded editor re-syncs its own selection
+        }
+      }
+    };
+  }
+
   private syncSelectionToDOM(): void {
     const active = document.activeElement;
-    if (active && active !== this.dom && !this.dom.contains(active)) {
+    // Only when the editor root itself has focus: an editor inside a node view (code block or
+    // math CodeMirror, inputs) owns the DOM selection, and moving it would steal its focus.
+    if (active && active !== this.dom) {
       return;
     }
     const sel = window.getSelection();
@@ -600,6 +745,12 @@ export class EditorView {
     this.dom.addEventListener('beforeinput', (e) => {
       if (this.isStoppedByNodeView(e)) return;
       if (!this.editable) {
+        e.preventDefault();
+        return;
+      }
+      // Native undo / redo would change the DOM without the model; the editor history (Ctrl+Z
+      // keymap, Edit menu) owns undo.
+      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
         e.preventDefault();
         return;
       }
@@ -765,6 +916,10 @@ function looksLikeRichMarkdown(text: string): boolean {
   return /(^#{1,6}\s|^>\s|^[-*+]\s|^\d+\.\s|^```|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|^\|.+\|)/m.test(
     text
   );
+}
+
+function isWidgetEl(n: globalThis.Node): boolean {
+  return n instanceof HTMLElement && n.getAttribute('data-md-widget') === 'true';
 }
 
 function extractVisibleTextWithoutWidgets(el: globalThis.Node): string {

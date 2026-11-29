@@ -13,7 +13,7 @@ import { findGraphic, toStandaloneSvg } from '../editor/graphicExport';
 import { setColumnAlign } from '../editor/nodeviews/tableToolbar';
 import { showPromptDialog } from '../promptDialog';
 import { openMenu, type MenuEntry } from '../ui/menu';
-import { buildEditorMenu, buildSourceMenu } from './editorMenu';
+import { buildEditorMenu, buildSourceMenu, buildViewMenu, type ChromePart, type ViewState } from './editorMenu';
 import { buildOutlineMenu, buildSidebarMenu, buildTabMenu, type SidebarTarget } from './workspaceMenus';
 
 export interface ContextMenuHost {
@@ -50,6 +50,10 @@ export interface ContextMenuHost {
   getHeadings: () => { pos: number; text: string; level: number }[];
   jumpToHeading: (pos: number) => void;
   toggleOutlinePopover: () => void;
+  // view (show / hide UI)
+  getViewState: () => ViewState;
+  toggleCleanView: () => void;
+  setChromePart: (part: ChromePart, visible: boolean) => void;
 }
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -75,6 +79,13 @@ export function installContextMenus(host: ContextMenuHost): void {
   const api = () => window.editorAPI;
   const openExternal = (url: string) => window.open(url, '_blank');
 
+  // ---------------------------------------------------------------- view (show / hide UI)
+  const viewActions = {
+    toggleClean: () => host.toggleCleanView(),
+    setPart: (part: ChromePart, visible: boolean) => host.setChromePart(part, visible)
+  };
+  const viewMenu = (): MenuEntry[] => buildViewMenu(host.getViewState(), viewActions, shortcut);
+
   // ---------------------------------------------------------------- editor
   const editorMenu = (payload: ContextMenuPayload, target: Element): MenuEntry[] => {
     const { editor } = host;
@@ -89,6 +100,7 @@ export function installContextMenus(host: ContextMenuHost): void {
       info,
       payload,
       shortcut,
+      view: { state: host.getViewState(), actions: viewActions },
       graphic: graphic?.kind ?? null,
       actions: {
         uploadImage: async (pos, src) => {
@@ -131,7 +143,18 @@ export function installContextMenus(host: ContextMenuHost): void {
         copyImage: () => void api()?.copyImageAt(payload.x, payload.y),
         revealImage: (src) => void api()?.revealImage(src),
         setImageZoom: (pos, zoom) => editor.setImageAttrs(pos, zoom ? { zoom, useHtml: true } : { zoom: null }),
-        setImageSyntax: (pos, useHtml) => editor.setImageAttrs(pos, useHtml ? { useHtml } : { useHtml, zoom: null, width: null }),
+        setImageSyntax: (pos, useHtml) =>
+          editor.setImageAttrs(pos, useHtml ? { useHtml } : { useHtml, zoom: null, width: null, align: null }),
+        setImageAlign: (pos, align) => {
+          if (align !== 'center') {
+            editor.setImageAttrs(pos, { align, useHtml: true });
+            return;
+          }
+          // Back to the default: plain ![](…) Markdown again unless a size still needs <img>.
+          const node = editor.view.state.doc.resolve(pos).nodeAfter;
+          const needsHtml = Boolean(node?.attrs.width || node?.attrs.zoom);
+          editor.setImageAttrs(pos, { align: null, useHtml: needsHtml });
+        },
         deleteImage: (pos) => editor.deleteImageAt(pos),
         deleteBlock: (pos) => editor.deleteBlockAt(pos),
         setColumnAlign: (align) => {
@@ -322,8 +345,9 @@ export function installContextMenus(host: ContextMenuHost): void {
       }
       return sidebarMenu({ kind: 'blank' });
     }
-    // Toolbar, status bar, banners, blank areas: no menu (and never "Inspect Element")
-    return [];
+    // Toolbar, tab bar, status bar and blank areas: show / hide UI (never "Inspect Element")
+    if (target.closest('.draft-banner, a, select')) return [];
+    return viewMenu();
   };
 
   api()?.onContextMenu?.((payload) => {

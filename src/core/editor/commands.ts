@@ -4,7 +4,7 @@
  */
 
 import { Attrs, DocNode, Fragment, MarkType, NodeType } from './model';
-import { Selection, TextSelection } from './selection';
+import { NodeSelection, Selection, TextSelection } from './selection';
 import { EditorState, Plugin, PluginKey } from './state';
 import { Step, Transaction } from './transaction';
 import type { EditorView } from './view';
@@ -176,12 +176,78 @@ export function splitBlock(state: EditorState, dispatch?: (tr: Transaction) => v
   return true;
 }
 
+function isTableCell(node: DocNode): boolean {
+  const role = node.type.spec.tableRole;
+  return role === 'cell' || role === 'header_cell';
+}
+
+function isTable(node: DocNode): boolean {
+  return node.type.spec.tableRole === 'table';
+}
+
+/**
+ * Deepest last textblock inside `node` (whose start is `nodePos`), following last children
+ * only. Returns null when the last descendant is not a textblock (atom, empty container...).
+ */
+function lastTextblockIn(node: DocNode, nodePos: number): { node: DocNode; pos: number } | null {
+  let cur = node;
+  let pos = nodePos;
+  while (!cur.isTextblock) {
+    const last = cur.lastChild;
+    if (!last || cur.isLeaf) return null;
+    pos = pos + cur.nodeSize - 1 - last.nodeSize;
+    cur = last;
+  }
+  return { node: cur, pos };
+}
+
+/** Copy of `node` with `content` appended to its deepest last textblock. */
+function appendToLastTextblock(node: DocNode, content: Fragment): DocNode {
+  if (node.isTextblock) return node.copy(node.content.append(content));
+  const last = node.lastChild!;
+  return node.copy(node.content.replaceChild(node.childCount - 1, appendToLastTextblock(last, content)));
+}
+
+/** Deepest first textblock inside `node`, following first children only (null if none). */
+function firstTextblockIn(node: DocNode): DocNode | null {
+  let cur: DocNode | null = node;
+  while (cur && !cur.isTextblock) {
+    if (cur.isLeaf) return null;
+    cur = cur.firstChild;
+  }
+  return cur;
+}
+
+/**
+ * Copy of `node` with its deepest first textblock removed. Containers left empty are removed
+ * too (returns null when nothing is left). A list item whose first paragraph is removed while
+ * it still has nested blocks keeps an empty paragraph (its content must start with one).
+ */
+function removeFirstTextblock(node: DocNode): DocNode | null {
+  if (node.isTextblock) return null;
+  const first = node.firstChild!;
+  const rest = removeFirstTextblock(first);
+  let content = rest ? node.content.replaceChild(0, rest) : node.content.cut(first.nodeSize);
+  if (content.childCount === 0) return null;
+  const itemName = node.type.name;
+  if (
+    !rest &&
+    (itemName === 'list_item' || itemName === 'task_item') &&
+    content.firstChild?.type.name !== 'paragraph'
+  ) {
+    content = Fragment.from(first.type.create(first.attrs)).append(content);
+  }
+  return node.copy(content);
+}
+
 /** Handles `Backspace` at the start of a textblock (lifts wrapper or joins with previous block). */
 export function joinBackward(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
   const { selection } = state;
   if (!selection.empty) return false;
   const { $from } = selection;
   if ($from.parentOffset !== 0) return false;
+  // Never merge table cells: Backspace at the start of a cell does nothing.
+  if (isTableCell($from.parent)) return true;
 
   // Lift out of blockquote/callout/list item at offset 0
   if ($from.depth >= 2) {
@@ -205,25 +271,154 @@ export function joinBackward(state: EditorState, dispatch?: (tr: Transaction) =>
       const prevSibling = container.child(idx - 1);
       if (prevSibling.isTextblock && !prevSibling.type.spec.code) {
         if (dispatch) {
+          // Replace both blocks with the merged one (a whole-node step undoes/redoes cleanly).
           const curStart = $from.before();
+          const prevStart = curStart - prevSibling.nodeSize;
           const joinTarget = curStart - 1;
-          const tr = state.tr.delete(joinTarget, curStart + 1);
+          const merged = prevSibling.copy(prevSibling.content.append($from.parent.content));
+          const tr = state.tr.replaceWith(prevStart, $from.after(), merged);
           tr.setSelection(TextSelection.create(tr.doc, Math.min(joinTarget, tr.doc.content.size)));
           dispatch(tr.scrollIntoView());
         }
         return true;
       }
+      const cur = $from.parent;
+      const curStart = $from.before();
+      const curEnd = $from.after();
+      const prevStart = curStart - prevSibling.nodeSize;
+      const curEmpty = cur.content.size === 0;
+
       if (prevSibling.isLeaf || prevSibling.isAtom) {
         if (dispatch) {
-          const curStart = $from.before();
-          const prevStart = curStart - prevSibling.nodeSize;
-          dispatch(state.tr.delete(prevStart, curStart).scrollIntoView());
+          if (curEmpty && container.childCount > 1) {
+            // Empty line after a rule / math / html block: drop the line, select the block.
+            const tr = state.tr.delete(curStart, curEnd);
+            tr.setSelection(NodeSelection.create(tr.doc, prevStart));
+            dispatch(tr.scrollIntoView());
+          } else {
+            dispatch(state.tr.delete(prevStart, curStart).scrollIntoView());
+          }
+        }
+        return true;
+      }
+
+      // Code block / table: never merge text into them.
+      if (prevSibling.type.spec.code || isTable(prevSibling)) {
+        if (dispatch) {
+          const tr = state.tr;
+          if (curEmpty && container.childCount > 1) tr.delete(curStart, curEnd);
+          const lastCell = isTable(prevSibling) ? lastTextblockIn(prevSibling, prevStart) : null;
+          if (lastCell) {
+            tr.setSelection(TextSelection.create(tr.doc, lastCell.pos + 1 + lastCell.node.content.size));
+          } else {
+            tr.setSelection(NodeSelection.create(tr.doc, prevStart));
+          }
+          dispatch(tr.scrollIntoView());
+        }
+        return true;
+      }
+
+      // Container (list, blockquote, callout): join into its last textblock.
+      const target = lastTextblockIn(prevSibling, prevStart);
+      if (target && !target.node.type.spec.code && !isTableCell(target.node)) {
+        if (dispatch) {
+          const joinPos = target.pos + 1 + target.node.content.size;
+          const merged = appendToLastTextblock(prevSibling, cur.content);
+          const tr = state.tr.replaceWith(prevStart, curEnd, merged);
+          tr.setSelection(TextSelection.create(tr.doc, joinPos));
+          dispatch(tr.scrollIntoView());
         }
         return true;
       }
     }
   }
   return false;
+}
+
+/** Same as {@link joinBackward} for `Delete` at the end of a textblock (joins the next block in). */
+export function joinForward(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
+  const { selection } = state;
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  const cur = $from.parent;
+  if (!cur.isTextblock || cur.type.spec.code) return false;
+  if ($from.parentOffset !== cur.content.size) return false;
+  if (isTableCell(cur) || $from.depth < 1) return true;
+
+  // Nearest ancestor level with a following sibling; the caret's textblock is the last
+  // descendant of the block before it (e.g. end of the last list item → the block after the list).
+  let d = $from.depth - 1;
+  while (d >= 0 && $from.index(d) + 1 >= $from.node(d).childCount) {
+    if (d === 0 || $from.node(d).type.spec.tableRole) return false;
+    d--;
+  }
+  if (d < 0) return false;
+  const container = $from.node(d);
+  const idx = $from.index(d);
+  const ancestor = container.child(idx);
+  const ancStart = $from.before(d + 1);
+  const ancEnd = $from.after(d + 1);
+  const next = container.child(idx + 1);
+  const nextEnd = ancEnd + next.nodeSize;
+  const caret = $from.pos;
+
+  if (next.isTextblock && !next.type.spec.code) {
+    if (dispatch) {
+      const merged = appendToLastTextblock(ancestor, next.content);
+      const tr = state.tr.replaceWith(ancStart, nextEnd, merged);
+      tr.setSelection(TextSelection.create(tr.doc, caret));
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  }
+
+  const curStart = $from.before();
+  const curEnd = $from.after();
+  if (ancestor === cur && cur.content.size === 0 && cur.type.name === 'paragraph') {
+    // Empty line before any block: drop the line.
+    if (dispatch) {
+      const tr = state.tr.delete(curStart, curEnd);
+      if (next.isAtom || next.isLeaf || next.type.spec.code) {
+        tr.setSelection(NodeSelection.create(tr.doc, curStart));
+      } else {
+        tr.setSelection(Selection.near(tr.doc.resolve(curStart), 1));
+      }
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  }
+
+  if (next.isLeaf || next.isAtom) {
+    if (dispatch) dispatch(state.tr.delete(ancEnd, nextEnd).scrollIntoView());
+    return true;
+  }
+
+  if (!next.type.spec.code && !isTable(next)) {
+    const first = firstTextblockIn(next);
+    if (first && !first.type.spec.code) {
+      if (dispatch) {
+        const joined = appendToLastTextblock(ancestor, first.content);
+        const rest = removeFirstTextblock(next);
+        const tr = state.tr.replaceWith(ancStart, nextEnd, rest ? [joined, rest] : [joined]);
+        tr.setSelection(TextSelection.create(tr.doc, caret));
+        dispatch(tr.scrollIntoView());
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/** UTF-16 length of the character before (`dir < 0`) or after `offset` in `text` (2 for surrogate pairs). */
+function charLength(text: string, offset: number, dir: -1 | 1): number {
+  if (dir < 0) {
+    const low = text.charCodeAt(offset - 1);
+    const high = text.charCodeAt(offset - 2);
+    return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? 2 : 1;
+  }
+  const high = text.charCodeAt(offset);
+  const low = text.charCodeAt(offset + 1);
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff ? 2 : 1;
 }
 
 /** Handles single-character `Backspace` inside a textblock when no range is selected. */
@@ -234,7 +429,13 @@ export function deleteCharBackward(state: EditorState, dispatch?: (tr: Transacti
   if ($from.parentOffset === 0) return false;
   if (dispatch) {
     const before = $from.nodeBefore;
-    const delSize = before && !before.isText ? before.nodeSize : 1;
+    let delSize = 1;
+    if (before && !before.isText) {
+      delSize = before.nodeSize;
+    } else {
+      const start = $from.start();
+      delSize = charLength(state.doc.textBetween(start, selection.from, '', '￼'), $from.parentOffset, -1);
+    }
     const from = Math.max($from.start(), selection.from - delSize);
     dispatch(state.tr.delete(from, selection.from).scrollIntoView());
   }
@@ -249,7 +450,13 @@ export function deleteCharForward(state: EditorState, dispatch?: (tr: Transactio
   if ($from.parentOffset < $from.parent.content.size) {
     if (dispatch) {
       const after = $from.nodeAfter;
-      const delSize = after && !after.isText ? after.nodeSize : 1;
+      let delSize = 1;
+      if (after && !after.isText) {
+        delSize = after.nodeSize;
+      } else {
+        const text = state.doc.textBetween(selection.from, $from.end(), '', '￼');
+        delSize = charLength(text, 0, 1);
+      }
       dispatch(state.tr.delete(selection.from, Math.min($from.end(), selection.from + delSize)).scrollIntoView());
     }
     return true;
@@ -257,11 +464,31 @@ export function deleteCharForward(state: EditorState, dispatch?: (tr: Transactio
   return false;
 }
 
+/**
+ * Last resort for `Backspace` (`dir < 0`, caret at a textblock start) / `Delete` (`dir > 0`,
+ * caret at its end): claims the key so the browser's native contenteditable editing never
+ * restructures blocks behind the model's back (the model would not see that change).
+ */
+export function stopNativeAtBoundary(dir: -1 | 1): Command {
+  return (state) => {
+    const { selection } = state;
+    if (!selection.empty) return false;
+    const { $from } = selection;
+    if (!$from.parent.isTextblock || $from.parent.type.spec.code) return false;
+    return dir < 0 ? $from.parentOffset === 0 : $from.parentOffset === $from.parent.content.size;
+  };
+}
+
 /** Default fallback keymap matching standard editor behavior. */
 export const baseKeymap: Record<string, Command> = {
   Enter: chainCommands(splitBlock),
-  Backspace: chainCommands(deleteSelection, joinBackward, deleteCharBackward),
-  Delete: chainCommands(deleteSelection, deleteCharForward)
+  Backspace: chainCommands(deleteSelection, joinBackward, deleteCharBackward, stopNativeAtBoundary(-1)),
+  Delete: chainCommands(deleteSelection, joinForward, deleteCharForward, stopNativeAtBoundary(1)),
+  // Word deletion inside text stays native (synced back per block); at a block boundary or with
+  // a (possibly multi-block) selection it is handled in the model.
+  'Mod-Backspace': chainCommands(deleteSelection, joinBackward, stopNativeAtBoundary(-1)),
+  'Mod-Delete': chainCommands(deleteSelection, joinForward, stopNativeAtBoundary(1)),
+  'Alt-Backspace': chainCommands(deleteSelection, joinBackward, stopNativeAtBoundary(-1))
 };
 
 // ---------------------------------------------------------------------------

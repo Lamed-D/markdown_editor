@@ -3,6 +3,7 @@ import { TextSelection } from '../src/core/editor';
 import {
   buildEditorMenu,
   buildSourceMenu,
+  buildViewMenu,
   displayImagePath,
   type EditorMenuActions,
   type EditorMenuContext
@@ -73,6 +74,7 @@ function makeActions(): EditorMenuActions {
     revealImage: vi.fn(),
     setImageZoom: vi.fn(),
     setImageSyntax: vi.fn(),
+    setImageAlign: vi.fn(),
     deleteImage: vi.fn(),
     deleteBlock: vi.fn(),
     setColumnAlign: vi.fn(),
@@ -162,7 +164,7 @@ describe('editor context menu definition', () => {
 
     expect(labels(buildEditorMenu(ctx({ linkHref: 'https://example.com' })))[0]).toBe('링크 열기');
 
-    const img = labels(buildEditorMenu(ctx({ image: { pos: 3, src: 'a.png', zoom: '50%', useHtml: true } })));
+    const img = labels(buildEditorMenu(ctx({ image: { pos: 3, src: 'a.png', zoom: '50%', useHtml: true, align: null } })));
     expect(img).toEqual(expect.arrayContaining(['이미지 위치 열기', '이미지 확대/축소 ▸', '50%', '이미지 구문 전환 ▸', '이미지 삭제']));
   });
 
@@ -376,9 +378,9 @@ describe('0.1.3: table source alignment, image and graphic actions', () => {
   });
 
   it('offers image file actions and table alignment in the menu', () => {
-    const img = labels(buildEditorMenu(ctx({ image: { pos: 1, src: 'img/a.png', zoom: null, useHtml: false } })));
+    const img = labels(buildEditorMenu(ctx({ image: { pos: 1, src: 'img/a.png', zoom: null, useHtml: false, align: null } })));
     expect(img).toEqual(expect.arrayContaining(['다른 이름으로 이미지 저장...', '이미지 폴더로 복사', '이미지 이동 / 이름 바꾸기...', '이미지 업로드']));
-    const web = buildEditorMenu(ctx({ image: { pos: 1, src: 'https://x/a.png', zoom: null, useHtml: false } }));
+    const web = buildEditorMenu(ctx({ image: { pos: 1, src: 'https://x/a.png', zoom: null, useHtml: false, align: null } }));
     const move = findItem(web, '이미지 이동 / 이름 바꾸기...');
     expect(move?.type === 'item' && move.disabled).toBe(true);
 
@@ -410,5 +412,45 @@ describe('0.1.3: table source alignment, image and graphic actions', () => {
     expect(out.width).toBe(40);
     expect(out.svg).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(out.svg).not.toContain('currentColor');
+  });
+});
+
+describe('view menu (show / hide UI)', () => {
+  const state = { clean: false, toolbar: true, tabBar: false, statusBar: true, sidebar: false };
+
+  it('lists clean view and each UI part with its current visibility', () => {
+    const entries = buildViewMenu(state, { toggleClean: vi.fn(), setPart: vi.fn() }, (l) =>
+      l === '깔끔하게 보기' ? 'Ctrl+Alt+H' : undefined
+    );
+    const items = entries.filter((e) => e.type === 'item') as Extract<MenuEntry, { type: 'item' }>[];
+    expect(items.map((i) => i.label)).toEqual(['깔끔하게 보기 (UI 숨기기)', '도구 모음', '탭 막대', '상태 표시줄', '사이드바']);
+    expect(items[0].shortcut).toBe('Ctrl+Alt+H');
+    expect(items.map((i) => !!i.checked)).toEqual([false, true, false, true, false]);
+  });
+
+  it('toggles clean view and flips each part', () => {
+    const toggleClean = vi.fn();
+    const setPart = vi.fn();
+    const items = buildViewMenu(state, { toggleClean, setPart }).filter((e) => e.type === 'item') as Extract<
+      MenuEntry,
+      { type: 'item' }
+    >[];
+    void items[0].run();
+    void items[1].run();
+    void items[2].run();
+    expect(toggleClean).toHaveBeenCalledTimes(1);
+    expect(setPart).toHaveBeenNthCalledWith(1, 'toolbar', false);
+    expect(setPart).toHaveBeenNthCalledWith(2, 'tabBar', true);
+  });
+
+  it('offers to exit while clean view is on', () => {
+    const entries = buildViewMenu({ ...state, clean: true }, { toggleClean: vi.fn(), setPart: vi.fn() });
+    expect(labels(entries)[0]).toBe('깔끔하게 보기 끝내기');
+  });
+
+  it('is appended to the editor menu as a View submenu', () => {
+    const withView = buildEditorMenu({ ...ctx(), view: { state, actions: { toggleClean: vi.fn(), setPart: vi.fn() } } });
+    expect(labels(withView)).toContain('보기 ▸');
+    expect(labels(buildEditorMenu(ctx()))).not.toContain('보기 ▸');
   });
 });

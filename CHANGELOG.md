@@ -3,7 +3,42 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.7] - 2026-11-29
+
+### Clean view (hide the UI)
+- New **View → Clean View (Hide UI)** (`Ctrl+Alt+H`, "깔끔하게 보기" in the Korean UI) hides the toolbar, tab bar, status bar, sidebar and window menu bar at once, leaving only the document. Press `Ctrl+Alt+H` again, use the faint "Show UI" button at the bottom right, or right-click → View to bring everything back (the sidebar returns to how it was).
+- Right-click → **View** (in the editor or on any empty area) toggles each part on its own: Toolbar, Tab Bar, Status Bar, Sidebar. The new **View → Tab Bar** menu item and the `showTabBar` setting hide the tab bar permanently.
+
+### Double-click to edit source
+- Double-click opens the Markdown source panel for elements a single click cannot edit: horizontal rules and the TOC, images (the full `![alt](src "title")` / `<img … width>` source, so title and size can be changed), footnote references (`[^1]`) and footnote labels, and the callout kind bar (`> [!NOTE]`). Inline elements keep showing and get the panel right below them.
+- Places that already edit with a single click are unchanged, and a double-click on text still selects a word.
+- Hovering such an element shows a dashed outline and a "Double-click to edit the Markdown source" tooltip ("더블클릭하여 원문 편집" in the Korean UI).
+- The source panel closes by itself when you click outside it, keeping the edits (`Esc` still cancels).
+
+### Alignment
+- Images that stand alone in a paragraph are centered by default. Right-click an image → "이미지 정렬 / Align Image" → Left / Center (default) / Right. Left and right are saved as `<img … align="left|right">` (Markdown has no alignment syntax); Center removes the attribute.
+- Tables are centered in the text column by default (column alignment is still set from the table toolbar or the right-click menu).
+- Several images on one line are shown side by side, centered (two = halves, three or more = thirds); images on separate lines keep their size. Mixed alignments in one paragraph fall back to center.
+- Tables written back to back (only a blank line between) are shown side by side (halves / thirds, wrapping when too wide); a paragraph between them keeps them stacked.
+- The "Markdown Reference" and "Tables, Math & Code Blocks" guides (Korean and English) explain image alignment, images side by side and tables side by side.
+
+### Opening documents
+- A freshly opened document no longer puts the caret at the start: the first heading no longer shows the `# ` marker and h1 hint until you click into the document. Syntax markers and focused-block hints only show while the editor has focus.
+
+### Code block editing
+- Clicking inside a code block (e.g. ` ```text `) put the caret in the document instead of the code editor: typed characters did not go into the block, and Backspace deleted text elsewhere in the document (for example the paragraph above). The code editor is now its own editing area, so clicking places the caret where you click and typing, Backspace and arrow keys work like in normal text.
+- Embedded editors (code blocks, math, HTML / YAML text areas, image fields) no longer lose focus after the first keystroke when the document re-renders.
+
+### Backspace / Delete and undo in text
+- Backspace sometimes moved the caret instead of deleting a character (next to bold / link markers, at line end, on empty lines). Caret positions reported by the browser are now mapped to the right place in the document.
+- Backspace at the start of a paragraph after a list or quote joins it into the last item / quote paragraph; after a code block it selects the block (a second Backspace deletes it); after a table it moves into the last cell. On an empty line it removes the line. Table cells are never merged.
+- Delete at the end of a paragraph joins the next paragraph, deletes a following rule, or pulls up the first line of a following list or quote (also from the last list item).
+- Backspace / Delete remove whole emoji instead of half a character.
+- Undoing back to the saved text clears the unsaved mark (`●` on the tab, "unsaved" in the status bar) and closing the tab no longer asks to save. The same applies in source mode, and switching the line ending back. Restored drafts stay unsaved until saved.
+- `Ctrl+Z` / `Ctrl+Y` always use the editor's own undo history. The browser's built-in undo no longer runs when there is nothing left to undo (it changed the screen without changing the document). Joining and splitting lines undo and redo cleanly.
+
+### Windows taskbar
+- The taskbar button (click / right-click / pin) showed Electron's default icon and the name "Electron". The app now sets its AppUserModelID (matching the installer's `appId`; a development run uses a separate id) and per-window taskbar details, so the app icon and "Markdown Editor" / "마크다운 편집기" are shown. The multi-size `icon.ico` is now used for windows and shipped with the packaged app.
 
 ## [0.1.6] - 2026-11-29
 

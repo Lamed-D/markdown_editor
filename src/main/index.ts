@@ -149,6 +149,7 @@ function notifyLocaleChanged(prevAppTitle: string): void {
       if (title === prevAppTitle) win.setTitle(windowTitle());
       else if (title.endsWith(suffix)) win.setTitle(windowTitle(title.slice(0, -suffix.length)));
     }
+    applyTaskbarIdentity(win);
     win.webContents.send('locale:changed', getLocale());
   }
 }
@@ -174,12 +175,49 @@ function getTargetWindow(): BrowserWindow | null {
   return BrowserWindow.getFocusedWindow() ?? mainWindow;
 }
 
+/**
+ * App icon for windows and the taskbar. On Windows the multi-size .ico is preferred (crisp at
+ * every taskbar / Alt+Tab size); the packaged app ships it next to icon.png in resources/.
+ */
 function getAppIconPath(): string | undefined {
-  const candidates = [
-    join(process.resourcesPath ?? '', 'icon.png'),
-    join(app.getAppPath(), 'build', 'icon.png')
-  ];
+  const names = process.platform === 'win32' ? ['icon.ico', 'icon.png'] : ['icon.png'];
+  const candidates = names.flatMap((name) => [
+    join(process.resourcesPath ?? '', name),
+    join(app.getAppPath(), 'build', name)
+  ]);
   return candidates.find((p) => existsSync(p));
+}
+
+/**
+ * Windows taskbar identity. Must match electron-builder's `appId` so the installed app's
+ * shortcuts, taskbar pins and notifications group under this app (not "Electron"). A dev run
+ * (`electron .`) uses its own id so it never merges with an installed copy.
+ */
+const APP_USER_MODEL_ID = app.isPackaged ? 'io.github.markdown-editor' : 'io.github.markdown-editor.dev';
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
+
+/**
+ * Sets the taskbar icon, name and relaunch command of a window on Windows. Without this the
+ * taskbar button's menu (right-click / pin) shows electron.exe's default icon and "Electron",
+ * which is what a development run always showed.
+ */
+function applyTaskbarIdentity(win: BrowserWindow): void {
+  if (process.platform !== 'win32') return;
+  const icon = getAppIconPath();
+  const quote = (s: string) => `"${s.replace(/"/g, '')}"`;
+  const relaunchCommand = app.isPackaged
+    ? quote(process.execPath)
+    : `${quote(process.execPath)} ${quote(app.getAppPath())}`;
+  try {
+    win.setAppDetails({
+      appId: APP_USER_MODEL_ID,
+      ...(icon ? { appIconPath: icon, appIconIndex: 0 } : {}),
+      relaunchCommand,
+      relaunchDisplayName: t('app.title')
+    });
+  } catch {
+    // Not supported on this Windows build: the default taskbar behaviour is kept
+  }
 }
 
 /** Payload forwarded to the renderer, which draws its own HTML context menu. */
@@ -232,12 +270,14 @@ function createWindow(
     }
   });
   win.once('ready-to-show', () => win.show());
+  applyTaskbarIdentity(win);
 
   windowActivePaths.set(win.id, null);
   windowUiStates.set(win.id, {
     ...DEFAULT_UI_STATE,
     statusBar: cachedSettings.showStatusBar,
     toolbar: cachedSettings.showToolbar,
+    tabBar: cachedSettings.showTabBar,
     lineEnding: cachedSettings.defaultLineEnding
   });
   applySpellcheckerState(win);
@@ -768,6 +808,9 @@ export interface WindowUiState {
   sidebarVisible: boolean;
   statusBar: boolean;
   toolbar: boolean;
+  tabBar: boolean;
+  /** View → Clean View: all app UI hidden (the window menu bar too). */
+  cleanView: boolean;
   lineEnding: LineEnding;
   hasFile: boolean;
 }
@@ -780,6 +823,8 @@ const DEFAULT_UI_STATE: WindowUiState = {
   sidebarVisible: true,
   statusBar: true,
   toolbar: true,
+  tabBar: true,
+  cleanView: false,
   lineEnding: 'lf',
   hasFile: false
 };
@@ -1330,6 +1375,19 @@ function buildMenu(): void {
           type: 'checkbox',
           checked: ui.toolbar,
           click: (item) => void toggleSetting('showToolbar', item.checked)
+        },
+        {
+          label: '탭 막대',
+          type: 'checkbox',
+          checked: ui.tabBar,
+          click: (item) => void toggleSetting('showTabBar', item.checked)
+        },
+        {
+          label: '깔끔하게 보기',
+          type: 'checkbox',
+          checked: ui.cleanView,
+          accelerator: resolveAcc('깔끔하게 보기', 'CmdOrCtrl+Alt+H'),
+          click: () => sendMenuAction('menu:viewAction', 'toggleCleanView')
         },
         withAcc('단어 수 팝오버 토글', undefined, { click: () => sendAction('toggleWordCount') }),
         withAcc('개요 팝오버 토글', 'CmdOrCtrl+Alt+O', { click: () => sendAction('toggleOutlinePopover') }),
@@ -2067,6 +2125,11 @@ ipcMain.handle('state:sync', async (evt, partial: Partial<WindowUiState>) => {
   const prev = getUiState(win);
   const next = { ...prev, ...partial };
   windowUiStates.set(win.id, next);
+  if (prev.cleanView !== next.cleanView) {
+    // Clean view hides the window menu bar too (Alt still shows it; shortcuts keep working).
+    win.setAutoHideMenuBar(next.cleanView);
+    win.setMenuBarVisibility(!next.cleanView);
+  }
   if (JSON.stringify(prev) !== JSON.stringify(next) && BrowserWindow.getFocusedWindow() === win) buildMenu();
 });
 

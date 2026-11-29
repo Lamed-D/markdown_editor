@@ -6,6 +6,12 @@
 import { hasMessage, t } from '../../shared/i18n';
 import { MarkSpec, NodeSpec, Schema, tableNodes } from '../../core/editor';
 
+/** Image alignment values kept on the image's align attribute (anything else means the default). */
+export function normalizeImageAlign(value: unknown): 'left' | 'center' | 'right' | null {
+  const v = String(value ?? '').trim().toLowerCase();
+  return v === 'left' || v === 'center' || v === 'right' ? v : null;
+}
+
 /** Localized display header rendered on a GitHub-style Callout block (falls back to the kind). */
 export function calloutLabel(kind: string): string {
   const key = `callout.${kind}`;
@@ -352,6 +358,8 @@ const nodes: Record<string, NodeSpec> = {
       title: { default: '' },
       width: { default: null },
       zoom: { default: null },
+      /** 'left' | 'center' | 'right' | null (null = default, shown centered when alone in a paragraph) */
+      align: { default: null },
       useHtml: { default: false }
     },
     group: 'inline',
@@ -368,7 +376,8 @@ const nodes: Record<string, NodeSpec> = {
             title: el.getAttribute('title') ?? '',
             width: el.getAttribute('width') ?? (el.style?.width || null),
             zoom: styleZoom,
-            useHtml: Boolean(el.getAttribute('width') || el.style?.width || styleZoom)
+            align: normalizeImageAlign(el.getAttribute('align')),
+            useHtml: Boolean(el.getAttribute('width') || el.style?.width || styleZoom || el.getAttribute('align'))
           };
         }
       }
@@ -387,6 +396,7 @@ const nodes: Record<string, NodeSpec> = {
           alt: node.attrs.alt,
           title: node.attrs.title || null,
           width: node.attrs.width && /^\d+$/.test(String(node.attrs.width)) ? String(node.attrs.width) : null,
+          align: node.attrs.align || null,
           style: styleParts.length > 0 ? styleParts.join(';') : null
         }
       ];

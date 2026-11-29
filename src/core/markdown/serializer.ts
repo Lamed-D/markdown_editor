@@ -471,7 +471,9 @@ export class MarkdownSerializerState {
         const title = node.attrs.title ? String(node.attrs.title) : '';
         const width = node.attrs.width ? String(node.attrs.width) : '';
         const zoom = node.attrs.zoom ? String(node.attrs.zoom) : '';
-        const useHtml = Boolean(node.attrs.useHtml || width || zoom);
+        const align = node.attrs.align ? String(node.attrs.align) : '';
+        // Markdown has no image alignment: an aligned image is written as <img align="…">.
+        const useHtml = Boolean(node.attrs.useHtml || width || zoom || align);
         if (useHtml) {
           const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
           const attrs = [`src="${escAttr(src)}"`];
@@ -480,6 +482,7 @@ export class MarkdownSerializerState {
           if (width && /^\d+$/.test(width)) {
             attrs.push(`width="${escAttr(width)}"`);
           }
+          if (align) attrs.push(`align="${escAttr(align)}"`);
           const styles: string[] = [];
           if (zoom) styles.push(`zoom:${zoom}`);
           if (width && !/^\d+$/.test(width)) styles.push(`width:${width}`);

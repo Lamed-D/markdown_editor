@@ -200,6 +200,7 @@ export function parseInline(
               title: attrs.title ?? '',
               width: attrs.width ?? styleWidth,
               zoom: styleZoom,
+              ...(schema.nodes.image.spec.attrs?.align ? { align: imageAlign(attrs.align) } : {}),
               useHtml: true
             })
           );
@@ -625,6 +626,12 @@ function isBlockBoundary(lines: string[], idx: number): boolean {
   if (HTML_BLOCK_START_RE.test(line)) return true;
   if (idx + 1 < lines.length && line.includes('|') && parseTableAlignments(lines[idx + 1])) return true;
   return false;
+}
+
+/** `<img align="…">` value kept on the image node ('left' | 'center' | 'right'), else null. */
+function imageAlign(value: string | undefined): 'left' | 'center' | 'right' | null {
+  const v = (value ?? '').trim().toLowerCase();
+  return v === 'left' || v === 'center' || v === 'right' ? v : null;
 }
 
 function parseBlocks(

@@ -20,6 +20,29 @@ Click a cell inside a table to show a floating toolbar above it.
 | Left-aligned | Centered | Right-aligned |
 | `:---` | `:---:` | `---:` |
 
+### Table Position and Tables Side by Side
+- Tables sit **centered** in the text column by default. Text alignment inside cells is set with the **Left / Center / Right** buttons above or right-click → **Table → Align Left / Center / Right**.
+- Write two or more tables **back to back with just a blank line between** and they are shown side by side: two take half the width each, three or more a third, and a table that does not fit moves to the next row.
+- To keep tables stacked, put a paragraph (a caption line, for example) between them.
+
+```markdown
+| Metric | Jan |
+| --- | --- |
+| Visits | 120 |
+
+| Metric | Feb |
+| --- | --- |
+| Visits | 150 |
+```
+
+| Metric | Jan |
+| --- | --- |
+| Visits | 120 |
+
+| Metric | Feb |
+| --- | --- |
+| Visits | 150 |
+
 ---
 
 ## 2. Math (MathJax 4)

@@ -5,7 +5,7 @@
  * code tools → format grid → indent row → Table ▸ / Paragraph ▸ / Insert ▸ → delete block → web search.
  */
 
-import { t } from '../../shared/i18n';
+import { t, type MessageKey } from '../../shared/i18n';
 import type { ContextMenuPayload } from '../../preload/index';
 import type { EditorContextInfo } from '../editor/createEditor';
 import { icons, item, sep, submenu, type MenuEntry } from '../ui/menu';
@@ -22,6 +22,8 @@ export interface EditorMenuActions {
   revealImage: (src: string) => void;
   setImageZoom: (pos: number, zoom: string | null) => void;
   setImageSyntax: (pos: number, useHtml: boolean) => void;
+  /** 'center' resets to the default (no align attribute). */
+  setImageAlign: (pos: number, align: 'left' | 'center' | 'right') => void;
   deleteImage: (pos: number) => void;
   deleteBlock: (pos: number) => void;
   setColumnAlign: (align: 'left' | 'center' | 'right' | null) => void;
@@ -37,8 +39,54 @@ export interface EditorMenuActions {
   saveGraphic: () => void;
 }
 
+/** Parts of the app UI that can be shown / hidden. */
+export type ChromePart = 'toolbar' | 'tabBar' | 'statusBar' | 'sidebar';
+
+/** Current visibility of the app UI (`clean` = everything hidden by Clean View). */
+export interface ViewState {
+  clean: boolean;
+  toolbar: boolean;
+  tabBar: boolean;
+  statusBar: boolean;
+  sidebar: boolean;
+}
+
+export interface ViewMenuActions {
+  toggleClean: () => void;
+  setPart: (part: ChromePart, visible: boolean) => void;
+}
+
+/**
+ * Show / hide UI: "Clean View" hides everything at once (toolbar, tab bar, status bar, sidebar and
+ * the window menu bar); the parts can also be toggled one by one.
+ */
+export function buildViewMenu(
+  state: ViewState,
+  actions: ViewMenuActions,
+  shortcut: (label: string) => string | undefined = () => undefined
+): MenuEntry[] {
+  const part = (key: ChromePart, label: MessageKey, menuLabel?: string) =>
+    item(t(label), () => actions.setPart(key, !state[key]), {
+      checked: state[key],
+      shortcut: menuLabel ? shortcut(menuLabel) : undefined
+    });
+  return [
+    item(t(state.clean ? 'ctx.view.exitClean' : 'ctx.view.clean'), () => actions.toggleClean(), {
+      checked: state.clean,
+      shortcut: shortcut('깔끔하게 보기')
+    }),
+    sep(),
+    part('toolbar', 'ctx.view.toolbar'),
+    part('tabBar', 'ctx.view.tabBar'),
+    part('statusBar', 'ctx.view.statusBar'),
+    part('sidebar', 'ctx.view.sidebar', '사이드바')
+  ];
+}
+
 export interface EditorMenuContext {
   info: EditorContextInfo;
+  /** Show / hide UI submenu at the end of the menu. */
+  view?: { state: ViewState; actions: ViewMenuActions };
   payload: Pick<ContextMenuPayload, 'selectionText' | 'misspelledWord' | 'dictionarySuggestions' | 'linkURL'>;
   actions: EditorMenuActions;
   /** Rendered diagram / math under the pointer (enables copy as image / save as). */
@@ -94,6 +142,17 @@ function imageGroup(ctx: EditorMenuContext): MenuEntry[] {
     item(t('ctx.image.move'), () => actions.moveImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
     item(t('ctx.image.upload'), () => actions.uploadImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
     sep(),
+    submenu(
+      t('ctx.image.align'),
+      (['left', 'center', 'right'] as const).map((a) =>
+        item(
+          t(a === 'left' ? 'ctx.image.alignLeft' : a === 'center' ? 'ctx.image.alignCenter' : 'ctx.image.alignRight'),
+          () => actions.setImageAlign(img.pos, a),
+          { checked: (img.align === 'left' || img.align === 'right' ? img.align : 'center') === a }
+        )
+      ),
+      { disabled: ro }
+    ),
     submenu(
       t('ctx.image.zoom'),
       IMAGE_ZOOM_STEPS.map((z) =>
@@ -346,6 +405,9 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
   const selected = ctx.payload.selectionText.trim();
   if (selected) {
     entries.push(sep(), item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected)));
+  }
+  if (ctx.view) {
+    entries.push(sep(), submenu(t('ctx.view.menu'), buildViewMenu(ctx.view.state, ctx.view.actions, ctx.shortcut)));
   }
   return entries;
 }
