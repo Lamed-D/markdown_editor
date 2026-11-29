@@ -773,7 +773,52 @@ function setWatchedFiles(win: BrowserWindow, paths: string[]): void {
   for (const p of wanted) watchFileForWindow(win, p);
 }
 
+// Folder tree: watch the open folder so files created/renamed/deleted outside the app show up
+const folderWatchers = new Map<number, { root: string; watcher: FSWatcher; timer?: NodeJS.Timeout }>();
+
+function isRelevantFolderEvent(filename: string | null): boolean {
+  if (!filename) return true;
+  const parts = filename.split(/[\/]/);
+  if (parts.some((seg) => seg.startsWith('.') || SKIP_DIRS.has(seg))) return false;
+  const ext = extname(parts[parts.length - 1]).toLowerCase();
+  // No extension is usually a folder; anything else only matters if it is a document
+  return ext === '' || MARKDOWN_EXTS.has(ext);
+}
+
+function closeFolderWatcher(winId: number): void {
+  const entry = folderWatchers.get(winId);
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.watcher.close();
+  folderWatchers.delete(winId);
+}
+
+function setWatchedFolder(win: BrowserWindow, root: string | null): void {
+  const existing = folderWatchers.get(win.id);
+  if (existing && root && existing.root === root) return;
+  closeFolderWatcher(win.id);
+  if (!root) return;
+  try {
+    const entry: { root: string; watcher: FSWatcher; timer?: NodeJS.Timeout } = {
+      root,
+      watcher: watch(root, { persistent: false, recursive: true }, (_eventType, filename) => {
+        if (!isRelevantFolderEvent(filename ? String(filename) : null)) return;
+        if (entry.timer) clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => {
+          entry.timer = undefined;
+          if (!win.isDestroyed()) win.webContents.send('folder:changedOnDisk', { rootPath: root });
+        }, 400);
+      })
+    };
+    entry.watcher.on('error', () => closeFolderWatcher(win.id));
+    folderWatchers.set(win.id, entry);
+  } catch {
+    // Folder missing or not watchable: the manual refresh button still works
+  }
+}
+
 function disposeWindowWatchers(winId: number): void {
+  closeFolderWatcher(winId);
   const perWin = fileWatchers.get(winId);
   if (!perWin) return;
   for (const w of perWin.values()) w.close();
@@ -2095,6 +2140,11 @@ ipcMain.handle('file:stat', async (_evt, filePath: string) => {
 ipcMain.handle('files:watch', async (evt, paths: string[]) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (win && Array.isArray(paths)) setWatchedFiles(win, paths.filter((p) => typeof p === 'string'));
+});
+
+ipcMain.handle('folder:watch', async (evt, rootPath: string | null) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  if (win) setWatchedFolder(win, typeof rootPath === 'string' && rootPath ? rootPath : null);
 });
 
 ipcMain.handle('clipboard:write', async (_evt, payload: { text?: string }) => {

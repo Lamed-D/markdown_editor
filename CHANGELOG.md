@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.9] - 2026-11-29
+
+### Folder tree
+- Documents and folders created, renamed or deleted outside the app (Explorer, another editor) now show up in the folder tree automatically. Before, the tree only updated when the folder was opened or the refresh button was pressed.
+- The tree is also re-checked when the window regains focus, for drives that do not report changes (network shares). It is redrawn only when something actually changed, so scroll position and collapsed folders stay as they were.
+
 ## [0.1.8] - 2026-11-29
 
 ### Front matter editing

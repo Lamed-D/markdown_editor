@@ -986,7 +986,16 @@ function bootstrap(): void {
   };
   const openFolderAtRef: { current: ((dir: string) => Promise<void>) | null } = { current: null };
 
+  /** Keeps the main process watching the open folder so outside changes reach the tree. */
+  let lastWatchedFolder: string | null = null;
+  const syncWatchedFolder = () => {
+    if (currentFolderRoot === lastWatchedFolder) return;
+    lastWatchedFolder = currentFolderRoot;
+    void window.editorAPI?.watchFolder?.(currentFolderRoot);
+  };
+
   const renderFileTree = () => {
+    syncWatchedFolder();
     const footerFolder = document.getElementById('sidebar-footer-folder');
     if (footerFolder) {
       footerFolder.textContent = currentFolderRoot ? baseNameOf(currentFolderRoot) : t('sidebar.openFolder');
@@ -1546,7 +1555,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert(t('app.about', { version: '0.1.8' }));
+      window.alert(t('app.about', { version: '0.1.9' }));
     }
   });
 
@@ -2899,6 +2908,37 @@ function bootstrap(): void {
     }
     renderFileTree();
   };
+  // Files created, renamed or deleted outside the app (Explorer, other editors)
+  let folderRefreshBusy = false;
+  let folderRefreshQueued = false;
+  const refreshTreeFromDisk = async () => {
+    if (!currentFolderRoot || !window.editorAPI?.refreshFolder) return;
+    if (folderRefreshBusy) {
+      folderRefreshQueued = true;
+      return;
+    }
+    folderRefreshBusy = true;
+    try {
+      const root = currentFolderRoot;
+      const tree = await window.editorAPI.refreshFolder(root);
+      // Skip the re-render (and its scroll/focus churn) when nothing visible changed
+      if (root === currentFolderRoot && JSON.stringify(tree) !== JSON.stringify(currentTree)) {
+        currentTree = tree;
+        renderFileTree();
+      }
+    } finally {
+      folderRefreshBusy = false;
+      if (folderRefreshQueued) {
+        folderRefreshQueued = false;
+        void refreshTreeFromDisk();
+      }
+    }
+  };
+  window.editorAPI?.onFolderChangedOnDisk?.(({ rootPath }) => {
+    if (currentFolderRoot && rootPath === currentFolderRoot) void refreshTreeFromDisk();
+  });
+  // Safety net for drives where change notifications are unreliable (network shares, etc.)
+  window.addEventListener('focus', () => void refreshTreeFromDisk());
   const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const isUnder = (p: string, dir: string) => p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
   installTooltips();

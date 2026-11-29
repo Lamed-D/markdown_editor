@@ -104,6 +104,8 @@ export interface EditorAPI {
   moveFile: (filePath: string) => Promise<{ filePath?: string; error?: string } | null>;
   statFile: (filePath: string) => Promise<{ size: number; created: number; modified: number } | null>;
   watchFiles: (paths: string[]) => Promise<void>;
+  /** Watches the open folder (or stops, with null) so the tree follows outside changes. */
+  watchFolder: (rootPath: string | null) => Promise<void>;
   writeClipboard: (text: string) => Promise<void>;
   readClipboardText: () => Promise<string>;
   showMessage: (payload: { title: string; message: string; detail?: string; type?: 'info' | 'warning' }) => Promise<void>;
@@ -122,6 +124,7 @@ export interface EditorAPI {
   onMenuAction: (cb: (action: string, arg?: unknown) => void) => void;
   onQueryClose: (cb: () => void) => void;
   onFileChangedOnDisk: (cb: (info: { filePath: string; deleted: boolean }) => void) => void;
+  onFolderChangedOnDisk: (cb: (info: { rootPath: string }) => void) => void;
   /** Fires when the UI language changes (Settings → language); returns an unsubscribe function. */
   /** Fired after the UI language changed; `locale` is the language the main process resolved ('ko' | 'en'). */
   onLocaleChanged: (cb: (locale?: string) => void) => () => void;
@@ -236,6 +239,7 @@ const api: EditorAPI = {
   moveFile: (filePath) => ipcRenderer.invoke('file:moveTo', { filePath }),
   statFile: (filePath) => ipcRenderer.invoke('file:stat', filePath),
   watchFiles: (paths) => ipcRenderer.invoke('files:watch', paths),
+  watchFolder: (rootPath) => ipcRenderer.invoke('folder:watch', rootPath),
   writeClipboard: (text) => ipcRenderer.invoke('clipboard:write', { text }),
   readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   showMessage: (payload) => ipcRenderer.invoke('dialog:message', payload),
@@ -258,6 +262,9 @@ const api: EditorAPI = {
   },
   onFileChangedOnDisk: (cb) => {
     ipcRenderer.on('file:changedOnDisk', (_e, info: { filePath: string; deleted: boolean }) => cb(info));
+  },
+  onFolderChangedOnDisk: (cb) => {
+    ipcRenderer.on('folder:changedOnDisk', (_e, info: { rootPath: string }) => cb(info));
   },
   onLocaleChanged: (cb) => {
     const listener = (): void => cb();
