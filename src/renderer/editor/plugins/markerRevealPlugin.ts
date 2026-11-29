@@ -24,7 +24,7 @@ import { isImeComposing, isImeKeyEvent } from './imeGuardPlugin';
 
 export const markerRevealKey = new PluginKey<DecorationSet>('markerReveal');
 
-interface MarkSpan {
+export interface MarkSpan {
   mark: Mark;
   from: number;
   to: number;
@@ -58,7 +58,8 @@ function createMetaWidget(text: string, extraClass: string, attrs?: Record<strin
   return span;
 }
 
-function collectMarkSpansInBlock(block: DocNode, blockContentStart: number): MarkSpan[] {
+/** Contiguous runs of each Markdown-expressible mark inside a text block (absolute positions). */
+export function collectMarkSpansInBlock(block: DocNode, blockContentStart: number): MarkSpan[] {
   const active = new Map<Mark, MarkSpan>();
   const finished: MarkSpan[] = [];
 
@@ -121,11 +122,15 @@ export function buildMarkerDecorations(state: EditorState): DecorationSet {
     if (node.type.name === 'heading') {
       const prefix = `${'#'.repeat(Number(node.attrs.level) || 1)} `;
       decorations.push(
-        Decoration.widget(selection.from + 1, () => createMetaWidget(prefix, 'pm-md-blockmeta pm-md-before'), {
-          side: -1,
-          ignoreSelection: true,
-          key: `heading-meta-${selection.from}-${node.attrs.level}`
-        })
+        Decoration.widget(
+          selection.from + 1,
+          () => createMetaWidget(prefix, 'pm-md-blockmeta pm-md-before', { 'data-mark': 'heading' }),
+          {
+            side: -1,
+            ignoreSelection: true,
+            key: `heading-meta-${selection.from}-${node.attrs.level}`
+          }
+        )
       );
     }
   } else {
@@ -140,11 +145,15 @@ export function buildMarkerDecorations(state: EditorState): DecorationSet {
         const level = Number(node.attrs.level) || 1;
         const prefix = `${'#'.repeat(level)} `;
         decorations.push(
-          Decoration.widget(pos + 1, () => createMetaWidget(prefix, 'pm-md-blockmeta pm-md-before'), {
-            side: -1,
-            ignoreSelection: true,
-            key: `heading-meta-${pos}-${level}`
-          })
+          Decoration.widget(
+            pos + 1,
+            () => createMetaWidget(prefix, 'pm-md-blockmeta pm-md-before', { 'data-mark': 'heading' }),
+            {
+              side: -1,
+              ignoreSelection: true,
+              key: `heading-meta-${pos}-${level}`
+            }
+          )
         );
       } else if (node.type.name === 'footnote_def') {
         const label = String(node.attrs.label ?? '1');
@@ -219,7 +228,11 @@ export function buildMarkerDecorations(state: EditorState): DecorationSet {
  * Freezes structural DecorationSet mutations while IME composition is active (view.composing or imeGuard)
  * to prevent Chromium from breaking Hangul composition.
  */
-export function createMarkerRevealPlugin(onEditLink?: (view: EditorView, from: number, to: number) => void): Plugin<DecorationSet> {
+export function createMarkerRevealPlugin(
+  onEditLink?: (view: EditorView, from: number, to: number) => void,
+  /** Clicking a marker (`**`, `[`, `## `…) makes that formatting editable as Markdown text. */
+  onEditMark?: (view: EditorView, mark: string) => boolean
+): Plugin<DecorationSet> {
   let activeView: EditorView | null = null;
 
   return new Plugin<DecorationSet>({
@@ -251,16 +264,19 @@ export function createMarkerRevealPlugin(onEditLink?: (view: EditorView, from: n
         return markerRevealKey.getState(state);
       },
       handleClick(view, _pos, event) {
-        if (!onEditLink) return false;
         const target = event.target as HTMLElement | null;
         const linkMeta = target?.closest('.pm-md-after-link') as HTMLElement | null;
-        if (linkMeta) {
+        if (linkMeta && onEditLink) {
           const from = Number(linkMeta.dataset.linkFrom);
           const to = Number(linkMeta.dataset.linkTo);
           if (!Number.isNaN(from) && !Number.isNaN(to)) {
             onEditLink(view, from, to);
             return true;
           }
+        }
+        const meta = target?.closest('.pm-md-meta[data-mark]') as HTMLElement | null;
+        if (meta && onEditMark && view.editable) {
+          return onEditMark(view, meta.dataset.mark ?? '');
         }
         return false;
       }

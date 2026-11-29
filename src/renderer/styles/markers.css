@@ -579,3 +579,87 @@ pre.pm-diagram-error {
   font-family: var(--pm-monospace, Consolas, monospace);
   color: #b91c1c;
 }
+
+/* ---------------------------------------------------------------- clickable syntax markers */
+.pm-md-meta[data-mark] {
+  pointer-events: auto;
+  cursor: text;
+  border-radius: 3px;
+}
+.pm-md-meta[data-mark]:hover {
+  background: var(--surface-hover, rgba(0, 0, 0, 0.06));
+  color: var(--accent-color, #2563eb);
+}
+
+/* ---------------------------------------------------------------- block source panel */
+.editor-scroll {
+  position: relative;
+}
+.pm-block-source-hidden {
+  visibility: hidden;
+}
+.pm-block-source {
+  position: absolute;
+  z-index: 30;
+  box-sizing: border-box;
+  background: var(--bg-color, #fff);
+  border: 1px solid var(--accent-color, #2563eb);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+.pm-block-source-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  background: var(--surface-color, #f8f8f8);
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+  font-size: 12px;
+}
+.pm-block-source-title {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-color, #333);
+}
+.pm-block-source-hint {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-color, #64748b);
+}
+.pm-block-source-btn {
+  border: 1px solid var(--border-color, #e5e7eb);
+  background: var(--bg-color, #fff);
+  color: var(--text-color, #333);
+  border-radius: 4px;
+  padding: 2px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pm-block-source-btn:hover {
+  background: var(--surface-hover, #f3f4f6);
+}
+.pm-block-source-btn.is-primary {
+  background: var(--accent-color, #2563eb);
+  border-color: var(--accent-color, #2563eb);
+  color: #fff;
+}
+.pm-block-source-editor .cm-editor {
+  font-family: var(--pm-monospace, Consolas, monospace);
+  font-size: 0.92em;
+  background: var(--code-bg, #f6f8fa);
+}
+.pm-block-source-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.pm-block-source-editor .cm-scroller {
+  max-height: 60vh;
+  overflow: auto;
+}
+.pm-block-source-editor .cm-content {
+  padding: 8px 10px;
+  min-height: 2.5em;
+}

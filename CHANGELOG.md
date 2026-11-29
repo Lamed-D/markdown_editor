@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-29
+
+### Source mode
+- Switching between the rendered view and source mode (Ctrl+/) keeps your place: the same text stays at the same height on screen, the cursor moves to the matching character, and you can keep typing right away.
+- Leaving source mode without changing anything restores the rendered document as it was, including undo history (it used to be rebuilt from the text, losing undo).
+- Fixed: Ctrl+/ in source mode also toggled a `<!-- -->` comment around the current line, so just viewing the source changed the document and asked to save on close. Embedded editors (source mode, code blocks, math) no longer bind Ctrl+/.
+
+### Easier editing in the rendered view
+- **Edit block source** (Edit menu, `Ctrl+Alt+E`, right-click → "이 블록 원문 편집"): edits the Markdown of the block at the cursor in a panel shown in place, without switching the whole document to source mode. `Ctrl+Enter` applies (one undo step), `Esc` cancels. Tables have a "원문" button in the table toolbar; horizontal rules and the TOC open it on double-click.
+- **Edit formatting as Markdown** (`Ctrl+Alt+M`, or click a syntax marker such as `**`, `[`, `## `): turns bold / italic / code / links / headings at the cursor back into Markdown text so the markers can be edited directly; the formatting is re-applied when the cursor leaves.
+
+### Fixes
+- Undo / Redo from the menu and the table toolbar buttons threw an error (the editor's `dispatch` was passed unbound).
+- Undo / Redo from the menu now act on the focused code block, math editor or block source panel instead of the document behind it.
+
 ## [0.1.5] - 2026-11-29
 
 ### Code blocks

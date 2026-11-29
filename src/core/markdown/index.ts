@@ -5,7 +5,14 @@
 export {
   isPreserveSingleLineBreak,
   parseInline,
+  parseMarkdownWithLines,
   parseMarkdownWithSchema,
   setPreserveSingleLineBreak
 } from './parser';
-export { MarkdownSerializerState, serializeMarkdownDoc, type SerializeOptions } from './serializer';
+export {
+  MarkdownSerializerState,
+  serializeMarkdownDoc,
+  serializeMarkdownDocWithMap,
+  type SerializedBlock,
+  type SerializeOptions
+} from './serializer';

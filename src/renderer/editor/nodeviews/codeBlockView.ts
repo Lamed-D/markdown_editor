@@ -5,7 +5,8 @@
  */
 
 import { t } from '../../../shared/i18n';
-import { defaultKeymap, indentSelection, indentWithTab } from '@codemirror/commands';
+import { indentSelection, indentWithTab } from '@codemirror/commands';
+import { appDefaultKeymap } from '../cmKeymaps';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { Compartment, EditorState as CMState } from '@codemirror/state';
@@ -148,7 +149,7 @@ export class CodeBlockView implements NodeView {
           cmKeymap.of([
             ...this.buildEscapeKeymap(),
             indentWithTab,
-            ...defaultKeymap
+            ...appDefaultKeymap
           ]),
           CMView.updateListener.of((update) => {
             if (update.focusChanged) {

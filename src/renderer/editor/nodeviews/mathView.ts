@@ -4,7 +4,8 @@
  */
 
 import { t } from '../../../shared/i18n';
-import { defaultKeymap, history as cmHistory, historyKeymap } from '@codemirror/commands';
+import { history as cmHistory, historyKeymap } from '@codemirror/commands';
+import { appDefaultKeymap } from '../cmKeymaps';
 import { StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { EditorState as CMState } from '@codemirror/state';
@@ -311,7 +312,7 @@ export class MathBlockView implements NodeView {
           cmHistory(),
           CMView.lineWrapping,
           cmPlaceholder(t('math.placeholder')),
-          cmKeymap.of([...this.buildKeymap(), ...historyKeymap, ...defaultKeymap]),
+          cmKeymap.of([...this.buildKeymap(), ...historyKeymap, ...appDefaultKeymap]),
           CMView.updateListener.of((update) => {
             if (update.docChanged && !this.updatingFromPM) {
               this.commitLatex(update.state.doc.toString());

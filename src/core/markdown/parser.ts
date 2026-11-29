@@ -627,9 +627,16 @@ function isBlockBoundary(lines: string[], idx: number): boolean {
   return false;
 }
 
-function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean): DocNode[] {
+function parseBlocks(
+  lines: string[],
+  schema: Schema,
+  allowFrontMatter: boolean,
+  lineStarts?: number[]
+): DocNode[] {
   const blocks: DocNode[] = [];
   let i = 0;
+  // Start line of the block(s) pushed during the current loop iteration (see `lineStarts`).
+  let lastStart = 0;
 
   // 1. YAML Front Matter (only at start of root document)
   if (allowFrontMatter && lines.length > 1 && lines[0].trim() === '---') {
@@ -649,6 +656,7 @@ function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean)
   }
 
   while (i < lines.length) {
+    if (lineStarts) while (lineStarts.length < blocks.length) lineStarts.push(lastStart);
     const line = lines[i];
 
     // Skip blank lines
@@ -656,6 +664,7 @@ function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean)
       i++;
       continue;
     }
+    lastStart = i;
 
     // [toc]
     if (/^\s{0,3}\[toc\]\s*$/i.test(line)) {
@@ -937,6 +946,7 @@ function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean)
     i = j;
   }
 
+  if (lineStarts) while (lineStarts.length < blocks.length) lineStarts.push(lastStart);
   return blocks;
 }
 
@@ -1068,13 +1078,20 @@ function ensureListItemBlocks(blocks: DocNode[], schema: Schema): DocNode[] {
 
 const REF_DEF_RE = /^ {0,3}\[([^\]^\s][^\]]*)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/;
 
-function extractRefLinkDefinitions(lines: string[]): { cleanedLines: string[]; refLinks: RefLinkMap } {
+function extractRefLinkDefinitions(lines: string[]): {
+  cleanedLines: string[];
+  refLinks: RefLinkMap;
+  /** For every cleaned line, its index in the input `lines`. */
+  rawIndex: number[];
+} {
   const refLinks: RefLinkMap = new Map();
   const cleanedLines: string[] = [];
+  const rawIndex: number[] = [];
   let inFence = false;
   let fenceChar = '';
 
-  for (const line of lines) {
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
     const fenceM = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (fenceM) {
       if (!inFence) {
@@ -1084,6 +1101,7 @@ function extractRefLinkDefinitions(lines: string[]): { cleanedLines: string[]; r
         inFence = false;
       }
       cleanedLines.push(line);
+      rawIndex.push(li);
       continue;
     }
     if (!inFence) {
@@ -1099,24 +1117,36 @@ function extractRefLinkDefinitions(lines: string[]): { cleanedLines: string[]; r
       }
     }
     cleanedLines.push(line);
+    rawIndex.push(li);
   }
-  return { cleanedLines, refLinks };
+  return { cleanedLines, refLinks, rawIndex };
 }
 
 /**
  * Parses a Markdown string into an immutable {@link DocNode} tree conforming to `schema`.
  */
 export function parseMarkdownWithSchema(markdown: string, schema: Schema): DocNode {
+  return parseMarkdownWithLines(markdown, schema).doc;
+}
+
+/**
+ * Like {@link parseMarkdownWithSchema}, and also returns the 0-based source line (in the
+ * CRLF-normalized input) where each top-level block of the document starts.
+ * `topLines.length === doc.childCount` (an empty input yields one filler block at line 0).
+ */
+export function parseMarkdownWithLines(markdown: string, schema: Schema): { doc: DocNode; topLines: number[] } {
   const normalized = markdown.replace(/\r\n/g, '\n');
   const rawLines = normalized.split('\n');
-  const { cleanedLines, refLinks } = extractRefLinkDefinitions(rawLines);
+  const { cleanedLines, refLinks, rawIndex } = extractRefLinkDefinitions(rawLines);
   activeRefLinks = refLinks;
   try {
-    const blocks = parseBlocks(cleanedLines, schema, true);
+    const starts: number[] = [];
+    const blocks = parseBlocks(cleanedLines, schema, true, starts);
     if (blocks.length === 0) {
-      return schema.topNodeType.createAndFill()!;
+      return { doc: schema.topNodeType.createAndFill()!, topLines: [0] };
     }
-    return schema.topNodeType.create(null, Fragment.fromArray(blocks));
+    const topLines = starts.map((s) => rawIndex[s] ?? s);
+    return { doc: schema.topNodeType.create(null, Fragment.fromArray(blocks)), topLines };
   } finally {
     activeRefLinks = undefined;
   }

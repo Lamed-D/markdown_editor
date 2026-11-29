@@ -322,6 +322,22 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
 
   entries.push(sep(), ...tableMenu(ctx), paragraphMenu(ctx), insertMenu(ctx));
 
+  if (!ro) {
+    entries.push(
+      sep(),
+      item(t('ctx.editBlockSource'), () => actions.action('editBlockSource'), {
+        shortcut: shortcut('블록 원문 편집')
+      })
+    );
+    if (info.marks.length > 0 || info.blockType === 'heading') {
+      entries.push(
+        item(t('ctx.editMarkSource'), () => actions.action('editMarkSource'), {
+          shortcut: shortcut('서식 원문 편집')
+        })
+      );
+    }
+  }
+
   if (info.outerBlock && !ro) {
     const block = info.outerBlock;
     entries.push(sep(), item(t('ctx.deleteBlock', { block: block.label }), () => actions.deleteBlock(block.pos), { danger: true }));

@@ -56,7 +56,7 @@ export function setColumnAlign(align: 'left' | 'center' | 'right' | null) {
   };
 }
 
-export function createTableToolbarPlugin(): Plugin {
+export function createTableToolbarPlugin(onEditSource?: (view: EditorView) => void): Plugin {
   let toolbar: HTMLElement | null = null;
 
   function buildToolbar(view: EditorView): HTMLElement {
@@ -64,7 +64,7 @@ export function createTableToolbarPlugin(): Plugin {
     bar.className = 'pm-table-toolbar';
     bar.style.display = 'none';
 
-    const buttons: Array<{ label: string; title: string; run: (v: EditorView) => void }> = [
+    const buttons: Array<{ label: string; title: string; run: (v: EditorView) => void; keepFocus?: boolean }> = [
       { label: t('table.btn.moveRowUp'), title: t('table.moveRowUp'), run: (v) => moveRowUp(v.state, v.dispatch) },
       { label: t('table.btn.moveRowDown'), title: t('table.moveRowDown'), run: (v) => moveRowDown(v.state, v.dispatch) },
       { label: t('table.btn.moveColLeft'), title: t('table.moveColLeft'), run: (v) => moveColumnLeft(v.state, v.dispatch) },
@@ -78,6 +78,9 @@ export function createTableToolbarPlugin(): Plugin {
       { label: t('table.btn.alignLeft'), title: t('table.alignLeft'), run: (v) => setColumnAlign('left')(v.state, v.dispatch) },
       { label: t('table.btn.alignCenter'), title: t('table.alignCenter'), run: (v) => setColumnAlign('center')(v.state, v.dispatch) },
       { label: t('table.btn.alignRight'), title: t('table.alignRight'), run: (v) => setColumnAlign('right')(v.state, v.dispatch) },
+      ...(onEditSource
+        ? [{ label: t('table.editSource'), title: t('table.editSourceTip'), run: onEditSource, keepFocus: true }]
+        : []),
       { label: t('table.btn.deleteTable'), title: t('table.deleteTable'), run: (v) => deleteTable(v.state, v.dispatch) }
     ];
 
@@ -121,7 +124,7 @@ export function createTableToolbarPlugin(): Plugin {
       btn.addEventListener('mousedown', (e) => e.preventDefault());
       btn.addEventListener('click', () => {
         def.run(view);
-        view.focus();
+        if (!def.keepFocus) view.focus();
       });
       bar.appendChild(btn);
     }

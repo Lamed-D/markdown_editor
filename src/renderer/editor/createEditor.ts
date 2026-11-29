@@ -61,6 +61,8 @@ import { extractHeadings, TocView, type HeadingItem } from './nodeviews/tocView'
 import { createImeGuardPlugin, isImeComposing } from './plugins/imeGuardPlugin';
 import { createMarkdownInputRules, createTaskCheckboxPlugin } from './plugins/inputRules';
 import { createMarkerBoundaryKeymap, createMarkerRevealPlugin } from './plugins/markerRevealPlugin';
+import { createRawMarkEditPlugin, expandMarkSourceAtSelection } from './plugins/rawMarkEditPlugin';
+import { findBlockSourceTarget, openBlockSourceEditor } from './blockSourceEditor';
 import { createSearchPlugin } from './plugins/searchPlugin';
 import { editorSchema } from './schema';
 
@@ -83,6 +85,15 @@ export interface MarkdownEditorController {
   getStats: () => DocumentStats;
   getHeadings: () => HeadingItem[];
   scrollToPos: (pos: number) => void;
+  /**
+   * Text position shown at the top of the scroll container and its distance (px) from the
+   * container's top edge — used to keep the same spot in view when switching to source mode.
+   */
+  getViewportAnchor: () => { pos: number; offsetPx: number } | null;
+  /** Scrolls so that `pos` sits `offsetPx` below the scroll container's top edge. */
+  scrollPosToOffset: (pos: number, offsetPx: number) => void;
+  /** Places a collapsed cursor near `pos` (and focuses the editor unless `focus` is false). */
+  setCursor: (pos: number, focus?: boolean) => void;
   insertTable: (rows?: number, cols?: number) => void;
   insertImageFromSource: (payload: { src?: string; dataUrl?: string; alt?: string }) => Promise<void>;
   applyFormatCommand: (command: string) => void;
@@ -166,7 +177,11 @@ export type EditorAction =
   | 'insertFootnote'
   | 'insertComment'
   | 'copyCodeContent'
-  | 'copyTable';
+  | 'copyTable'
+  /** Edit the Markdown of the block at the cursor (or at `arg` = block position) in place. */
+  | 'editBlockSource'
+  /** Show the formatting at the cursor as editable Markdown (`**bold**`, `## heading`). */
+  | 'editMarkSource';
 
 /** Absolute [from, to) range of a word or sentence around `pos` inside its textblock. */
 export function findTextUnitRange(
@@ -521,7 +536,8 @@ export function createMarkdownEditor(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const plugins: Plugin<any>[] = [
     createImeGuardPlugin(),
-    createMarkerRevealPlugin(openLinkEditorPopover),
+    createMarkerRevealPlugin(openLinkEditorPopover, (v, mark) => expandMarkSourceAtSelection(v, mark)),
+    createRawMarkEditPlugin(),
     createSearchPlugin(),
     createSubstitutionsPlugin(() => substitutionCfg),
     createMarkdownInputRules(editorSchema),
@@ -538,7 +554,11 @@ export function createMarkdownEditor(
   ];
 
   if (options?.enableTableToolbar !== false) {
-    plugins.push(createTableToolbarPlugin());
+    plugins.push(
+      createTableToolbarPlugin((v) => {
+        openBlockSourceEditor(v, blockSourceContainer(), findBlockSourceTarget(v.state));
+      })
+    );
   }
 
   const state = EditorState.create({
@@ -665,6 +685,79 @@ export function createMarkdownEditor(
     view.focus();
   };
 
+  const blockSourceContainer = (): HTMLElement =>
+    options?.scrollContainer ?? mount.parentElement ?? mount;
+
+  // Double-click a horizontal rule or a TOC (no text to edit) to edit its Markdown.
+  view.dom.addEventListener('dblclick', (event) => {
+    if (isReadOnly) return;
+    const target = event.target instanceof Element ? event.target.closest('.pm-hr, .pm-toc-box') : null;
+    if (!target) return;
+    let pos = -1;
+    view.state.doc.descendants((node, p) => {
+      if (pos >= 0) return false;
+      if (view.nodeDOM(p) === target) pos = p;
+      return node.isBlock && !node.isTextblock;
+    });
+    if (pos < 0) return;
+    event.preventDefault();
+    openBlockSourceEditor(view, blockSourceContainer(), findBlockSourceTarget(view.state, pos));
+  });
+
+  const getViewportAnchor = (): { pos: number; offsetPx: number } | null => {
+    const container = options?.scrollContainer;
+    if (!container || view.isDestroyed) return null;
+    const rect = container.getBoundingClientRect();
+    const domRect = view.dom.getBoundingClientRect();
+    if (domRect.width === 0 || domRect.height === 0) return null;
+    // Probe a few points down the left part of the text column for the first text position.
+    const xs = [domRect.left + Math.min(48, domRect.width / 3), domRect.left + domRect.width / 2];
+    const top = Math.max(rect.top, domRect.top);
+    for (let dy = 4; dy < rect.height; dy += 12) {
+      for (const x of xs) {
+        const hit = view.posAtCoords({ left: x, top: top + dy });
+        if (!hit) continue;
+        try {
+          const coords = view.coordsAtPos(hit.pos);
+          return { pos: hit.pos, offsetPx: coords.top - rect.top };
+        } catch {
+          return { pos: hit.pos, offsetPx: dy };
+        }
+      }
+    }
+    return null;
+  };
+
+  const scrollPosToOffset = (pos: number, offsetPx: number) => {
+    const container = options?.scrollContainer;
+    if (!container || view.isDestroyed) return;
+    const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
+    try {
+      const coords = view.coordsAtPos(clamped);
+      const rect = container.getBoundingClientRect();
+      container.scrollTop += coords.top - rect.top - offsetPx;
+    } catch {
+      // Ignore unmeasured positions
+    }
+  };
+
+  const setCursor = (pos: number, focus = true) => {
+    if (view.isDestroyed) return;
+    const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
+    const place = () => {
+      const sel = TextSelection.near(view.state.doc.resolve(clamped));
+      view.dispatch(view.state.tr.setSelection(sel));
+      return sel.head;
+    };
+    if (focus) view.focus();
+    const target = place();
+    // Focusing fires a late `selectionchange` that can carry the DOM caret from before the
+    // re-render; put the cursor back if that moved it.
+    requestAnimationFrame(() => {
+      if (!view.isDestroyed && view.state.selection.head !== target) place();
+    });
+  };
+
   const insertTable = (rows = 3, cols = 3) => {
     const headerCells = Array.from({ length: cols }, (_, i) =>
       editorSchema.nodes.table_header.create(
@@ -774,6 +867,9 @@ export function createMarkdownEditor(
     },
     getHeadings: () => extractHeadings(view.state.doc),
     scrollToPos,
+    getViewportAnchor,
+    scrollPosToOffset,
+    setCursor,
     insertTable,
     insertImageFromSource,
     applySettings: (settings: AppSettings) => {
@@ -1118,6 +1214,14 @@ export function createMarkdownEditor(
         const d = findAncestor('table');
         if (d === -1) return null;
         return serializeMarkdown(editorSchema.nodes.doc.create(null, $from.node(d))).trim();
+      } else if (action === 'editBlockSource') {
+        if (isReadOnly) return null;
+        const target = findBlockSourceTarget(state, typeof arg === 'number' ? arg : undefined);
+        openBlockSourceEditor(view, blockSourceContainer(), target);
+        return null;
+      } else if (action === 'editMarkSource') {
+        if (isReadOnly) return null;
+        expandMarkSourceAtSelection(view);
       }
       view.focus();
       return null;

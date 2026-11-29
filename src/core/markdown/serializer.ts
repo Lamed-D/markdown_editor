@@ -115,6 +115,13 @@ export class MarkdownSerializerState {
   closed: DocNode | null = null;
   inTightList = false;
   readonly options: SerializeOptions;
+  /**
+   * When set, every block node rendered through {@link renderNode} appends `{from, to}` output
+   * offsets here, in document pre-order (table internals are rendered separately and skipped).
+   * `from` is where the block's own text starts (after pending blank lines and the line prefix).
+   */
+  blockRecords: Array<{ from: number; to: number }> | null = null;
+  private pendingStarts: number[] = [];
 
   constructor(options: SerializeOptions = {}) {
     this.options = options;
@@ -124,6 +131,10 @@ export class MarkdownSerializerState {
     this.flushClose();
     if (this.delim && this.atBlank()) {
       this.out += this.delim;
+    }
+    if (this.pendingStarts.length > 0 && this.blockRecords) {
+      for (const idx of this.pendingStarts) this.blockRecords[idx].from = this.out.length;
+      this.pendingStarts = [];
     }
     if (add) this.out += add;
   }
@@ -309,6 +320,23 @@ export class MarkdownSerializerState {
   }
 
   renderNode(node: DocNode, parent: DocNode, index: number): void {
+    if (!this.blockRecords || !node.isBlock) {
+      this.renderNodeContent(node, parent, index);
+      return;
+    }
+    const idx = this.blockRecords.push({ from: -1, to: -1 }) - 1;
+    this.pendingStarts.push(idx);
+    this.renderNodeContent(node, parent, index);
+    const rec = this.blockRecords[idx];
+    rec.to = this.out.length;
+    if (rec.from < 0) {
+      // Block that wrote nothing (e.g. an empty paragraph): anchor it at the current end.
+      rec.from = rec.to;
+      this.pendingStarts = this.pendingStarts.filter((p) => p !== idx);
+    }
+  }
+
+  private renderNodeContent(node: DocNode, parent: DocNode, index: number): void {
     switch (node.type.name) {
       case 'front_matter':
         this.write('---\n');
@@ -507,4 +535,42 @@ export function serializeMarkdownDoc(doc: DocNode, options: SerializeOptions = {
   const state = new MarkdownSerializerState(options);
   state.renderContent(doc);
   return state.out;
+}
+
+/** A block node of the document and the range of the Markdown output it produced. */
+export interface SerializedBlock {
+  /** Document position of the node (before its opening token). */
+  pos: number;
+  node: DocNode;
+  /** Output offset where the block's text starts (after blank lines and line prefixes). */
+  from: number;
+  /** Output offset where the block's output ends. */
+  to: number;
+}
+
+/**
+ * Like {@link serializeMarkdownDoc} but also returns, for every block node in document order,
+ * the output range it produced. The Markdown text is identical to `serializeMarkdownDoc`.
+ * Table rows/cells are not listed (the table itself is).
+ */
+export function serializeMarkdownDocWithMap(
+  doc: DocNode,
+  options: SerializeOptions = { tightLists: true }
+): { markdown: string; blocks: SerializedBlock[] } {
+  const state = new MarkdownSerializerState(options);
+  state.blockRecords = [];
+  state.renderContent(doc);
+  const nodes: Array<{ node: DocNode; pos: number }> = [];
+  doc.descendants((node, pos) => {
+    if (!node.isBlock) return false;
+    nodes.push({ node, pos });
+    return node.type.name !== 'table';
+  });
+  const records = state.blockRecords;
+  const blocks: SerializedBlock[] = [];
+  const n = Math.min(nodes.length, records.length);
+  for (let i = 0; i < n; i++) {
+    blocks.push({ pos: nodes[i].pos, node: nodes[i].node, from: records[i].from, to: records[i].to });
+  }
+  return { markdown: state.out, blocks };
 }

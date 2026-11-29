@@ -999,6 +999,9 @@ function buildMenu(): void {
           ]
         },
         { type: 'separator' },
+        withAcc('블록 원문 편집', 'CmdOrCtrl+Alt+E', { click: () => sendAction('editBlockSource') }),
+        withAcc('서식 원문 편집', 'CmdOrCtrl+Alt+M', { click: () => sendAction('editMarkSource') }),
+        { type: 'separator' },
         {
           label: '수식 도구',
           submenu: [

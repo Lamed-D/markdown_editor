@@ -66,6 +66,8 @@ export class EditorView {
   constructor(place: HTMLElement | null, props: DirectEditorProps) {
     this.props = props;
     this.state = props.state;
+    // Commands receive `view.dispatch` detached (e.g. `undo(view.state, view.dispatch)`).
+    this.dispatch = this.dispatch.bind(this);
 
     this.dom = document.createElement('div');
     this.dom.className = 'ProseMirror';

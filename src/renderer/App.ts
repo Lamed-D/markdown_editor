@@ -6,7 +6,8 @@
 
 // Must stay the first import: sets the UI language before other modules evaluate.
 import './initLocale';
-import { defaultKeymap, history as cmHistory, historyKeymap, redo as cmRedo, undo as cmUndo } from '@codemirror/commands';
+import { history as cmHistory, historyKeymap, redo as cmRedo, undo as cmUndo } from '@codemirror/commands';
+import { appDefaultKeymap } from './editor/cmKeymaps';
 import { markdown as cmMarkdown } from '@codemirror/lang-markdown';
 import { EditorState as CMState } from '@codemirror/state';
 import { EditorView as CMView, keymap as cmKeymap, lineNumbers } from '@codemirror/view';
@@ -43,6 +44,15 @@ import {
 import { applyDomI18n } from './i18nDom';
 import type { EditorState } from '../core/editor';
 import { createMarkdownEditor, type EditorAction, type MarkdownEditorController } from './editor/createEditor';
+import { closeBlockSourceEditor, isBlockSourceEditorOpen } from './editor/blockSourceEditor';
+import {
+  docPosToSourceOffset,
+  parseMarkdownWithLines,
+  serializeMarkdownWithMap,
+  sourceOffsetToDocPos,
+  sourceOffsetToParsedDocPos,
+  type SourceMap
+} from './editor/markdown/sourceMap';
 import { THEME_CHANGED_EVENT } from './editor/nodeviews/codeBlockView';
 import { createShortcutController } from './shortcutEditor';
 import { showPromptDialog } from './promptDialog';
@@ -271,6 +281,8 @@ function bootstrap(): void {
 
   let isSourceMode = false;
   let sourceCm: CMView | null = null;
+  /** Rendered state and source map captured when entering source mode (restored if unedited). */
+  let sourceEntry: { state: EditorState; map: SourceMap } | null = null;
   let currentFolderRoot: string | null = null;
   let currentTree: FileTreeNode[] = [];
   const collapsedDirs = new Set<string>();
@@ -348,6 +360,7 @@ function bootstrap(): void {
   /** Captures the active tab's content and editor state before another tab takes the editor. */
   const stashActiveTab = () => {
     if (isSourceMode) toggleSourceMode();
+    if (isBlockSourceEditorOpen()) closeBlockSourceEditor(true);
     const prev = getActiveTab();
     prev.content = editor.getMarkdown();
     prev.state = editor.getState();
@@ -500,10 +513,35 @@ function bootstrap(): void {
     }
   });
 
+  /**
+   * Runs `align` now and once more after async content (CodeMirror measuring, MathJax, mermaid,
+   * images) has settled — unless the view was scrolled in between (e.g. an outline jump).
+   */
+  const alignScrollTwice = (align: () => void) => {
+    align();
+    const settled = editorScrollEl?.scrollTop ?? 0;
+    requestAnimationFrame(() => {
+      if ((editorScrollEl?.scrollTop ?? 0) !== settled) return;
+      align();
+      const again = editorScrollEl?.scrollTop ?? 0;
+      window.setTimeout(() => {
+        if ((editorScrollEl?.scrollTop ?? 0) === again) align();
+      }, 300);
+    });
+  };
+
   const toggleSourceMode = () => {
+    // Keep edits made in a block source panel before the document is re-read.
+    if (isBlockSourceEditorOpen()) closeBlockSourceEditor(true);
     isSourceMode = !isSourceMode;
     if (isSourceMode) {
-      const md = editor.getMarkdown();
+      // Remember what is on screen and where the cursor is, in rendered terms.
+      const anchor = editor.getViewportAnchor();
+      const entryState = editor.getState();
+      const map = serializeMarkdownWithMap(entryState.doc);
+      const md = map.markdown;
+      sourceEntry = { state: entryState, map };
+      const cursorOffset = docPosToSourceOffset(map, entryState.selection.head);
       getActiveTab().content = md;
       writeEl.style.display = 'none';
       sourceHost.style.display = 'block';
@@ -512,12 +550,13 @@ function bootstrap(): void {
         parent: sourceHost,
         state: CMState.create({
           doc: md,
+          selection: { anchor: Math.min(cursorOffset, md.length) },
           extensions: [
             lineNumbers(),
             cmMarkdown(),
             cmHistory(),
             CMView.lineWrapping,
-            cmKeymap.of([...historyKeymap, ...defaultKeymap]),
+            cmKeymap.of([...historyKeymap, ...appDefaultKeymap]),
             CMView.updateListener.of((u) => {
               if (u.docChanged) {
                 const tab = getActiveTab();
@@ -532,18 +571,54 @@ function bootstrap(): void {
         })
       });
       sourceCm.focus();
+      if (anchor && editorScrollEl) {
+        const anchorOffset = Math.min(docPosToSourceOffset(map, anchor.pos), md.length);
+        const cm = sourceCm;
+        alignScrollTwice(() => {
+          if (sourceCm !== cm) return;
+          const lineTop = cm.lineBlockAt(anchorOffset).top + cm.documentTop;
+          editorScrollEl.scrollTop += lineTop - editorScrollEl.getBoundingClientRect().top - anchor.offsetPx;
+        });
+      }
       if (btnSourceToggle) btnSourceToggle.textContent = t('toolbar.renderedMode');
     } else {
       const md = sourceCm ? sourceCm.state.doc.toString() : editor.getMarkdown();
+      // Cursor and the source line shown at the top, in source terms.
+      let cursorOffset = 0;
+      let topOffset: number | null = null;
+      let topPx = 0;
+      if (sourceCm && editorScrollEl) {
+        cursorOffset = sourceCm.state.selection.main.head;
+        const containerTop = editorScrollEl.getBoundingClientRect().top;
+        const block = sourceCm.lineBlockAtHeight(Math.max(0, containerTop - sourceCm.documentTop + 2));
+        topOffset = block.from;
+        topPx = block.top + sourceCm.documentTop - containerTop;
+      }
       sourceCm?.destroy();
       sourceCm = null;
       sourceHost.style.display = 'none';
       writeEl.style.display = 'block';
-      editor.setMarkdown(md);
+
+      let toDocPos: (offset: number) => number;
+      const entry = sourceEntry;
+      sourceEntry = null;
+      if (entry && md === entry.map.markdown) {
+        // Unedited: restore the exact rendered state (keeps undo history and node views).
+        editor.setState(entry.state);
+        toDocPos = (offset) => sourceOffsetToDocPos(entry.map, offset);
+      } else {
+        editor.setMarkdown(md);
+        const parsed = parseMarkdownWithLines(md);
+        toDocPos = (offset) => sourceOffsetToParsedDocPos(parsed.doc, parsed.topLines, md, offset);
+      }
       getActiveTab().content = md;
       updateStats();
       renderOutline();
-      editor.view.focus();
+      editor.setCursor(toDocPos(cursorOffset));
+      if (topOffset !== null) {
+        const topPos = toDocPos(topOffset);
+        alignScrollTwice(() => editor.scrollPosToOffset(topPos, topPx));
+      }
       if (btnSourceToggle) btnSourceToggle.textContent = t('toolbar.sourceMode');
     }
     document.getElementById('btn-status-source')?.classList.toggle('is-active', isSourceMode);
@@ -1369,7 +1444,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert(t('app.about', { version: '0.1.5' }));
+      window.alert(t('app.about', { version: '0.1.6' }));
     }
   });
 
@@ -2208,12 +2283,21 @@ function bootstrap(): void {
     const tab = getActiveTab();
     switch (action) {
       case 'undo':
-      case 'redo':
-        if (isSourceMode && sourceCm) {
-          (action === 'undo' ? cmUndo : cmRedo)(sourceCm);
+      case 'redo': {
+        // A focused CodeMirror (block source panel, code block, math editor) undoes its own edits.
+        const focusedCmEl = document.activeElement?.closest('.cm-editor');
+        const focusedCm = focusedCmEl instanceof HTMLElement ? CMView.findFromDOM(focusedCmEl) : null;
+        const cmTarget = focusedCm ?? (isSourceMode ? sourceCm : null);
+        if (cmTarget) {
+          (action === 'undo' ? cmUndo : cmRedo)(cmTarget);
         } else {
           editor.runAction(action);
         }
+        break;
+      }
+      case 'editBlockSource':
+      case 'editMarkSource':
+        runEditorAction(action, arg);
         break;
       case 'select':
       case 'delete':

@@ -83,6 +83,8 @@ export const MENU_LABELS_EN: Readonly<Record<string, string>> = {
   '맨 위로': 'Jump to Top',
   '선택 영역으로': 'Jump to Selection',
   '맨 아래로': 'Jump to Bottom',
+  '블록 원문 편집': 'Edit Block Source',
+  '서식 원문 편집': 'Edit Formatting as Markdown',
   '수식 도구': 'Math Tools',
   '모든 수식 새로고침': 'Refresh All Math',
   'MathML로 복사': 'Copy as MathML',
