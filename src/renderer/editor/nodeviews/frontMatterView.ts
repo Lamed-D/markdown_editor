@@ -61,17 +61,24 @@ export class FrontMatterView implements NodeView {
       if (e.target === this.textarea) return;
       e.preventDefault();
       e.stopPropagation();
-      this.enterEdit();
+      if (!this.view.editable) return;
+      this.enterEdit(this.previewOffsetAt(e));
     });
 
-    this.textarea.addEventListener('input', () => {
+    let composing = false;
+    this.textarea.addEventListener('compositionstart', () => {
+      composing = true;
+    });
+    this.textarea.addEventListener('compositionend', () => {
+      composing = false;
+      this.commit();
+    });
+    this.textarea.addEventListener('input', (e) => {
       this.syncRows();
-      const pos = this.getPos();
-      if (typeof pos === 'number') {
-        this.view.dispatch(
-          this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, yaml: this.textarea.value })
-        );
-      }
+      // A document update re-renders (moves) this node view; doing that mid-composition would
+      // break Korean / CJK input, so the text is committed once the composition ends.
+      if (composing || (e as InputEvent).isComposing) return;
+      this.commit();
     });
 
     this.textarea.addEventListener('keydown', (e) => {
@@ -83,19 +90,61 @@ export class FrontMatterView implements NodeView {
     });
 
     this.textarea.addEventListener('blur', () => {
-      if (this.editing) this.exitEdit(false);
+      if (!this.editing) return;
+      // A re-render after each keystroke moves this node view, which blurs the textarea for a
+      // moment (the editor re-focuses it right away). Only leave edit mode when focus really
+      // went elsewhere.
+      window.setTimeout(() => {
+        if (this.editing && document.activeElement !== this.textarea) this.exitEdit(false);
+      }, 0);
     });
   }
 
-  private enterEdit(): void {
+  /** Writes the textarea text into the document (no-op when unchanged). */
+  private commit(): void {
+    const pos = this.getPos();
+    const yaml = this.textarea.value;
+    if (typeof pos !== 'number' || yaml === String(this.node.attrs.yaml ?? '')) return;
+    this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, yaml }));
+  }
+
+  /** Offset in the YAML text under a click on the collapsed preview (null if not on its text). */
+  private previewOffsetAt(e: MouseEvent): number | null {
+    if (!this.previewEl.contains(e.target as Node)) return null;
+    const raw = String(this.node.attrs.yaml ?? '');
+    if (!raw.trim()) return null;
+    const doc = document as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    let offset: number | null = null;
+    if (typeof doc.caretRangeFromPoint === 'function') {
+      const r = doc.caretRangeFromPoint(e.clientX, e.clientY);
+      if (r && this.previewEl.contains(r.startContainer)) offset = r.startOffset;
+    } else if (typeof doc.caretPositionFromPoint === 'function') {
+      const p = doc.caretPositionFromPoint(e.clientX, e.clientY);
+      if (p && this.previewEl.contains(p.offsetNode)) offset = p.offset;
+    }
+    if (offset === null) return null;
+    // The preview shows the trimmed text
+    const lead = raw.length - raw.trimStart().length;
+    return Math.min(raw.length, lead + offset);
+  }
+
+  private enterEdit(caret: number | null = null): void {
+    const wasEditing = this.editing;
     this.editing = true;
     this.dom.classList.add('pm-md-focus', 'pm-md-expand');
-    this.textarea.value = String(this.node.attrs.yaml ?? '');
-    this.syncRows();
-    this.textarea.focus();
+    if (!wasEditing) {
+      this.textarea.value = String(this.node.attrs.yaml ?? '');
+      this.syncRows();
+    }
+    this.textarea.focus({ preventScroll: true });
+    if (caret !== null) this.textarea.setSelectionRange(caret, caret);
   }
 
   private exitEdit(refocus: boolean): void {
+    if (!this.editing) return;
+    this.commit();
     this.editing = false;
     this.dom.classList.remove('pm-md-focus', 'pm-md-expand');
     this.renderPreview();
@@ -123,7 +172,9 @@ export class FrontMatterView implements NodeView {
     if (node.type !== this.node.type) return false;
     this.node = node;
     const yaml = String(node.attrs.yaml ?? '');
-    if (this.textarea.value !== yaml) {
+    // While editing, the textarea is the source of truth (it may hold an uncommitted IME
+    // composition); re-renders must not reset it.
+    if (!this.editing && this.textarea.value !== yaml) {
       this.textarea.value = yaml;
       this.syncRows();
     }
