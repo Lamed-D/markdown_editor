@@ -68,8 +68,10 @@ $$
 - On an empty line, type three backticks followed by a language name, such as ```` ```typescript ````, and press Space.
 - Click the language field in the top-right corner to change the language at any time.
 - On the first or last line of a code block, use the arrow keys (`↑`, `↓`, `←`, `→`) to move out to the surrounding paragraphs, or press `Ctrl+Enter` to jump to the paragraph right below.
+- **Line numbers**: blocks with a recognized language (python, js, …) get line numbers automatically. Change this under **Settings → Markdown Extensions → Code block line numbers**.
+- **Highlighted lines / per-block options**: after the language write `{2,4-6}` (highlight), `showLineNumbers=10` (number from 10) or `noLineNumbers` (hide numbers). See **Help → Code Blocks Guide** for details.
 
-```python
+```python {3} showLineNumbers
 def fib(n: int) -> list[int]:
     a, b = 0, 1
     out = []

@@ -150,7 +150,8 @@ const nodes: Record<string, NodeSpec> = {
   },
 
   code_block: {
-    attrs: { language: { default: '' } },
+    /** `language` is the first word of the fence info string; `meta` keeps the rest verbatim. */
+    attrs: { language: { default: '' }, meta: { default: '' } },
     content: 'text*',
     marks: '',
     group: 'block',
@@ -166,14 +167,21 @@ const nodes: Record<string, NodeSpec> = {
           const codeEl = el.querySelector('code');
           const langClass = codeEl?.className ?? el.className ?? '';
           const match = /language-([^\s]+)/.exec(langClass);
-          return { language: el.getAttribute('data-language') ?? (match ? match[1] : '') };
+          return {
+            language: el.getAttribute('data-language') ?? (match ? match[1] : ''),
+            meta: el.getAttribute('data-meta') ?? ''
+          };
         }
       }
     ],
     toDOM(node) {
       return [
         'pre',
-        { class: 'pm-block pm-fences', 'data-language': node.attrs.language || '' },
+        {
+          class: 'pm-block pm-fences',
+          'data-language': node.attrs.language || '',
+          ...(node.attrs.meta ? { 'data-meta': String(node.attrs.meta) } : {})
+        },
         ['code', { class: node.attrs.language ? `language-${node.attrs.language}` : '' }, 0]
       ];
     }

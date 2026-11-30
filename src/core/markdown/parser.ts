@@ -751,14 +751,17 @@ function parseBlocks(
     if (fenceOpen) {
       const fenceChar = fenceOpen[1][0];
       const fenceLen = fenceOpen[1].length;
-      const info = fenceOpen[2].trim().split(/\s+/)[0] ?? '';
+      const infoString = fenceOpen[2].trim();
+      const info = infoString.split(/\s+/)[0] ?? '';
+      // Everything after the language (`{1,3} showLineNumbers title="a.py"`) is kept verbatim.
+      const meta = infoString.slice(info.length).trim();
       let j = i + 1;
       const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
       while (j < lines.length && !closeRe.test(lines[j])) j++;
       const codeText = lines.slice(i + 1, j).join('\n');
       blocks.push(
         schema.nodes.code_block.create(
-          { language: info },
+          { language: info, meta },
           codeText ? schema.text(codeText) : undefined
         )
       );

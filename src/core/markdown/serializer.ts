@@ -367,7 +367,8 @@ export class MarkdownSerializerState {
         break;
       case 'code_block': {
         const fence = backtickString(node.textContent, 3);
-        this.write(`${fence}${node.attrs.language || ''}\n`);
+        const meta = String(node.attrs.meta ?? '').trim();
+        this.write(`${fence}${node.attrs.language || ''}${meta ? ` ${meta}` : ''}\n`);
         this.text(node.textContent, false);
         this.ensureNewLine();
         this.write(fence);

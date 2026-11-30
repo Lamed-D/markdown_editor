@@ -22,7 +22,7 @@ author: markdown-editor
 
 > 인용문과 [링크 예시](https://example.com), 그리고 인라인 수식 $E = mc^2$도 바로 편집할 수 있습니다.
 
-```typescript
+```typescript {2}
 function greet(name: string): string {
   return `안녕하세요, ${name}님!`;
 }

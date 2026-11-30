@@ -22,7 +22,7 @@ IME input test: characters never break, even **while composing**, and markers ar
 
 > Blockquotes, a [sample link](https://example.com), and inline math like $E = mc^2$ can all be edited in place.
 
-```typescript
+```typescript {2}
 function greet(name: string): string {
   return `Hello, ${name}!`;
 }

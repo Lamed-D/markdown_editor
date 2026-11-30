@@ -33,6 +33,11 @@ Type one to six `#` characters at the start of a line, then press `Space`.
 - [x] Completed task (`- [x] `)
 - [ ] Open task (`- [ ] `; click the checkbox to toggle it)
 
+### Code Blocks
+
+- Type ```` ```language ```` and press Space (or `Ctrl+Shift+K`). Files may use both ```` ``` ```` and `~~~` fences.
+- Options after the language: `{2,4-6}` highlights lines, `showLineNumbers` / `showLineNumbers=10` shows line numbers (from 10), `noLineNumbers` hides them → **Help → Code Blocks Guide**
+
 ### YAML Front Matter · Table of Contents · Footnotes · Horizontal Rules
 
 - **YAML front matter**: Type `---` at the very top of the document and write your metadata (or use **Paragraph → YAML Front Matter**)

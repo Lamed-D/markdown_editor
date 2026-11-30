@@ -9,8 +9,10 @@ describe('Korean Help guides', () => {
       'quick-start',
       'markdown-reference',
       'shortcuts',
-      'table-math-code'
+      'table-math-code',
+      'code-blocks'
     ]);
+    expect(HELP_GUIDES['code-blocks'].title).toBe('코드 블록 가이드');
     expect(HELP_GUIDES['quick-start'].title).toBe('빠른 시작 가이드');
     expect(HELP_GUIDES['markdown-reference'].title).toBe('마크다운 문법 안내');
     expect(isHelpGuideId('quick-start')).toBe(true);

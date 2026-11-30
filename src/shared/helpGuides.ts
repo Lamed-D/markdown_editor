@@ -11,14 +11,16 @@ import koQuickStart from './docs/ko/quick-start.md?raw';
 import koMarkdownReference from './docs/ko/markdown-reference.md?raw';
 import koShortcuts from './docs/ko/shortcuts.md?raw';
 import koTableMathCode from './docs/ko/table-math-code.md?raw';
+import koCodeBlocks from './docs/ko/code-blocks.md?raw';
 import koSample from './docs/ko/sample.md?raw';
 import enQuickStart from './docs/en/quick-start.md?raw';
 import enMarkdownReference from './docs/en/markdown-reference.md?raw';
 import enShortcuts from './docs/en/shortcuts.md?raw';
 import enTableMathCode from './docs/en/table-math-code.md?raw';
+import enCodeBlocks from './docs/en/code-blocks.md?raw';
 import enSample from './docs/en/sample.md?raw';
 
-export type HelpGuideId = 'quick-start' | 'markdown-reference' | 'shortcuts' | 'table-math-code';
+export type HelpGuideId = 'quick-start' | 'markdown-reference' | 'shortcuts' | 'table-math-code' | 'code-blocks';
 
 export interface HelpGuide {
   id: HelpGuideId;
@@ -49,6 +51,10 @@ const META: Record<Locale, Record<HelpGuideId, GuideMeta>> = {
     'table-math-code': {
       title: '표·수식·코드 블록 가이드',
       description: '표, MathJax 4 수식, CodeMirror 6 코드 블록 상세 사용법'
+    },
+    'code-blocks': {
+      title: '코드 블록 가이드',
+      description: '언어 지정, 줄 번호, 줄 강조, 블록별 옵션과 내보내기'
     }
   },
   en: {
@@ -67,6 +73,10 @@ const META: Record<Locale, Record<HelpGuideId, GuideMeta>> = {
     'table-math-code': {
       title: 'Tables, Math & Code Blocks',
       description: 'Tables, MathJax 4 math and CodeMirror 6 code blocks in detail'
+    },
+    'code-blocks': {
+      title: 'Code Blocks Guide',
+      description: 'Languages, line numbers, highlighted lines, per-block options and export'
     }
   }
 };
@@ -77,6 +87,7 @@ const CONTENT: Record<Locale, Record<HelpGuideId | 'sample', string>> = {
     'markdown-reference': koMarkdownReference,
     shortcuts: koShortcuts,
     'table-math-code': koTableMathCode,
+    'code-blocks': koCodeBlocks,
     sample: koSample
   },
   en: {
@@ -84,6 +95,7 @@ const CONTENT: Record<Locale, Record<HelpGuideId | 'sample', string>> = {
     'markdown-reference': enMarkdownReference,
     shortcuts: enShortcuts,
     'table-math-code': enTableMathCode,
+    'code-blocks': enCodeBlocks,
     sample: enSample
   }
 };
@@ -92,7 +104,8 @@ export const HELP_GUIDE_ORDER: HelpGuideId[] = [
   'quick-start',
   'markdown-reference',
   'shortcuts',
-  'table-math-code'
+  'table-math-code',
+  'code-blocks'
 ];
 
 /** A help guide in the given language (defaults to the current UI language). */

@@ -39,6 +39,7 @@
               <button class="toolbar-dropdown-item" type="button" data-guide="markdown-reference" data-i18n="help.markdownReference">마크다운 문법 안내</button>
               <button class="toolbar-dropdown-item" type="button" data-guide="shortcuts" data-i18n="help.shortcuts">단축키 안내</button>
               <button class="toolbar-dropdown-item" type="button" data-guide="table-math-code" data-i18n="help.tableMathCode">표·수식·코드 블록 가이드</button>
+              <button class="toolbar-dropdown-item" type="button" data-guide="code-blocks" data-i18n="help.codeBlocks">코드 블록 가이드</button>
               <div class="toolbar-dropdown-sep"></div>
               <button id="btn-help-sample" class="toolbar-dropdown-item" type="button" data-i18n="help.openSample">기본 예제 문서 열기</button>
               <button id="btn-help-about" class="toolbar-dropdown-item" type="button" data-i18n="help.about">정보</button>
@@ -348,6 +349,15 @@
                   <input id="set-math-autonum" type="checkbox" />
                   <span data-i18n="settings.mathAutonum">수식 자동 번호 매기기 (MathJax AMS tags)</span>
                 </label>
+                <label class="settings-row">
+                  <span data-i18n="settings.codeLineNumbers">코드 블록 줄 번호</span>
+                  <select id="set-code-linenums">
+                    <option value="code" data-i18n="settings.codeLineNumbersCode">언어가 지정된 코드에만 (python, js…)</option>
+                    <option value="all" data-i18n="settings.codeLineNumbersAll">모든 코드 블록</option>
+                    <option value="off" data-i18n="settings.codeLineNumbersOff">표시 안 함</option>
+                  </select>
+                </label>
+                <p class="settings-hint" data-i18n="settings.codeLineNumbersHint">블록마다 언어 뒤에 옵션을 적어 바꿀 수 있습니다. 예: ```python {2,4-6} showLineNumbers=10 — 도움말 → 코드 블록 가이드 참고</p>
               </div>
 
               <div class="settings-pane" data-settings-pane="export">

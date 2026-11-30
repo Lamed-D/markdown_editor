@@ -1,7 +1,8 @@
-# electron-builder configuration — Windows installer (NSIS) + portable exe + zip.
-# Usage: npm run dist          (all)
-#        npm run dist:installer / dist:portable / dist:zip / dist:dir
-# Output: dist/   — see docs/BUILD.md for details.
+# electron-builder configuration.
+#   Windows: installer (NSIS) + portable exe + zip   → npm run dist (or dist:installer / dist:portable / dist:zip / dist:dir)
+#   macOS:   dmg + zip, Intel and Apple Silicon      → npm run dist:mac    (on a Mac)
+#   Linux:   AppImage + tar.gz                       → npm run dist:linux  (on Linux)
+# Each platform is built on its own OS (CI: .github/workflows/release.yml). Output: dist/ — see docs/BUILD.md.
 
 appId: io.github.markdown-editor
 productName: MarkdownEditor
@@ -37,15 +38,23 @@ extraResources:
     filter:
       - "BUILD.md"
 
+# .md association for macOS (Info.plist) and Linux (.desktop MimeType). The document icon is
+# Windows-only (.ico), so Windows has its own copy below; macOS/Linux show the app icon.
 fileAssociations:
   - ext: [md, markdown, mdown, mkd]
     name: Markdown
     description: Markdown 문서
     role: Editor
-    icon: build/icon.ico
+    mimeType: text/markdown
 
 win:
   icon: build/icon.ico
+  fileAssociations:
+    - ext: [md, markdown, mdown, mkd]
+      name: Markdown
+      description: Markdown 문서
+      role: Editor
+      icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]
@@ -74,3 +83,37 @@ nsis:
 
 portable:
   artifactName: ${productName}-Portable-${version}.${ext}
+
+mac:
+  # electron-builder makes the .icns from the 512 px PNG
+  icon: build/icon.png
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # No Apple Developer ID: the app is signed ad hoc ("-"). A completely unsigned build makes macOS
+  # (Apple Silicon above all) report the downloaded app as "damaged" with no way to open it; an
+  # ad-hoc signature turns that into the usual "unidentified developer" prompt (right-click → Open,
+  # or System Settings → Privacy & Security → Open Anyway). See docs/BUILD.md.
+  identity: '-'
+  # the hardened runtime needs a real Developer ID signature (and notarization)
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+dmg:
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+
+linux:
+  icon: build/icon.png
+  category: Office
+  synopsis: Live-rendering Markdown editor
+  executableName: markdown-editor
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: tar.gz
+      arch: [x64]
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}

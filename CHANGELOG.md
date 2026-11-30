@@ -3,6 +3,24 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.10] - 2026-11-30
+
+### Code block line numbers and highlighted lines
+- Code blocks show **line numbers**. By default only blocks with a recognized language (python, js, ts, …) get them; plain text, blocks without a language and diagrams do not. Choose **Only code with a language / All code blocks / Off** under **Settings → Markdown Extensions → Code block line numbers**. The change applies to open documents right away.
+- Per-block options after the language, in the GitHub / Docusaurus style: `{2,4-6}` highlights lines, `showLineNumbers` (or `linenums`) turns numbers on, `showLineNumbers=10` / `start=10` counts from 10, `noLineNumbers` turns them off. Example: ```` ```python {2,4-6} showLineNumbers=10 ````.
+- The language box of a code block now edits the whole info string (language + options).
+- While editing, the caret's line is lightly tinted inside the focused code block.
+- HTML export keeps line numbers (drawn with CSS, so copied code stays clean) and highlighted lines; PDF / print shows them as on screen.
+- New **Help → Code Blocks Guide** (Korean and English) covering languages, line numbers, highlight syntax, options, export and troubleshooting.
+
+### macOS and Linux builds
+- Releases now also include **macOS** (dmg + zip, Intel and Apple Silicon, ad-hoc signed) and **Linux** (AppImage + tar.gz, x64) builds, made by the Release workflow on each OS. Local builds: `npm run dist:mac` / `npm run dist:linux`.
+- CI runs typecheck, tests and build on Ubuntu, Windows and macOS.
+- macOS: the app menu is in its usual place, and `.md` files opened from Finder (double-click, Open With, drop on the Dock icon) open in the app.
+
+### Fixed
+- Text after the language on a fence line (```` ```python {1,3} title="a.py" ````) was dropped when a file was opened and saved. It is now kept exactly as written.
+
 ## [0.1.9] - 2026-11-29
 
 ### Folder tree

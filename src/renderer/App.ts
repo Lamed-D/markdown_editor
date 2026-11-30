@@ -62,6 +62,7 @@ import { isMenuOpen, item, openMenu, sep, submenu } from './ui/menu';
 import { iconSvg, sortIconSvg, type IconName } from './ui/icons';
 import { texToMathML } from './editor/math/mathjaxEngine';
 import { autoIndentActiveCodeBlock } from './editor/nodeviews/codeBlockView';
+import { parseCodeMeta } from './editor/codeBlockMeta';
 import { getLastActiveMath } from './editor/nodeviews/mathView';
 import { ensureMathJax } from './editor/math/mathjaxEngine';
 import {
@@ -1820,6 +1821,7 @@ function bootstrap(): void {
     setChecked('set-diagrams', currentSettings.enableDiagrams);
     setChecked('set-inline-html', currentSettings.enableInlineHtml);
     setChecked('set-math-autonum', currentSettings.autoNumberMath);
+    setVal('set-code-linenums', currentSettings.codeLineNumbers);
     setVal('set-pandoc-path', currentSettings.pandocPath);
     setChecked('set-auto-save', currentSettings.autoSave);
     setVal('set-line-ending', currentSettings.defaultLineEnding);
@@ -1902,6 +1904,7 @@ function bootstrap(): void {
       enableDiagrams: getChecked('set-diagrams'),
       enableInlineHtml: getChecked('set-inline-html'),
       autoNumberMath: getChecked('set-math-autonum'),
+      codeLineNumbers: (getVal('set-code-linenums') || 'code') as AppSettings['codeLineNumbers'],
       pandocPath: getVal('set-pandoc-path'),
       autoSave: getChecked('set-auto-save'),
       defaultLineEnding: getVal('set-line-ending') === 'crlf' ? 'crlf' : 'lf',
@@ -3051,13 +3054,30 @@ function cleanExportFragment(root: HTMLElement): HTMLElement {
       el.replaceWith(fig);
       return;
     }
-    const code = Array.from(el.querySelectorAll('.cm-line'))
-      .map((line) => line.textContent ?? '')
-      .join('\n');
+    const lines = Array.from(el.querySelectorAll('.cm-line'));
+    const numbered = el.classList.contains('pm-fences-numbered');
+    const highlighted = lines.some((line) => line.classList.contains('cm-hl-line'));
     const pre = document.createElement('pre');
     const codeEl = document.createElement('code');
     if (lang) codeEl.className = `language-${lang}`;
-    codeEl.textContent = code;
+    if (numbered || highlighted) {
+      // One span per line so numbers (CSS counter, never part of the copied text) and
+      // `{2,4-6}` highlights survive export. Plain `<pre><code>` otherwise, as before.
+      pre.className = numbered ? 'md-code md-code-numbered' : 'md-code';
+      if (numbered) {
+        const start = parseCodeMeta(el.getAttribute('data-meta')).start;
+        if (start !== 1) pre.style.setProperty('counter-reset', `md-line ${start - 1}`);
+      }
+      lines.forEach((line, i) => {
+        if (i > 0) codeEl.appendChild(document.createTextNode('\n'));
+        const span = document.createElement('span');
+        span.className = line.classList.contains('cm-hl-line') ? 'line highlighted' : 'line';
+        span.textContent = line.textContent ?? '';
+        codeEl.appendChild(span);
+      });
+    } else {
+      codeEl.textContent = lines.map((line) => line.textContent ?? '').join('\n');
+    }
     pre.appendChild(codeEl);
     el.replaceWith(pre);
   });

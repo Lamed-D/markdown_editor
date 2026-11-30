@@ -51,7 +51,12 @@ import { parseMarkdown } from './markdown/parser';
 import { serializeMarkdown } from './markdown/serializer';
 import { setPreserveSingleLineBreak } from '../../core/markdown';
 import { clearMathCache, resetMathNumbers, setMathAutoNumbering } from './math/mathjaxEngine';
-import { CodeBlockView, enterCodeBlockFromOutside, setDiagramsRenderEnabled } from './nodeviews/codeBlockView';
+import {
+  CodeBlockView,
+  enterCodeBlockFromOutside,
+  setCodeLineNumberMode,
+  setDiagramsRenderEnabled
+} from './nodeviews/codeBlockView';
 import { FrontMatterView } from './nodeviews/frontMatterView';
 import { HtmlBlockView, HtmlInlineView, setInlineHtmlRenderEnabled } from './nodeviews/htmlView';
 import { ImageView } from './nodeviews/imageView';
@@ -945,6 +950,7 @@ export function createMarkdownEditor(
       };
       view.dom.setAttribute('spellcheck', settings.spellcheckEnabled ? 'true' : 'false');
       setDiagramsRenderEnabled(settings.enableDiagrams);
+      setCodeLineNumberMode(settings.codeLineNumbers);
       setInlineHtmlRenderEnabled(settings.enableInlineHtml);
       setMathAutoNumbering(settings.autoNumberMath);
       setPreserveSingleLineBreak(settings.preserveSingleLineBreak);

@@ -1228,6 +1228,77 @@ body {
   opacity: 0.65;
 }
 
+/* Line numbers (설정 → 코드 블록 줄 번호 / ```lang showLineNumbers) */
+.pm-fences .cm-lineNumbers .cm-gutterElement {
+  min-width: 2ch;
+  padding: 0 6px 0 4px;
+  font-family: var(--pm-monospace);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+
+/* Highlighted lines: ```lang {2,4-6} */
+.pm-fences .cm-line.cm-hl-line {
+  background: var(--code-hl-bg, rgba(255, 213, 0, 0.2));
+  box-shadow: inset 3px 0 0 var(--code-hl-border, rgba(230, 170, 0, 0.75));
+}
+
+:root[data-theme='night'] .pm-fences .cm-line.cm-hl-line {
+  background: var(--code-hl-bg, rgba(255, 213, 0, 0.12));
+  box-shadow: inset 3px 0 0 var(--code-hl-border, rgba(255, 200, 60, 0.6));
+}
+
+/* Exported HTML (cleanExportFragment): numbered / highlighted <pre class="md-code"> */
+pre.md-code .line {
+  display: inline-block;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+pre.md-code .line.highlighted {
+  background: var(--code-hl-bg, rgba(255, 213, 0, 0.2));
+  box-shadow: inset 3px 0 0 var(--code-hl-border, rgba(230, 170, 0, 0.75));
+}
+
+pre.md-code-numbered {
+  counter-reset: md-line;
+}
+
+pre.md-code-numbered .line {
+  counter-increment: md-line;
+}
+
+pre.md-code-numbered .line::before {
+  content: counter(md-line);
+  display: inline-block;
+  width: 3ch;
+  margin-right: 1.2ch;
+  padding-right: 0.6ch;
+  border-right: 1px solid var(--border-color, #ddd);
+  color: var(--muted-color, #999);
+  text-align: right;
+  user-select: none;
+}
+
+/* Current line while editing — only inside the focused block */
+.pm-fences .cm-activeLine,
+.pm-fences .cm-activeLineGutter {
+  background: transparent;
+}
+
+.pm-fences.pm-md-focus .cm-activeLine:not(.cm-hl-line) {
+  background: var(--code-active-line-bg, rgba(0, 0, 0, 0.04));
+}
+
+.pm-fences.pm-md-focus .cm-activeLineGutter {
+  color: var(--text-color);
+}
+
+:root[data-theme='night'] .pm-fences.pm-md-focus .cm-activeLine:not(.cm-hl-line) {
+  background: var(--code-active-line-bg, rgba(255, 255, 255, 0.05));
+}
+
 /* Tables */
 .ProseMirror table {
   border-collapse: collapse;
@@ -1614,6 +1685,13 @@ body {
   gap: 8px;
   font-size: 0.84rem;
   cursor: pointer;
+}
+
+.settings-hint {
+  margin: -4px 0 0;
+  font-size: 0.76rem;
+  color: var(--muted-color);
+  line-height: 1.45;
 }
 
 /* In-app prompt dialog (replaces window.prompt, unsupported in Electron) */

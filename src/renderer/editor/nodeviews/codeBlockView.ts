@@ -9,8 +9,18 @@ import { indentSelection, indentWithTab } from '@codemirror/commands';
 import { appDefaultKeymap } from '../cmKeymaps';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
-import { Compartment, EditorState as CMState } from '@codemirror/state';
-import { EditorView as CMView, keymap as cmKeymap } from '@codemirror/view';
+import { Compartment, EditorState as CMState, type Extension, RangeSetBuilder } from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView as CMView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap as cmKeymap,
+  lineNumbers,
+  ViewPlugin,
+  type ViewUpdate
+} from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import {
   DocNode as PMNode,
@@ -22,11 +32,59 @@ import {
 } from '../../../core/editor';
 import { isDarkThemeActive, isDiagramLanguage, renderDiagramToSvg } from '../diagrams/diagramRenderer';
 import { resolveCodeLanguage } from '../codeLanguage';
+import {
+  type CodeLineNumberMode,
+  joinInfoString,
+  parseCodeMeta,
+  shouldShowLineNumbers,
+  splitInfoString
+} from '../codeBlockMeta';
 
 /** Dispatched on `window` by the app whenever the theme changes so diagrams re-render. */
 export const THEME_CHANGED_EVENT = 'md-editor-theme-changed';
 
 let diagramsEnabled = true;
+let lineNumberMode: CodeLineNumberMode = 'code';
+
+/** Mounted code blocks, so a settings change can re-apply line numbers without a re-render. */
+const liveCodeBlocks = new Set<CodeBlockView>();
+
+/** Sets the global line-number mode (설정 → 코드 블록 줄 번호) and refreshes open code blocks. */
+export function setCodeLineNumberMode(mode: CodeLineNumberMode): void {
+  if (mode === lineNumberMode) return;
+  lineNumberMode = mode;
+  for (const block of liveCodeBlocks) block.refreshDisplayOptions();
+}
+
+const highlightedLineDeco = Decoration.line({ class: 'cm-hl-line' });
+
+/** Line background for the `{2,4-6}` lines of the info string (1-based, block-relative). */
+function highlightedLines(lines: ReadonlySet<number>): Extension {
+  if (lines.size === 0) return [];
+  const build = (view: CMView): DecorationSet => {
+    // Code blocks are small, so walk the highlighted numbers instead of the viewport.
+    const builder = new RangeSetBuilder<Decoration>();
+    const { doc } = view.state;
+    const sorted = [...lines].filter((n) => n <= doc.lines).sort((a, b) => a - b);
+    for (const n of sorted) {
+      const line = doc.line(n);
+      builder.add(line.from, line.from, highlightedLineDeco);
+    }
+    return builder.finish();
+  };
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: CMView) {
+        this.decorations = build(view);
+      }
+      update(update: ViewUpdate) {
+        if (update.docChanged) this.decorations = build(update.view);
+      }
+    },
+    { decorations: (v) => v.decorations }
+  );
+}
 
 /** CodeMirror instance of the code block that most recently had focus (for 코드 도구 actions). */
 let lastFocusedCode: CMView | null = null;
@@ -87,6 +145,10 @@ export class CodeBlockView implements NodeView {
   private getPos: () => number | undefined;
   private cm: CMView;
   private langCompartment = new Compartment();
+  private gutterCompartment = new Compartment();
+  private highlightCompartment = new Compartment();
+  /** The language resolved to a known CodeMirror language (decides `code` line-number mode). */
+  private languageRecognized = false;
   private langInput: HTMLInputElement;
   private diagramPreview: HTMLElement;
   private diagramRenderTimer: number | null = null;
@@ -107,6 +169,7 @@ export class CodeBlockView implements NodeView {
     // selection (deleting text elsewhere). Same as the other node views (math, html, image…).
     this.dom.setAttribute('contenteditable', 'false');
     this.dom.setAttribute('data-language', String(node.attrs.language ?? ''));
+    if (node.attrs.meta) this.dom.setAttribute('data-meta', String(node.attrs.meta));
 
     const header = document.createElement('div');
     header.className = 'pm-fences-header';
@@ -120,7 +183,8 @@ export class CodeBlockView implements NodeView {
     this.langInput.type = 'text';
     this.langInput.className = 'pm-fences-lang-input';
     this.langInput.placeholder = t('code.languagePlaceholder');
-    this.langInput.value = String(node.attrs.language ?? '');
+    this.langInput.title = t('code.infoStringHint');
+    this.setLangInputValue(joinInfoString(String(node.attrs.language ?? ''), String(node.attrs.meta ?? '')));
 
     header.append(fenceOpen, this.langInput);
 
@@ -151,6 +215,10 @@ export class CodeBlockView implements NodeView {
         extensions: [
           syntaxHighlighting(lightHighlight),
           this.langCompartment.of([]),
+          this.gutterCompartment.of([]),
+          this.highlightCompartment.of([]),
+          // Current-line tint; CSS only shows it while the block has focus.
+          highlightActiveLine(),
           cmKeymap.of([
             ...this.buildEscapeKeymap(),
             indentWithTab,
@@ -171,9 +239,46 @@ export class CodeBlockView implements NodeView {
     });
 
     this.bindLanguageInput();
+    this.refreshDisplayOptions();
     void this.loadLanguage(String(node.attrs.language ?? ''));
     this.syncDiagramMode();
     window.addEventListener(THEME_CHANGED_EVENT, this.onThemeChanged);
+    liveCodeBlocks.add(this);
+  }
+
+  private setLangInputValue(value: string): void {
+    this.langInput.value = value;
+    // Grow with the info string so options like `{2,4-6} showLineNumbers` stay readable.
+    this.langInput.style.width = `${Math.min(40, Math.max(12, value.length + 2))}ch`;
+  }
+
+  /**
+   * Re-applies line numbers and highlighted lines from the global mode, the info string meta
+   * and whether the language was recognized.
+   */
+  refreshDisplayOptions(): void {
+    const language = String(this.node.attrs.language ?? '');
+    const options = parseCodeMeta(String(this.node.attrs.meta ?? ''));
+    const show = shouldShowLineNumbers(
+      {
+        mode: lineNumberMode,
+        recognizedLanguage: this.languageRecognized,
+        isDiagram: isDiagramLanguage(language)
+      },
+      options
+    );
+    const start = options.start;
+    this.dom.classList.toggle('pm-fences-numbered', show);
+    this.cm.dispatch({
+      effects: [
+        this.gutterCompartment.reconfigure(
+          show
+            ? [lineNumbers({ formatNumber: (n) => String(n + start - 1) }), highlightActiveLineGutter()]
+            : []
+        ),
+        this.highlightCompartment.reconfigure(highlightedLines(options.highlight))
+      ]
+    });
   }
 
   private buildEscapeKeymap() {
@@ -237,17 +342,23 @@ export class CodeBlockView implements NodeView {
 
   private bindLanguageInput(): void {
     const commitLang = () => {
-      const lang = this.langInput.value.trim();
+      // The box edits the whole info string: `python {2,4-6} showLineNumbers`.
+      const { language: lang, meta } = splitInfoString(this.langInput.value);
       const pos = this.getPos();
-      if (typeof pos === 'number' && lang !== this.node.attrs.language) {
+      if (
+        typeof pos === 'number' &&
+        (lang !== this.node.attrs.language || meta !== String(this.node.attrs.meta ?? ''))
+      ) {
         this.view.dispatch(
-          this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, language: lang })
+          this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, language: lang, meta })
         );
       }
+      this.setLangInputValue(joinInfoString(lang, meta));
       void this.loadLanguage(lang);
       this.syncDiagramMode();
     };
 
+    this.langInput.addEventListener('input', () => this.setLangInputValue(this.langInput.value));
     this.langInput.addEventListener('change', commitLang);
     this.langInput.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
@@ -259,18 +370,24 @@ export class CodeBlockView implements NodeView {
     });
   }
 
+  private setLanguageRecognized(recognized: boolean): void {
+    if (recognized === this.languageRecognized) return;
+    this.languageRecognized = recognized;
+    this.refreshDisplayOptions();
+  }
+
   private async loadLanguage(lang: string): Promise<void> {
-    if (!lang) {
-      this.cm.dispatch({ effects: this.langCompartment.reconfigure([]) });
-      return;
-    }
-    const found = resolveCodeLanguage(languages, lang);
+    const found = lang ? resolveCodeLanguage(languages, lang) : null;
+    // Decided synchronously so `code` line-number mode does not wait for the grammar to load.
+    this.setLanguageRecognized(found !== null);
     if (!found) {
       this.cm.dispatch({ effects: this.langCompartment.reconfigure([]) });
       return;
     }
     try {
       const support = await found.load();
+      // The language may have changed while the grammar was loading.
+      if (String(this.node.attrs.language ?? '') !== lang) return;
       this.cm.dispatch({ effects: this.langCompartment.reconfigure(support) });
     } catch {
       // Ignore unavailable language mode
@@ -307,13 +424,24 @@ export class CodeBlockView implements NodeView {
   update(node: PMNode): boolean {
     if (node.type !== this.node.type) return false;
     const prevLang = this.node.attrs.language;
+    const prevMeta = this.node.attrs.meta;
     this.node = node;
 
-    if (prevLang !== node.attrs.language) {
-      const nextLang = String(node.attrs.language ?? '');
-      this.langInput.value = nextLang;
+    const nextLang = String(node.attrs.language ?? '');
+    const nextMeta = String(node.attrs.meta ?? '');
+    if (prevLang !== node.attrs.language || prevMeta !== node.attrs.meta) {
+      if (document.activeElement !== this.langInput) {
+        this.setLangInputValue(joinInfoString(nextLang, nextMeta));
+      }
       this.dom.setAttribute('data-language', nextLang);
+      if (nextMeta) this.dom.setAttribute('data-meta', nextMeta);
+      else this.dom.removeAttribute('data-meta');
+    }
+    if (prevLang !== node.attrs.language) {
       void this.loadLanguage(nextLang);
+    }
+    if (prevMeta !== node.attrs.meta) {
+      this.refreshDisplayOptions();
     }
 
     const cmText = this.cm.state.doc.toString();
@@ -390,6 +518,7 @@ export class CodeBlockView implements NodeView {
   }
 
   destroy(): void {
+    liveCodeBlocks.delete(this);
     window.removeEventListener(THEME_CHANGED_EVENT, this.onThemeChanged);
     if (this.diagramRenderTimer !== null) {
       window.clearTimeout(this.diagramRenderTimer);

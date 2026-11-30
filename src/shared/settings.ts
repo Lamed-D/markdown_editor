@@ -5,6 +5,10 @@
 
 import { t } from './i18n';
 
+/** Code block line numbers (설정 → 마크다운 확장 → 코드 블록 줄 번호). */
+export type CodeLineNumberMode = 'off' | 'code' | 'all';
+export const CODE_LINE_NUMBER_MODES: readonly CodeLineNumberMode[] = ['off', 'code', 'all'];
+
 export type ThemeId = 'default' | 'newsprint' | 'night' | 'pixyll' | 'whitey';
 export type FontFamilyPreset = 'default' | 'serif' | 'sansSerif' | 'monospace';
 export type ImageInsertAction = 'none' | 'copy' | 'upload';
@@ -26,6 +30,11 @@ export interface AppSettings {
   enableDiagrams: boolean;
   enableInlineHtml: boolean;
   autoNumberMath: boolean;
+  /**
+   * Code block line numbers: `code` = blocks whose language is recognized (python, ts…),
+   * `all` = every non-diagram block, `off` = none. Per-block info string options win.
+   */
+  codeLineNumbers: CodeLineNumberMode;
   spellcheckEnabled: boolean;
   smartQuotes: boolean;
   smartDashes: boolean;
@@ -77,6 +86,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   enableDiagrams: true,
   enableInlineHtml: true,
   autoNumberMath: false,
+  codeLineNumbers: 'code',
   spellcheckEnabled: false,
   smartQuotes: false,
   smartDashes: false,
@@ -164,6 +174,9 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
     enableInlineHtml:
       typeof raw.enableInlineHtml === 'boolean' ? raw.enableInlineHtml : DEFAULT_SETTINGS.enableInlineHtml,
     autoNumberMath: typeof raw.autoNumberMath === 'boolean' ? raw.autoNumberMath : DEFAULT_SETTINGS.autoNumberMath,
+    codeLineNumbers: CODE_LINE_NUMBER_MODES.includes(raw.codeLineNumbers as CodeLineNumberMode)
+      ? (raw.codeLineNumbers as CodeLineNumberMode)
+      : DEFAULT_SETTINGS.codeLineNumbers,
     spellcheckEnabled:
       typeof raw.spellcheckEnabled === 'boolean' ? raw.spellcheckEnabled : DEFAULT_SETTINGS.spellcheckEnabled,
     smartQuotes: typeof raw.smartQuotes === 'boolean' ? raw.smartQuotes : DEFAULT_SETTINGS.smartQuotes,

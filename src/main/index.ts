@@ -1525,7 +1525,11 @@ function buildMenu(): void {
   applyCustomAccelerators(template, []);
   translateMenuLabels(template);
   try {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    // macOS takes the first menu as the app menu (named after the app); without this item
+    // the "파일" menu would turn into it.
+    const finalTemplate: Electron.MenuItemConstructorOptions[] =
+      process.platform === 'darwin' ? [{ role: 'appMenu' }, ...template] : template;
+    Menu.setApplicationMenu(Menu.buildFromTemplate(finalTemplate));
   } catch (err) {
     // A malformed accelerator in conf.user.json must never leave the app without a menu
     console.error('[menu] invalid custom shortcut, falling back to defaults:', err);
@@ -2614,7 +2618,9 @@ app.whenReady().then(async () => {
   await loadRecentFolders();
   await refreshUserThemes();
   buildMenu();
-  const launchFiles = extractFileArgs(process.argv);
+  // macOS delivers Finder double-clicks as `open-file` events (queued until now), not argv.
+  const launchFiles = [...new Set([...extractFileArgs(process.argv), ...pendingOpenFiles.splice(0)])];
+  appStarted = true;
   if (launchFiles.length > 0) {
     launchFiles.forEach((filePath, i) => {
       const win = createWindow(undefined, { filePath });
@@ -2643,6 +2649,32 @@ function extractFileArgs(argv: readonly string[]): string[] {
     .filter((a) => existsSync(a));
 }
 
+/** Opens a file in the running app: a new tab of the focused window, or a new window. */
+function openFileInRunningApp(filePath: string): void {
+  const target = getTargetWindow() ?? BrowserWindow.getAllWindows()[0] ?? null;
+  if (target && rendererReady.has(target.id)) {
+    if (target.isMinimized()) target.restore();
+    target.focus();
+    void openPathInWindow(target, filePath);
+  } else {
+    const win = createWindow(undefined, { filePath });
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = win;
+  }
+}
+
+/** Files macOS asked to open before the app was ready (see `open-file` below). */
+const pendingOpenFiles: string[] = [];
+let appStarted = false;
+
+// macOS: double-click / "Open With" in Finder or a drop on the Dock icon. Registered at startup
+// because the event can fire before `ready` when the app is launched by opening a file.
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  if (!MARKDOWN_EXTS.has(extname(filePath).toLowerCase())) return;
+  if (appStarted) openFileInRunningApp(filePath);
+  else pendingOpenFiles.push(filePath);
+});
+
 // Single instance: a second launch (e.g. double-clicking another .md file) opens it in the
 // running app instead of starting a new process.
 if (!app.requestSingleInstanceLock()) {
@@ -2650,8 +2682,8 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (_event, argv) => {
     const files = extractFileArgs(argv);
-    const target = getTargetWindow() ?? BrowserWindow.getAllWindows()[0] ?? null;
     if (files.length === 0) {
+      const target = getTargetWindow() ?? BrowserWindow.getAllWindows()[0] ?? null;
       if (target) {
         if (target.isMinimized()) target.restore();
         target.focus();
@@ -2660,15 +2692,7 @@ if (!app.requestSingleInstanceLock()) {
       }
       return;
     }
-    for (const filePath of files) {
-      if (target && rendererReady.has(target.id)) {
-        if (target.isMinimized()) target.restore();
-        target.focus();
-        void openPathInWindow(target, filePath);
-      } else {
-        createWindow(undefined, { filePath });
-      }
-    }
+    for (const filePath of files) openFileInRunningApp(filePath);
   });
 }
 

@@ -234,6 +234,7 @@ export const MENU_LABELS_EN: Readonly<Record<string, string>> = {
   '마크다운 문법 안내': 'Markdown Reference',
   '단축키 안내': 'Keyboard Shortcuts',
   '표·수식·코드 블록 가이드': 'Tables, Math & Code Blocks',
+  '코드 블록 가이드': 'Code Blocks Guide',
   '변경 내역 (Change Log)': 'Change Log',
   'exe 빌드 안내': 'Building the EXE',
   '단축키 설정...': 'Customize Keyboard Shortcuts...',

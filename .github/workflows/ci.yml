@@ -7,7 +7,12 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # the app ships for Windows, macOS and Linux: typecheck, tests and build on each
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     env:
       # Tests run in jsdom and the build only bundles sources: the Electron binary is not needed
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'

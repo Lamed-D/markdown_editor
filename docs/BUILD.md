@@ -1,6 +1,6 @@
-# Windows exe 빌드 안내
+# 빌드 안내 (Windows · macOS · Linux)
 
-이 문서는 마크다운 편집기를 **Windows 설치 파일(.exe)** 과 **설치 없이 실행하는 포터블 .exe** 로 만드는 방법을 설명합니다.
+이 문서는 마크다운 편집기를 **Windows 설치 파일(.exe)** 과 **설치 없이 실행하는 포터블 .exe** 로 만드는 방법을 중심으로 설명합니다. macOS(dmg/zip)와 Linux(AppImage/tar.gz) 빌드는 [3-1. macOS · Linux](#3-1-macos--linux)를 보세요.
 빌드 도구는 [electron-builder](https://www.electron.build/)를 사용하며, 설정은 프로젝트 루트의 [`electron-builder.yml`](../electron-builder.yml)에 있습니다.
 
 ---
@@ -50,6 +50,16 @@ npm run dist:dir         # 설치하지 않은 앱 폴더만 (가장 빠름, 동
 
 `npm run dist`는 내부적으로 `electron-vite build`(소스 → `out/`)를 실행한 뒤 `electron-builder --win nsis portable zip --x64`를 실행합니다.
 
+### 3-1. macOS · Linux
+
+각 운영체제용 빌드는 **그 운영체제에서** 만듭니다(GitHub Actions의 Release 워크플로가 세 운영체제에서 자동으로 빌드합니다).
+
+```bash
+npm install
+npm run dist:mac     # Mac에서: Intel(x64) · Apple Silicon(arm64)용 dmg + zip
+npm run dist:linux   # Linux에서: x64용 AppImage + tar.gz
+```
+
 ---
 
 ## 4. 결과물 (`dist/`)
@@ -59,11 +69,14 @@ npm run dist:dir         # 설치하지 않은 앱 폴더만 (가장 빠름, 동
 | `MarkdownEditor-Setup-<버전>.exe` | **설치 파일.** 설치 경로를 고를 수 있고, 바탕화면과 시작 메뉴에 바로 가기를 만들며, `.md` / `.markdown` 파일을 이 앱과 연결합니다. 제어판의 "앱 및 기능"에서 제거할 수 있습니다. |
 | `MarkdownEditor-Portable-<버전>.exe` | **포터블 exe.** 설치 없이 바로 실행됩니다. USB 등에 넣어 다닐 수 있습니다. 파일 연결은 등록하지 않습니다. |
 | `MarkdownEditor-<버전>-win-x64.zip` | **zip 압축본.** 원하는 폴더에 압축을 풀고 `MarkdownEditor.exe`를 실행합니다. 설치가 필요 없고, 포터블 exe와 달리 실행할 때마다 임시 폴더에 풀지 않아 시작이 빠릅니다. 파일 연결은 등록하지 않습니다. |
+| `MarkdownEditor-<버전>-mac-x64.dmg` / `-mac-arm64.dmg` (+ `.zip`) | **macOS** (Intel / Apple Silicon). `npm run dist:mac`로 Mac에서 만듭니다. `.md` 파일을 이 앱으로 열 수 있게 등록합니다(Finder에서 **정보 가져오기 → 다음으로 열기**로 기본 앱 지정). Apple 개발자 인증서가 없어 임시(ad-hoc) 서명만 한 빌드라, 처음 실행할 때 Finder에서 앱을 **오른쪽 클릭 → 열기**로 엽니다 (또는 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**). 그래도 "손상되었기 때문에 열 수 없습니다"가 나오면 터미널에서 `xattr -cr /Applications/MarkdownEditor.app` 를 한 번 실행한 뒤 다시 엽니다 (인터넷에서 받은 파일 표시를 지우는 명령). |
+| `MarkdownEditor-<버전>-linux-x86_64.AppImage` / `-linux-x64.tar.gz` | **Linux**. `npm run dist:linux`로 Linux에서 만듭니다. AppImage는 실행 권한을 주고(`chmod +x`) 바로 실행합니다. |
 | `win-unpacked\MarkdownEditor.exe` | 압축하지 않은 앱 폴더. 빌드 결과를 빠르게 확인할 때 씁니다. |
 | `*.blockmap`, `builder-debug.yml` 등 | 빌드 부산물. 배포할 필요 없습니다. |
 
 - `dist/`와 exe 파일은 Git에 올리지 않습니다(`.gitignore`). 배포는 GitHub **Releases**로 합니다.
-- **자동 릴리스**: `package.json`의 버전과 `CHANGELOG.md`의 `## [x.y.z]` 항목을 맞춘 뒤 태그를 올리면, `.github/workflows/release.yml`이 Windows에서 빌드해 `MarkdownEditor-Setup-<버전>.exe`와 `MarkdownEditor-Portable-<버전>.exe`를 릴리스에 첨부합니다. 릴리스 노트는 CHANGELOG의 해당 버전 항목입니다.
+- **자동 릴리스**: `package.json`의 버전과 `CHANGELOG.md`의 `## [x.y.z]` 항목을 맞춘 뒤 태그를 올리면, `.github/workflows/release.yml`이 Windows·macOS·Linux에서 각각 빌드해 Releases에 모두 첨부합니다 (Windows: 설치 파일·포터블 exe·zip, macOS: Intel·Apple Silicon dmg·zip, Linux: AppImage·tar.gz). 태그와 `package.json` 버전이 다르면 실패하고, 릴리스 노트는 CHANGELOG의 해당 버전 항목입니다.
+- **CI**: `.github/workflows/ci.yml`이 `main` 푸시와 PR마다 Ubuntu·Windows·macOS 세 곳에서 타입 검사·테스트·빌드를 돌립니다.
 
   ```bat
   git tag -a v0.1.3 -m "v0.1.3"
@@ -72,7 +85,7 @@ npm run dist:dir         # 설치하지 않은 앱 폴더만 (가장 빠름, 동
 
   이미 있는 태그를 다시 빌드하려면 GitHub의 **Actions → Release → Run workflow**에서 태그 이름을 입력합니다.
 - 버전은 `package.json`의 `"version"`에서 가져옵니다. 버전을 올리려면 그 값을 바꾸고 다시 빌드하세요.
-- 설정 파일(`conf.user.json`), 최근 파일 목록, 사용자 테마는 **설치 방식과 관계없이** `%APPDATA%\markdown-editor\`에 저장됩니다. 앱을 제거해도 이 폴더는 지워지지 않습니다.
+- 설정 파일(`conf.user.json`), 최근 파일 목록, 사용자 테마는 **설치 방식과 관계없이** `%APPDATA%\markdown-editor\`에 저장됩니다(macOS: `~/Library/Application Support/markdown-editor/`, Linux: `~/.config/markdown-editor/`). 앱을 제거해도 이 폴더는 지워지지 않습니다.
 
 ---
 
