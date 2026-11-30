@@ -40,9 +40,27 @@ describe('code block meta options', () => {
   });
 
   it('ignores unknown tokens but still reads the rest', () => {
-    const o = parseCodeMeta('title="fib.py" {2} showLineNumbers=3');
+    const o = parseCodeMeta('filename=fib.py {2} showLineNumbers=3');
     expect([...o.highlight]).toEqual([2]);
-    expect(o).toMatchObject({ lineNumbers: true, start: 3 });
+    expect(o).toMatchObject({ lineNumbers: true, start: 3, title: null });
+  });
+
+  it('reads the title, quoted or bare', () => {
+    expect(parseCodeMeta('').title).toBeNull();
+    expect(parseCodeMeta('title="fib.py"').title).toBe('fib.py');
+    expect(parseCodeMeta("title='a b.py'").title).toBe('a b.py');
+    expect(parseCodeMeta('title=main.rs').title).toBe('main.rs');
+    expect(parseCodeMeta('TITLE="x"').title).toBe('x');
+    expect(parseCodeMeta('title=""').title).toBe('');
+    expect(parseCodeMeta('title="one" title="two"').title).toBe('one');
+    expect(parseCodeMeta('subtitle="x"').title).toBeNull();
+  });
+
+  it('does not read options from inside a quoted title', () => {
+    const o = parseCodeMeta('{2} title="my {5} noLineNumbers.py" showLineNumbers');
+    expect(o.title).toBe('my {5} noLineNumbers.py');
+    expect([...o.highlight]).toEqual([2]);
+    expect(o.lineNumbers).toBe(true);
   });
 
   it('decides line numbers per mode, with block options winning', () => {
@@ -87,6 +105,13 @@ describe('fence info string round-trip', () => {
     expect(serializeMarkdown(doc)).toContain('```python {1,3} showLineNumbers=5 title="a.py"\nprint(1)\n```');
   });
 
+  it('keeps a title with spaces', () => {
+    const doc = parseMarkdown('```python title="my app.py"\nprint(1)\n```\n');
+    expect(doc.child(0).attrs.meta).toBe('title="my app.py"');
+    expect(parseCodeMeta(String(doc.child(0).attrs.meta)).title).toBe('my app.py');
+    expect(serializeMarkdown(doc)).toContain('```python title="my app.py"\n');
+  });
+
   it('leaves fences without options unchanged', () => {
     const md = '```js\nconst a = 1;\n```\n';
     const doc = parseMarkdown(md);
@@ -108,5 +133,22 @@ describe('codeLineNumbers setting', () => {
     expect(
       mergeAppSettings({ codeLineNumbers: 'bogus' as unknown as 'off' }).codeLineNumbers
     ).toBe('code');
+  });
+});
+
+describe('fence opening lines', () => {
+  it('does not open a fence when the backtick info string contains a backtick', () => {
+    const doc = parseMarkdown('- ```` ```lang ```` then Space\n- next\n\n```python title="a.py"\nx\n```\n');
+    const types: string[] = [];
+    doc.forEach((n) => types.push(n.type.name));
+    expect(types).toEqual(['bullet_list', 'code_block']);
+    expect(doc.child(0).childCount).toBe(2);
+    expect(doc.child(1).attrs).toMatchObject({ language: 'python', meta: 'title="a.py"' });
+  });
+
+  it('still allows backticks in a tilde fence info string', () => {
+    const doc = parseMarkdown('~~~js `x`\na\n~~~\n');
+    expect(doc.child(0).type.name).toBe('code_block');
+    expect(doc.child(0).attrs.language).toBe('js');
   });
 });

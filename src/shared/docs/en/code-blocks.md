@@ -72,7 +72,8 @@ Write options **after** the language name, separated by spaces. They are saved i
 | `start=N` | Same as `showLineNumbers=N` | ```` ```js start=100 ```` |
 | `linenums` | Alias of `showLineNumbers` | |
 | `noLineNumbers` / `nolinenums` | Turns line numbers **off** for this block | ```` ```python noLineNumbers ```` |
-| Anything else | Not interpreted, kept as is | `title="a.py"` |
+| `title="name"` | Adds a **title bar** above the block. Quote it if it has spaces. Click the title bar to edit it | ```` ```python title="fib.py" ```` |
+| Anything else | Not interpreted, kept as is | `filename=a.py` |
 
 - Option names are case-insensitive (`showlinenumbers` works too).
 - Order does not matter.
@@ -107,6 +108,46 @@ second line
 third line
 ```
 
+### Example: adding a title
+
+Write a file name or caption as `title="..."` to get a title bar above the block. Click the title bar to open the options box and edit it.
+
+Markdown:
+
+````markdown
+```python title="fib.py"
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+````
+
+Result:
+
+```python title="fib.py"
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+
+Quote titles that contain spaces. Titles combine with other options.
+
+Markdown:
+
+````markdown
+```typescript title="src/utils/math helpers.ts" showLineNumbers {2}
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+```
+````
+
+Result:
+
+```typescript title="src/utils/math helpers.ts" showLineNumbers {2}
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+```
+
 ---
 
 ## 4. Highlight `{...}` syntax
@@ -139,13 +180,13 @@ third line
 
 ## 6. Export and compatibility
 
-| Target | Line numbers | Highlighted lines |
-| :--- | :---: | :---: |
-| PDF / print | ✅ as on screen | ✅ |
-| HTML export | ✅ drawn by CSS (copying the code leaves them out) | ✅ |
-| Copy as / save to Markdown | option text kept | option text kept |
-| GitHub, GitLab, … | ignored (language colors only) | ignored |
-| Docusaurus, rehype-pretty-code, Expressive Code | mostly the same syntax | mostly the same syntax |
+| Target | Line numbers | Highlighted lines | Title |
+| :--- | :---: | :---: | :---: |
+| PDF / print | ✅ as on screen | ✅ | ✅ |
+| HTML export | ✅ drawn by CSS (copying the code leaves them out) | ✅ | ✅ caption above the block |
+| Copy as / save to Markdown | option text kept | option text kept | option text kept |
+| GitHub, GitLab, … | ignored (language colors only) | ignored | ignored |
+| Docusaurus, rehype-pretty-code, Expressive Code | mostly the same syntax | mostly the same syntax | mostly the same syntax |
 
 Options come **after** the language in the info string, so Markdown viewers that do not know them still recognize the language and show the code unchanged.
 

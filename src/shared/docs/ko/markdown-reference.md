@@ -36,7 +36,21 @@
 ### 코드 블록 (Code Blocks)
 
 - ```` ```언어 ```` 입력 후 공백 (또는 `Ctrl+Shift+K`). 파일에서는 ```` ``` ```` 와 `~~~` 펜스를 모두 읽습니다.
-- 언어 뒤 옵션: `{2,4-6}` 줄 강조, `showLineNumbers` / `showLineNumbers=10` 줄 번호(시작 번호), `noLineNumbers` 줄 번호 숨김 → **도움말 → 코드 블록 가이드**
+- 언어 뒤 옵션: `{2,4-6}` 줄 강조, `showLineNumbers` / `showLineNumbers=10` 줄 번호(시작 번호), `noLineNumbers` 줄 번호 숨김, `title="app.py"` 블록 위 제목 줄 → **도움말 → 코드 블록 가이드**
+
+입력:
+
+````markdown
+```python title="app.py"
+print("hello")
+```
+````
+
+결과:
+
+```python title="app.py"
+print("hello")
+```
 
 ### YAML 말머리 · 목차 · 각주 · 수평선
 

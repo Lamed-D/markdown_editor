@@ -66,6 +66,9 @@ win:
   artifactName: ${productName}-${version}-win-x64.${ext}
   # Unsigned builds by default; see docs/BUILD.md → "코드 서명"
   signAndEditExecutable: true
+  # no certificate: the hook only writes the product version as "0.1.11" instead of "0.1.11.0"
+  signtoolOptions:
+    sign: build/win-sign.cjs
 
 nsis:
   oneClick: false

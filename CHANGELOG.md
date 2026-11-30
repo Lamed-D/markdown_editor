@@ -3,6 +3,18 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11] - 2026-11-30
+
+### Code block titles
+- Code blocks can have a **title**: write `title="fib.py"` after the language (```` ```python title="fib.py" ````). A title bar appears above the block; clicking it opens the options box so the title can be edited in place.
+- Quotes allow spaces and braces in the title (`title="src/math helpers.ts"`); `title='…'` and unquoted `title=main.rs` also work. Options inside a quoted title are not read as options, and the first `title` wins.
+- HTML export puts the title above the block as a caption; it survives "copy without theme styles" as plain text. PDF / print shows it as on screen.
+- **Help → Code Blocks Guide** and **Markdown Reference** (Korean and English) show the title option, with the Markdown source and the rendered result side by side, and the export table lists where titles are kept.
+
+### Fixed
+- A line that starts with inline code made of backticks (`` ```` ```lang ```` `` text) was read as the start of a code block and swallowed the following lines. Following CommonMark, a backtick fence whose info string contains a backtick is no longer treated as a fence. This broke the code block bullet in **Help → Markdown Reference**.
+- Windows Properties → Details showed the product version as 0.1.11.0; it is now the plain version, 0.1.11 (a build hook, `build/win-sign.cjs`, rewrites it; nothing is signed). The numeric "File version" row is always four parts in Windows.
+
 ## [0.1.10] - 2026-11-30
 
 ### Code block line numbers and highlighted lines

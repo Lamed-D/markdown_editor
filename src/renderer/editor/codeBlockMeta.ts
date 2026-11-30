@@ -10,6 +10,7 @@
  * - `showLineNumbers` / `linenums`     force line numbers on for this block
  * - `showLineNumbers=10` / `start=10`  number lines starting at 10 (also turns numbers on)
  * - `noLineNumbers` / `nolinenums`     force line numbers off for this block
+ * - `title="fib.py"` / `title=fib.py`  caption shown above the block (quotes allow spaces)
  *
  * Unknown tokens are ignored here and kept verbatim in the document.
  */
@@ -25,6 +26,8 @@ export interface CodeMetaOptions {
   lineNumbers: boolean | null;
   /** Number shown for the first line. */
   start: number;
+  /** Caption shown above the block (`title="fib.py"`), or null when absent. */
+  title: string | null;
 }
 
 /** Upper bound on a highlight range so `{1-99999999}` cannot allocate a huge set. */
@@ -51,11 +54,21 @@ function parseStart(value: string | undefined): number | null {
 }
 
 export function parseCodeMeta(meta: string | null | undefined): CodeMetaOptions {
-  const options: CodeMetaOptions = { highlight: new Set(), lineNumbers: null, start: 1 };
+  const options: CodeMetaOptions = { highlight: new Set(), lineNumbers: null, start: 1, title: null };
   if (!meta) return options;
 
+  // A quoted title may contain spaces and braces (`title="my {app}.py"`), so take it out first.
+  // The first title wins, like other Markdown tools.
+  const withoutTitle = meta.replace(
+    /(^|\s)title=(?:"([^"]*)"|'([^']*)'|(\S*))/gi,
+    (_all, lead: string, dq?: string, sq?: string, bare?: string) => {
+      if (options.title === null) options.title = (dq ?? sq ?? bare ?? '').trim();
+      return lead + ' ';
+    }
+  );
+
   // Highlight blocks may contain spaces (`{1, 3-4}`), so pull them out before tokenizing.
-  const rest = meta.replace(/\{([^{}]*)\}/g, (_all, body: string) => {
+  const rest = withoutTitle.replace(/\{([^{}]*)\}/g, (_all, body: string) => {
     parseHighlightRanges(body, options.highlight);
     return ' ';
   });

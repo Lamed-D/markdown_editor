@@ -36,7 +36,21 @@ Type one to six `#` characters at the start of a line, then press `Space`.
 ### Code Blocks
 
 - Type ```` ```language ```` and press Space (or `Ctrl+Shift+K`). Files may use both ```` ``` ```` and `~~~` fences.
-- Options after the language: `{2,4-6}` highlights lines, `showLineNumbers` / `showLineNumbers=10` shows line numbers (from 10), `noLineNumbers` hides them → **Help → Code Blocks Guide**
+- Options after the language: `{2,4-6}` highlights lines, `showLineNumbers` / `showLineNumbers=10` shows line numbers (from 10), `noLineNumbers` hides them, `title="app.py"` adds a title bar above the block → **Help → Code Blocks Guide**
+
+Markdown:
+
+````markdown
+```python title="app.py"
+print("hello")
+```
+````
+
+Result:
+
+```python title="app.py"
+print("hello")
+```
 
 ### YAML Front Matter · Table of Contents · Footnotes · Horizontal Rules
 

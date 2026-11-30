@@ -1249,6 +1249,47 @@ body {
   box-shadow: inset 3px 0 0 var(--code-hl-border, rgba(255, 200, 60, 0.6));
 }
 
+/* Title bar: ```lang title="fib.py" */
+.pm-fences-title {
+  margin: -8px -6px 6px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-color, #e7eaed);
+  border-radius: 3px 3px 0 0;
+  background: var(--code-title-bg, rgba(128, 128, 128, 0.08));
+  color: var(--muted-color);
+  font-family: var(--pm-monospace);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pm-fences-title[hidden] {
+  display: none;
+}
+
+/* Exported HTML: caption above the block */
+.md-code-title {
+  display: inline-block;
+  margin-top: 1rem;
+  padding: 2px 10px;
+  border: 1px solid var(--border-color, #ddd);
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: var(--code-title-bg, rgba(128, 128, 128, 0.08));
+  color: var(--muted-color, #777);
+  font-family: var(--pm-monospace, monospace);
+  font-size: 0.8rem;
+}
+
+.md-code-title + pre,
+.md-code-title + figure {
+  margin-top: 0;
+}
+
 /* Exported HTML (cleanExportFragment): numbered / highlighted <pre class="md-code"> */
 pre.md-code .line {
   display: inline-block;

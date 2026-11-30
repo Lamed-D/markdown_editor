@@ -611,11 +611,23 @@ function parseHtmlTagAttrs(attrText: string): Record<string, string> {
 const HTML_BLOCK_START_RE =
   /^ {0,3}<(div|video|audio|iframe|details|summary|table|center|figure|figcaption|section|article|header|footer|aside|nav|main|pre|style|form|fieldset|dl)\b[^>]*>/i;
 
+/**
+ * Opening code fence: 3+ backticks or tildes. A backtick fence's info string may not contain a
+ * backtick (CommonMark), so a line like ```` ```lang ```` text (inline code) is not a fence.
+ */
+const FENCE_OPEN_RE = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
+
+function matchFenceOpen(line: string): { marker: string; info: string } | null {
+  const m = FENCE_OPEN_RE.exec(line);
+  if (!m) return null;
+  return m[1] !== undefined ? { marker: m[1], info: m[2] } : { marker: m[3], info: m[4] };
+}
+
 function isBlockBoundary(lines: string[], idx: number): boolean {
   const line = lines[idx];
   if (!line || !line.trim()) return true;
   if (/^\s{0,3}#{1,6}(?:\s|$)/.test(line)) return true;
-  if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) return true;
+  if (matchFenceOpen(line)) return true;
   if (/^\s{0,3}\$\$/.test(line)) return true;
   if (/^\s{0,3}>/.test(line)) return true;
   if (/^\s{0,3}(?:([-*_])\s*){3,}$/.test(line)) return true;
@@ -747,11 +759,11 @@ function parseBlocks(
     }
 
     // Fenced Code Block (``` or ~~~)
-    const fenceOpen = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const fenceOpen = matchFenceOpen(line);
     if (fenceOpen) {
-      const fenceChar = fenceOpen[1][0];
-      const fenceLen = fenceOpen[1].length;
-      const infoString = fenceOpen[2].trim();
+      const fenceChar = fenceOpen.marker[0];
+      const fenceLen = fenceOpen.marker.length;
+      const infoString = fenceOpen.info.trim();
       const info = infoString.split(/\s+/)[0] ?? '';
       // Everything after the language (`{1,3} showLineNumbers title="a.py"`) is kept verbatim.
       const meta = infoString.slice(info.length).trim();
@@ -1102,12 +1114,13 @@ function extractRefLinkDefinitions(lines: string[]): {
 
   for (let li = 0; li < lines.length; li++) {
     const line = lines[li];
-    const fenceM = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const fenceM = inFence ? /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line) : matchFenceOpen(line);
     if (fenceM) {
+      const marker = Array.isArray(fenceM) ? fenceM[1] : fenceM.marker;
       if (!inFence) {
         inFence = true;
-        fenceChar = fenceM[1][0];
-      } else if (fenceM[1][0] === fenceChar) {
+        fenceChar = marker[0];
+      } else if (marker[0] === fenceChar) {
         inFence = false;
       }
       cleanedLines.push(line);

@@ -150,6 +150,8 @@ export class CodeBlockView implements NodeView {
   /** The language resolved to a known CodeMirror language (decides `code` line-number mode). */
   private languageRecognized = false;
   private langInput: HTMLInputElement;
+  /** Caption bar from `title="…"` in the info string; hidden when there is no title. */
+  private titleBar: HTMLElement;
   private diagramPreview: HTMLElement;
   private diagramRenderTimer: number | null = null;
   private renderToken = 0;
@@ -206,7 +208,21 @@ export class CodeBlockView implements NodeView {
       this.cm.focus();
     });
 
-    this.dom.append(header, cmHost, footer, this.diagramPreview);
+    this.titleBar = document.createElement('div');
+    this.titleBar.className = 'pm-fences-title';
+    this.titleBar.contentEditable = 'false';
+    this.titleBar.hidden = true;
+    this.titleBar.title = t('code.titleHint');
+    // The title lives in the info string, so clicking it opens the info box to edit it.
+    this.titleBar.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.dom.classList.add('pm-md-focus');
+      this.langInput.focus();
+      this.langInput.select();
+    });
+
+    this.dom.append(this.titleBar, header, cmHost, footer, this.diagramPreview);
 
     this.cm = new CMView({
       parent: cmHost,
@@ -268,6 +284,9 @@ export class CodeBlockView implements NodeView {
       options
     );
     const start = options.start;
+    this.titleBar.textContent = options.title ?? '';
+    this.titleBar.hidden = !options.title;
+    this.dom.classList.toggle('pm-fences-titled', Boolean(options.title));
     this.dom.classList.toggle('pm-fences-numbered', show);
     this.cm.dispatch({
       effects: [

@@ -72,7 +72,8 @@
 | `start=N` | `showLineNumbers=N`과 같습니다 | ```` ```js start=100 ```` |
 | `linenums` | `showLineNumbers`의 별칭 | |
 | `noLineNumbers` / `nolinenums` | 이 블록의 줄 번호를 **끕니다** | ```` ```python noLineNumbers ```` |
-| 그 밖의 토큰 | 해석하지 않고 그대로 보존합니다 | `title="a.py"` |
+| `title="이름"` | 블록 위에 **제목 줄**을 붙입니다. 공백이 있으면 따옴표로 감싸세요. 제목 줄을 클릭하면 바로 고칠 수 있습니다 | ```` ```python title="fib.py" ```` |
+| 그 밖의 토큰 | 해석하지 않고 그대로 보존합니다 | `filename=a.py` |
 
 - 옵션 이름은 대소문자를 구분하지 않습니다 (`showlinenumbers`도 됩니다).
 - 옵션 순서는 상관없습니다.
@@ -107,6 +108,46 @@ export function clamp(value: number, min: number, max: number): number {
 셋째 줄
 ```
 
+### 예제: 제목 붙이기
+
+파일 이름 등을 `title="..."`로 적으면 블록 위에 제목 줄이 생깁니다. 제목 줄을 클릭하면 옵션 입력칸이 열려 바로 고칠 수 있습니다.
+
+입력:
+
+````markdown
+```python title="fib.py"
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+````
+
+결과:
+
+```python title="fib.py"
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+
+공백이 들어간 제목은 따옴표로 감싸고, 다른 옵션과 함께 써도 됩니다.
+
+입력:
+
+````markdown
+```typescript title="src/utils/math helpers.ts" showLineNumbers {2}
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+```
+````
+
+결과:
+
+```typescript title="src/utils/math helpers.ts" showLineNumbers {2}
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+```
+
 ---
 
 ## 4. 줄 강조 `{...}` 문법
@@ -139,13 +180,13 @@ export function clamp(value: number, min: number, max: number): number {
 
 ## 6. 내보내기와 호환성
 
-| 대상 | 줄 번호 | 줄 강조 |
-| :--- | :---: | :---: |
-| PDF / 인쇄 | ✅ 화면 그대로 | ✅ |
-| HTML 내보내기 | ✅ CSS로 표시(복사해도 번호는 안 딸려 옴) | ✅ |
-| 마크다운으로 복사 / 저장 | 옵션 문자열 그대로 | 옵션 문자열 그대로 |
-| GitHub·GitLab 등 | 무시됨 (언어 색상만 적용) | 무시됨 |
-| Docusaurus · rehype-pretty-code · Expressive Code | 대부분 같은 문법 지원 | 대부분 같은 문법 지원 |
+| 대상 | 줄 번호 | 줄 강조 | 제목 |
+| :--- | :---: | :---: | :---: |
+| PDF / 인쇄 | ✅ 화면 그대로 | ✅ | ✅ |
+| HTML 내보내기 | ✅ CSS로 표시(복사해도 번호는 안 딸려 옴) | ✅ | ✅ 블록 위 제목 |
+| 마크다운으로 복사 / 저장 | 옵션 문자열 그대로 | 옵션 문자열 그대로 | 옵션 문자열 그대로 |
+| GitHub·GitLab 등 | 무시됨 (언어 색상만 적용) | 무시됨 | 무시됨 |
+| Docusaurus · rehype-pretty-code · Expressive Code | 대부분 같은 문법 지원 | 대부분 같은 문법 지원 | 대부분 같은 문법 지원 |
 
 옵션은 info string의 언어 **뒤**에 붙기 때문에, 이 기능을 모르는 다른 마크다운 뷰어에서도 언어 인식이나 코드 내용이 깨지지 않습니다.
 

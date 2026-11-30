@@ -3034,6 +3034,7 @@ const EDITOR_ONLY_SELECTORS = [
   '.pm-html-block-header',
   '.pm-fences-header',
   '.pm-fences-footer',
+  '.pm-fences-title',
   '.pm-mathblock-editor',
   '.pm-inline-math-editor',
   '.pm-marker-widget',
@@ -3046,6 +3047,14 @@ function cleanExportFragment(root: HTMLElement): HTMLElement {
   root.querySelectorAll('.pm-fences').forEach((fence) => {
     const el = fence as HTMLElement;
     const lang = el.getAttribute('data-language') ?? '';
+    const title = parseCodeMeta(el.getAttribute('data-meta')).title;
+    if (title) {
+      // `title="fib.py"` → caption right above the block (survives 테마 스타일 없이 복사 as a <div>).
+      const caption = document.createElement('div');
+      caption.className = 'md-code-title';
+      caption.textContent = title;
+      el.before(caption);
+    }
     const preview = el.querySelector('.pm-diagram-preview');
     if (preview && preview.innerHTML.trim() && el.classList.contains('pm-diagram-block')) {
       const fig = document.createElement('figure');
