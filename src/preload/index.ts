@@ -3,7 +3,7 @@
  * settings (`conf.user.json`), Pandoc, and native menu IPC APIs to the renderer via `contextBridge`.
  */
 
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextMenuPayload, FileTreeNode, FolderSearchHit, PandocExportFormat } from '../main/index';
 import type { HelpGuideId } from '../shared/helpGuides';
 import type { AppSettings } from '../shared/settings';
@@ -135,7 +135,11 @@ export interface EditorAPI {
   onQueryClose: (cb: () => void) => void;
   onFileChangedOnDisk: (cb: (info: { filePath: string; deleted: boolean }) => void) => void;
   onFolderChangedOnDisk: (cb: (info: { rootPath: string }) => void) => void;
-  /** Fires when the UI language changes (Settings → language); returns an unsubscribe function. */
+  /**
+   * Absolute path of a file dropped onto the window ('' when it has none, e.g. an image dragged
+   * out of a web page). `File.path` no longer exists in Electron.
+   */
+  getPathForFile: (file: File) => string;
   /** Fired after the UI language changed; `locale` is the language the main process resolved ('ko' | 'en'). */
   onLocaleChanged: (cb: (locale?: string) => void) => () => void;
   // ---- Context menu (HTML menu drawn by the renderer) ----
@@ -276,8 +280,15 @@ const api: EditorAPI = {
   onFolderChangedOnDisk: (cb) => {
     ipcRenderer.on('folder:changedOnDisk', (_e, info: { rootPath: string }) => cb(info));
   },
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
+  },
   onLocaleChanged: (cb) => {
-    const listener = (): void => cb();
+    const listener = (_e: unknown, locale?: string): void => cb(locale);
     ipcRenderer.on('locale:changed', listener);
     return () => {
       ipcRenderer.removeListener('locale:changed', listener);

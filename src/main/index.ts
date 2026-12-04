@@ -38,6 +38,7 @@ protocol.registerSchemesAsPrivileged([
     }
   }
 ]);
+import { DOCUMENT_EXTS } from '../shared/fileView';
 import { getHelpGuide, HELP_GUIDE_ORDER, helpGuideCommandId, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
 import { getLocale, menuLabel, resolveLocale, setLocale, t, type Locale } from '../shared/i18n';
 import {
@@ -96,7 +97,7 @@ const windowActivePaths = new Map<number, string | null>();
 const helpWindows = new Map<HelpGuideId, BrowserWindow>();
 let cachedSettings: AppSettings = mergeAppSettings(DEFAULT_SETTINGS);
 
-const MARKDOWN_EXTS = new Set(['.md', '.markdown', '.txt', '.mdown', '.mkd']);
+const MARKDOWN_EXTS = DOCUMENT_EXTS;
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'dist', 'out', '.vite']);
 
 // ---------------------------------------------------------------------------
@@ -126,6 +127,21 @@ function isTrustedSender(evt: IpcMainInvokeEvent): boolean {
       url.protocol === 'file:' &&
       normalizeFsPath(fileURLToPath(url)) === normalizeFsPath(join(__dirname, '../renderer/index.html'))
     );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when `target` is `source` under a name that differs only in letter case, on a file
+ * system that treats both names as one file (Windows, default macOS). Such a rename must not
+ * be refused as "already exists".
+ */
+async function isCaseOnlyRename(source: string, target: string): Promise<boolean> {
+  if (source === target || source.toLowerCase() !== target.toLowerCase()) return false;
+  try {
+    const [a, b] = await Promise.all([stat(source, { bigint: true }), stat(target, { bigint: true })]);
+    return a.ino === b.ino && a.dev === b.dev;
   } catch {
     return false;
   }
@@ -1781,7 +1797,7 @@ async function openMarkdownDialog(
     properties: ['openFile'],
     ...(activePath ? { defaultPath: dirname(activePath) } : {}),
     filters: [
-      { name: t('filter.markdown'), extensions: ['md', 'markdown', 'mdown', 'mkd', 'txt'] },
+      { name: t('filter.markdown'), extensions: [...DOCUMENT_EXTS].map((ext) => ext.slice(1)) },
       { name: t('filter.allFiles'), extensions: ['*'] }
     ]
   });
@@ -2412,7 +2428,9 @@ handleIpc('file:rename', async (evt, payload: { filePath: string; newName: strin
   if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidFileName') };
   const finalName = extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
   const target = join(dirname(payload.filePath), finalName);
-  if (existsSync(target)) return { error: t('file.fileExists', { name: finalName }) };
+  if (existsSync(target) && !(await isCaseOnlyRename(payload.filePath, target))) {
+    return { error: t('file.fileExists', { name: finalName }) };
+  }
   try {
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
@@ -2636,7 +2654,9 @@ handleIpc('file:renamePath', async (evt, payload: { filePath: string; newName: s
   const finalName = isDir || extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
   const target = join(dirname(payload.filePath), finalName);
   if (resolve(target) === resolve(payload.filePath)) return { filePath: target };
-  if (existsSync(target)) return { error: t('file.nameExists', { name: finalName }) };
+  if (existsSync(target) && !(await isCaseOnlyRename(payload.filePath, target))) {
+    return { error: t('file.nameExists', { name: finalName }) };
+  }
   try {
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
@@ -2897,7 +2917,12 @@ handleIpc('settings:get', async () => {
 
 handleIpc('settings:save', async (evt, next: Partial<AppSettings>) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
-  return saveUserSettings(await confirmCommandSettings(win, { ...next }));
+  const saved = await saveUserSettings(await confirmCommandSettings(win, { ...next }));
+  // The window that saved applies the result itself; the others have to be told
+  for (const other of BrowserWindow.getAllWindows()) {
+    if (other !== win && !other.isDestroyed()) other.webContents.send('menu:settingsUpdated', saved);
+  }
+  return saved;
 });
 
 handleIpc('settings:openFile', async () => {

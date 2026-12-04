@@ -319,7 +319,13 @@ function openLinkEditorPopover(view: EditorView, from: number, to: number): void
   input.focus();
   input.select();
 
-  const cleanup = () => pop.remove();
+  // Closing by any route (apply, remove, Esc, outside click) also drops the outside-click listener
+  let onDocDown: ((e: MouseEvent) => void) | null = null;
+  const cleanup = () => {
+    pop.remove();
+    if (onDocDown) document.removeEventListener('mousedown', onDocDown);
+    onDocDown = null;
+  };
 
   const apply = () => {
     const href = input.value.trim();
@@ -350,11 +356,9 @@ function openLinkEditorPopover(view: EditorView, from: number, to: number): void
     }
   });
   setTimeout(() => {
-    const onDocDown = (e: MouseEvent) => {
-      if (!pop.contains(e.target as Node)) {
-        cleanup();
-        document.removeEventListener('mousedown', onDocDown);
-      }
+    if (!pop.isConnected) return;
+    onDocDown = (e: MouseEvent) => {
+      if (!pop.contains(e.target as Node)) cleanup();
     };
     document.addEventListener('mousedown', onDocDown);
   }, 0);
@@ -668,7 +672,7 @@ export function createMarkdownEditor(
       const imgFile = Array.from(files).find((f) => /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name));
       if (!imgFile) return false;
       event.preventDefault();
-      const filePath = (imgFile as File & { path?: string }).path;
+      const filePath = window.editorAPI?.getPathForFile?.(imgFile) ?? '';
       const dropPos = v.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? v.state.selection.from;
       v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(dropPos))));
       if (filePath) {

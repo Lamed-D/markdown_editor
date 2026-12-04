@@ -22,6 +22,7 @@ import type { FileTreeNode, FolderSearchHit, PandocExportFormat } from '../prelo
 import {
   FILE_SORT_MODES,
   flattenMarkdownFiles,
+  isDocumentFile,
   sortFileTree,
   type FileSortMode,
   type FileSortOptions,
@@ -1589,7 +1590,7 @@ function bootstrap(): void {
     if (window.editorAPI?.showAbout) {
       void window.editorAPI.showAbout();
     } else {
-      window.alert(t('app.about', { version: '0.1.9' }));
+      window.alert(t('app.about', { version: __APP_VERSION__ }));
     }
   });
 
@@ -2317,6 +2318,40 @@ function bootstrap(): void {
     window.location.replace(url.toString());
   };
   window.editorAPI?.onLocaleChanged?.((locale) => void reloadForLocale(isLocale(locale) ? locale : undefined));
+
+  // Dropping Markdown files anywhere on the window opens them in tabs. (Image files dropped on
+  // the document are inserted by the editor's own drop handler.)
+  const droppedDocumentPaths = (event: DragEvent): string[] => {
+    const getPath = window.editorAPI?.getPathForFile;
+    if (!getPath) return [];
+    return Array.from(event.dataTransfer?.files ?? [])
+      .map((file) => getPath(file))
+      .filter((filePath) => filePath && isDocumentFile(filePath));
+  };
+  window.addEventListener('dragover', (event) => {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  });
+  window.addEventListener(
+    'drop',
+    (event) => {
+      const paths = droppedDocumentPaths(event);
+      if (paths.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void (async () => {
+        for (const filePath of paths) {
+          const res = await window.editorAPI?.readFile?.(filePath);
+          if (!res) continue;
+          if ('error' in res) {
+            notify(t('dialog.reloadFailed'), t('dialog.cannotReadFile', { path: filePath }), res.error);
+            continue;
+          }
+          openInTab({ title: baseNameOf(filePath), filePath, content: res.content, encoding: res.encoding });
+        }
+      })();
+    },
+    true
+  );
 
   const runEditorAction = (action: EditorAction, arg?: unknown): string | null => {
     ensureRenderedView();

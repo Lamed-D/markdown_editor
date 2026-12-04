@@ -32,6 +32,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Files opened from folder search results or Quick Open now remember the detected encoding.
 
 ### Fixed
+- **Find and Replace pointed at the wrong text** in a paragraph that contains an image, inline math, a line break or a footnote reference: every match after one was highlighted, and replaced, one character too early per such item.
+- **Dropping an image file** onto the document stored the whole image inside the Markdown text as base64 instead of linking the file; the file path is used again.
+- **Dropping a Markdown or text file** onto the window opens it in a tab.
+- Renaming a file to the same name with different capitals (`notes.md` → `Notes.md`) was refused as "already exists" on Windows and macOS.
+- Settings saved in one window now reach the other open windows.
+- On Windows, changes inside `node_modules` and hidden folders refreshed the folder panel although they are not shown.
+- `.mkdn` files are recognized everywhere `.md` files are (folder panel, open dialog, command line).
+- The About text shown when the app runs without its main process had a fixed, outdated version number.
 - **New file** in the folder panel rejected nothing: a name containing `\`, `/` or `..` could create a file outside the folder. Such names are now refused. Creating a file whose name already exists opens it; if it could not be read it was replaced by an empty file, which no longer happens.
 - Folder search reads files with the same encoding detection as opening them (EUC-KR files were searched as garbage), and a slow regular expression can no longer freeze the app for more than a few seconds.
 

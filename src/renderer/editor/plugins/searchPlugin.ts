@@ -52,6 +52,22 @@ function buildPattern(opts: SearchOptions): RegExp | null {
   }
 }
 
+/** Stands in for an inline node without text, so string offsets equal document positions. */
+const INLINE_NODE_PLACEHOLDER = '\ufffc';
+
+/**
+ * Text of a textblock in which every inline node that is not text (image, inline math, hard
+ * break, footnote reference...) takes as many characters as it takes positions. `textContent`
+ * gives those nodes no characters at all, which shifted every match that came after one.
+ */
+function searchableText(block: DocNode): string {
+  let text = '';
+  block.forEach((child) => {
+    text += child.isText ? (child.text ?? '') : INLINE_NODE_PLACEHOLDER.repeat(child.nodeSize);
+  });
+  return text;
+}
+
 export function findMatchesInDoc(doc: DocNode, opts: SearchOptions): SearchMatch[] {
   const re = buildPattern(opts);
   if (!re) return [];
@@ -59,13 +75,18 @@ export function findMatchesInDoc(doc: DocNode, opts: SearchOptions): SearchMatch
   const matches: SearchMatch[] = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
-    const text = node.textContent;
+    const text = searchableText(node);
     if (!text) return false;
     re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
       if (m[0].length === 0) {
         re.lastIndex++;
+        continue;
+      }
+      // A match may not run through an inline node (replacing it would delete the node)
+      if (m[0].includes(INLINE_NODE_PLACEHOLDER)) {
+        re.lastIndex = m.index + 1;
         continue;
       }
       matches.push({

@@ -60,12 +60,6 @@ export function createImeGuardPlugin(): Plugin<ImeGuardState> {
       };
     },
     props: {
-      handleKeyDown(view, event) {
-        if (isImeKeyEvent(event) || isImeComposing(view.state, view)) {
-          return false;
-        }
-        return false;
-      },
       handleDOMEvents: {
         compositionstart(view) {
           if (!imeGuardKey.getState(view.state)?.composing) {

@@ -27,11 +27,8 @@ export function decodeTextBuffer(buf: Uint8Array, encoding?: string | null): { t
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), encoding: 'utf-8' };
   } catch {
-    try {
-      return { text: new TextDecoder('euc-kr').decode(buf), encoding: 'euc-kr' };
-    } catch {
-      return { text: new TextDecoder('utf-8').decode(buf), encoding: 'utf-8' };
-    }
+    // Not valid UTF-8. A non-fatal decoder never throws, so this is the last step.
+    return { text: new TextDecoder('euc-kr').decode(buf), encoding: 'euc-kr' };
   }
 }
 

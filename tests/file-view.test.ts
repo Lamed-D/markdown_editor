@@ -74,3 +74,19 @@ describe('Markdown-only folder-path file view helpers', () => {
     ]);
   });
 });
+
+describe('isDocumentFile', () => {
+  it('accepts Markdown and plain-text extensions in any case', async () => {
+    const { isDocumentFile } = await import('../src/shared/fileView');
+    for (const name of ['a.md', 'A.MD', 'notes.markdown', 'x.mkdn', 'C:\\docs\\read.me.txt', '/home/u/a.mdown']) {
+      expect(isDocumentFile(name)).toBe(true);
+    }
+  });
+
+  it('rejects other files, folders with dots, hidden files and names without an extension', async () => {
+    const { isDocumentFile } = await import('../src/shared/fileView');
+    for (const name of ['a.png', 'a.md.bak', 'README', 'C:\\my.md\\file', '/srv/site.md/index', '.md', '/home/u/.txt']) {
+      expect(isDocumentFile(name)).toBe(false);
+    }
+  });
+});

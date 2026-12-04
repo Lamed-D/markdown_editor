@@ -79,6 +79,17 @@ export type FileViewMode = 'list' | 'tree';
 
 export const STRICT_MARKDOWN_EXTS = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mkdn']);
 
+/** Everything the app opens as a document: Markdown plus plain text. */
+export const DOCUMENT_EXTS = new Set([...STRICT_MARKDOWN_EXTS, '.txt']);
+
+/** True for any file the app opens as a document (Markdown or plain text). */
+export function isDocumentFile(filePath: string): boolean {
+  const nameStart = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) + 1;
+  const dot = filePath.lastIndexOf('.');
+  // A leading dot is a hidden file's name, not an extension
+  return dot > nameStart && DOCUMENT_EXTS.has(filePath.slice(dot).toLowerCase());
+}
+
 /** Normalize path separators to forward slashes and strip trailing slash (except root '/'). */
 export function normalizeSlashes(rawPath: string): string {
   const replaced = rawPath.replace(/\\/g, '/');
