@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.12] - 2026-12-04
 
 ### Security
 - HTML written inside a document is now cleaned with **DOMPurify** on a parsed DOM. The earlier pattern-based filter let some event handlers and `javascript:` links through (for example `<img/src=x/onerror=…>`), which could run script in the app window just by opening a file. `<style>`, `<link>`, `<form>` and `<iframe srcdoc>` are no longer rendered; an `<iframe>` must point to an http(s) page and always runs sandboxed.
