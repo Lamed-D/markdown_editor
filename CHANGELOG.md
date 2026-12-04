@@ -3,6 +3,23 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- HTML written inside a document is now cleaned with **DOMPurify** on a parsed DOM. The earlier pattern-based filter let some event handlers and `javascript:` links through (for example `<img/src=x/onerror=…>`), which could run script in the app window just by opening a file. `<style>`, `<link>`, `<form>` and `<iframe srcdoc>` are no longer rendered; an `<iframe>` must point to an http(s) page and always runs sandboxed.
+- The app window now has a **Content Security Policy** (only the app's own scripts run) and the renderer runs in the Chromium **sandbox**.
+- `mdlocal://` (how local images are shown) serves image files only. It could be used to read any local file.
+- Links with a script address such as `[x](javascript:…)` are shown but no longer carry a live address.
+- Mermaid diagrams render with `securityLevel: 'strict'` (no click handlers or raw HTML in labels).
+- The main process accepts requests only from the app's own page, not from embedded frames.
+- Saving to a file this window never opened or chose asks for confirmation first. Changing the **image upload command** or the **Pandoc path** asks for confirmation in a native dialog.
+- Image upload: only image files are passed to the upload command, and a file name that could break out of the command line is uploaded from a plainly named temporary copy.
+- Web content in embedded frames can no longer request camera, microphone, location or notification permissions.
+
+### Fixed
+- **New file** in the folder panel rejected nothing: a name containing `\`, `/` or `..` could create a file outside the folder. Such names are now refused. Creating a file whose name already exists opens it; if it could not be read it was replaced by an empty file, which no longer happens.
+- Folder search reads files with the same encoding detection as opening them (EUC-KR files were searched as garbage), and a slow regular expression can no longer freeze the app for more than a few seconds.
+
 ## [0.1.11] - 2026-11-30
 
 ### Code block titles

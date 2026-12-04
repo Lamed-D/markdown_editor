@@ -1408,10 +1408,19 @@ function bootstrap(): void {
     const name = res?.name.trim();
     if (!name) return;
     const created = await window.editorAPI.createFolderFile(dir, name);
+    if ('error' in created) {
+      notify(t('dialog.newFile'), created.error);
+      return;
+    }
     if (currentFolderRoot) currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
     collapsedDirs.delete(dir);
     renderFileTree();
-    openInTab({ title: baseNameOf(created.filePath), filePath: created.filePath, content: created.content });
+    openInTab({
+      title: baseNameOf(created.filePath),
+      filePath: created.filePath,
+      content: created.content,
+      encoding: created.encoding
+    });
   };
   document.getElementById('btn-tree-new-file')?.addEventListener('click', async () => {
     if (!currentFolderRoot || !window.editorAPI?.createFolderFile) {
@@ -1427,9 +1436,18 @@ function bootstrap(): void {
     const name = res?.name.trim();
     if (!name) return;
     const created = await window.editorAPI.createFolderFile(currentFolderRoot, name);
+    if ('error' in created) {
+      notify(t('dialog.newFile'), created.error);
+      return;
+    }
     currentTree = await window.editorAPI.refreshFolder(currentFolderRoot);
     renderFileTree();
-    openInTab({ title: baseNameOf(created.filePath), filePath: created.filePath, content: created.content });
+    openInTab({
+      title: baseNameOf(created.filePath),
+      filePath: created.filePath,
+      content: created.content,
+      encoding: created.encoding
+    });
   });
 
   // Sidebar search

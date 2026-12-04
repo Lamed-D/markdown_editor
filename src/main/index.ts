@@ -5,13 +5,26 @@
  * and Help Guide windows.
  */
 
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ClipboardItem,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  protocol,
+  session,
+  shell,
+  type IpcMainInvokeEvent
+} from 'electron';
 import { exec, execFile } from 'child_process';
 import { existsSync, watch, type FSWatcher } from 'fs';
 import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { promisify } from 'util';
 
 protocol.registerSchemesAsPrivileged([
@@ -21,8 +34,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
-      corsEnabled: true,
-      bypassCSP: true
+      corsEnabled: true
     }
   }
 ]);
@@ -75,6 +87,125 @@ let cachedSettings: AppSettings = mergeAppSettings(DEFAULT_SETTINGS);
 
 const MARKDOWN_EXTS = new Set(['.md', '.markdown', '.txt', '.mdown', '.mkd']);
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'dist', 'out', '.vite']);
+
+// ---------------------------------------------------------------------------
+// IPC trust boundary
+// ---------------------------------------------------------------------------
+// Documents are untrusted input. Only the app's own page, in the top frame, may talk to the
+// main process; an embedded frame or a window navigated elsewhere gets nothing.
+
+function normalizeFsPath(p: string): string {
+  const full = resolve(p);
+  return process.platform === 'win32' ? full.toLowerCase() : full;
+}
+
+function isInsideDir(childPath: string, dirPath: string): boolean {
+  const rel = relative(normalizeFsPath(dirPath), normalizeFsPath(childPath));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function isTrustedSender(evt: IpcMainInvokeEvent): boolean {
+  const frame = evt.senderFrame;
+  if (!frame || frame !== evt.sender.mainFrame) return false;
+  try {
+    const url = new URL(frame.url);
+    const devUrl = process.env['ELECTRON_RENDERER_URL'];
+    if (devUrl) return url.origin === new URL(devUrl).origin;
+    return (
+      url.protocol === 'file:' &&
+      normalizeFsPath(fileURLToPath(url)) === normalizeFsPath(join(__dirname, '../renderer/index.html'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** `ipcMain.handle` that rejects calls from anything but the app's own top-level page. */
+function handleIpc(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+  ipcMain.handle(channel, (evt, ...args) => {
+    if (!isTrustedSender(evt)) throw new Error(`Blocked IPC "${channel}" from an untrusted frame`);
+    return listener(evt, ...args);
+  });
+}
+
+// Paths a window may write without asking: files the user picked in a dialog or opened from
+// the OS, recent files, and anything inside a folder the user opened. Everything else needs a
+// native confirmation, so page content can never write to a path the user has not seen.
+const windowWriteGrants = new Map<number, Set<string>>();
+const windowFolderGrants = new Map<number, Set<string>>();
+
+function grantWritePath(win: BrowserWindow | null | undefined, filePath: string): void {
+  if (!win) return;
+  const set = windowWriteGrants.get(win.id) ?? new Set<string>();
+  set.add(normalizeFsPath(filePath));
+  windowWriteGrants.set(win.id, set);
+}
+
+function grantFolder(win: BrowserWindow | null | undefined, dirPath: string): void {
+  if (!win) return;
+  const set = windowFolderGrants.get(win.id) ?? new Set<string>();
+  set.add(normalizeFsPath(dirPath));
+  windowFolderGrants.set(win.id, set);
+}
+
+function isKnownFolder(win: BrowserWindow, dirPath: string): boolean {
+  const key = normalizeFsPath(dirPath);
+  if (windowFolderGrants.get(win.id)?.has(key)) return true;
+  return recentFolders.some((root) => normalizeFsPath(root) === key);
+}
+
+function mayWriteWithoutAsking(win: BrowserWindow, filePath: string): boolean {
+  const key = normalizeFsPath(filePath);
+  if (windowWriteGrants.get(win.id)?.has(key)) return true;
+  if (recentFiles.some((p) => normalizeFsPath(p) === key)) return true;
+  for (const root of windowFolderGrants.get(win.id) ?? []) {
+    if (isInsideDir(key, root)) return true;
+  }
+  return recentFolders.some((root) => isInsideDir(key, root));
+}
+
+async function confirmUnknownWrite(win: BrowserWindow, filePath: string): Promise<boolean> {
+  const res = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: t('file.confirmWriteTitle'),
+    message: t('file.confirmWrite', { path: filePath }),
+    detail: t('file.confirmWriteDetail'),
+    buttons: [t('file.confirmWriteSave'), t('dialog.cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  });
+  return res.response === 0;
+}
+
+/** Settings that name a program to run: a change must be confirmed in a native dialog. */
+const COMMAND_SETTING_KEYS = ['imageUploadCommand', 'pandocPath'] as const;
+
+async function confirmCommandSettings(
+  win: BrowserWindow | null,
+  next: Partial<AppSettings>
+): Promise<Partial<AppSettings>> {
+  const changed = COMMAND_SETTING_KEYS.filter((key) => {
+    const value = next[key];
+    return typeof value === 'string' && value.trim() !== '' && value.trim() !== cachedSettings[key].trim();
+  });
+  if (changed.length === 0) return next;
+  const options = {
+    type: 'warning' as const,
+    title: t('settings.confirmCommandTitle'),
+    message: t('settings.confirmCommand'),
+    detail: changed.map((key) => `${key}: ${String(next[key]).trim()}`).join('\n'),
+    buttons: [t('settings.confirmCommandAllow'), t('dialog.cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  };
+  const res = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+  if (res.response === 0) return next;
+  const kept = { ...next };
+  for (const key of changed) delete kept[key];
+  return kept;
+}
 
 function getSettingsPath(): string {
   return join(app.getPath('userData'), 'conf.user.json');
@@ -265,7 +396,7 @@ function createWindow(
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: true
     }
   });
@@ -322,6 +453,8 @@ function createWindow(
   win.on('closed', () => {
     windowActivePaths.delete(win.id);
     windowUiStates.delete(win.id);
+    windowWriteGrants.delete(win.id);
+    windowFolderGrants.delete(win.id);
     closeAllowed.delete(win.id);
     rendererReady.delete(win.id);
     disposeWindowWatchers(win.id);
@@ -612,6 +745,7 @@ async function openPathInWindow(win: BrowserWindow | null, filePath: string, enc
   try {
     const { text, encoding: used } = await readTextFile(filePath, encoding);
     windowActivePaths.set(win.id, filePath);
+    grantWritePath(win, filePath);
     noteRecentFile(filePath);
     win.webContents.send('menu:opened', { filePath, content: text, encoding: used });
   } catch (err) {
@@ -1543,7 +1677,7 @@ function buildMenu(): void {
   }
 }
 
-ipcMain.handle('shortcuts:list', async () => shortcutCatalog);
+handleIpc('shortcuts:list', async () => shortcutCatalog);
 
 async function openMarkdownDialog(
   targetWin: BrowserWindow | null
@@ -1562,6 +1696,7 @@ async function openMarkdownDialog(
   const filePath = result.filePaths[0];
   const { text, encoding } = await readTextFile(filePath);
   windowActivePaths.set(targetWin.id, filePath);
+  grantWritePath(targetWin, filePath);
   targetWin.setTitle(windowTitle(basename(filePath)));
   noteRecentFile(filePath);
   return { filePath, content: text, encoding };
@@ -1575,6 +1710,7 @@ async function openFolderDialog(targetWin: BrowserWindow | null): Promise<{ root
   if (result.canceled || result.filePaths.length === 0) return null;
   const rootPath = result.filePaths[0];
   const tree = await scanDirectoryTree(rootPath);
+  grantFolder(targetWin, rootPath);
   noteRecentFolder(rootPath);
   return { rootPath, tree };
 }
@@ -1610,7 +1746,7 @@ function noteRecentFolder(dirPath: string): void {
   })();
 }
 
-ipcMain.handle('folders:recent', async () => {
+handleIpc('folders:recent', async () => {
   const alive: string[] = [];
   for (const p of recentFolders) {
     if (existsSync(p)) alive.push(p);
@@ -1618,10 +1754,20 @@ ipcMain.handle('folders:recent', async () => {
   return alive;
 });
 
-ipcMain.handle('folders:openPath', async (_evt, dirPath: string) => {
+handleIpc('folders:openPath', async (evt, dirPath: string) => {
   if (typeof dirPath !== 'string' || !existsSync(dirPath)) return null;
+  const win = BrowserWindow.fromWebContents(evt.sender);
   const tree = await scanDirectoryTree(dirPath);
-  noteRecentFolder(dirPath);
+  // The path comes from the page. Only a folder the user already chose (a recent folder, or
+  // the folder of a file this window may write) becomes a recent, write-trusted folder.
+  const known =
+    !!win &&
+    (isKnownFolder(win, dirPath) ||
+      [...(windowWriteGrants.get(win.id) ?? [])].some((p) => dirname(p) === normalizeFsPath(dirPath)));
+  if (known) {
+    grantFolder(win, dirPath);
+    noteRecentFolder(dirPath);
+  }
   return { rootPath: dirPath, tree };
 });
 
@@ -1693,17 +1839,20 @@ async function importDocumentWithPandoc(
   }
 }
 
-ipcMain.handle('file:open', async (evt) => {
+handleIpc('file:open', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   return openMarkdownDialog(win);
 });
 
-ipcMain.handle(
+handleIpc(
   'file:save',
   async (evt, payload: { content: string; filePath?: string | null; saveAs?: boolean }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     if (!win) return null;
     let targetPath = payload.saveAs ? null : (payload.filePath ?? null);
+    if (targetPath && !mayWriteWithoutAsking(win, targetPath)) {
+      if (!(await confirmUnknownWrite(win, targetPath))) return null;
+    }
     if (!targetPath) {
       const result = await dialog.showSaveDialog(win, {
         defaultPath: payload.filePath ?? `${t('file.untitled')}.md`,
@@ -1719,6 +1868,7 @@ ipcMain.handle(
     markSelfWrite(targetPath);
     await writeFile(targetPath, outContent, 'utf8');
     markSelfWrite(targetPath);
+    grantWritePath(win, targetPath);
     windowActivePaths.set(win.id, targetPath);
     win.setTitle(windowTitle(basename(targetPath)));
     noteRecentFile(targetPath);
@@ -1726,7 +1876,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('file:setWindowContext', async (evt, payload: { title: string; filePath: string | null }) => {
+handleIpc('file:setWindowContext', async (evt, payload: { title: string; filePath: string | null }) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (!win) return;
   const prev = windowActivePaths.get(win.id) ?? null;
@@ -1735,7 +1885,7 @@ ipcMain.handle('file:setWindowContext', async (evt, payload: { title: string; fi
   if (payload.filePath && payload.filePath !== prev) noteRecentFile(payload.filePath);
 });
 
-ipcMain.handle('file:pickImage', async (evt) => {
+handleIpc('file:pickImage', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
   const result = await dialog.showOpenDialog(win, {
@@ -1746,7 +1896,7 @@ ipcMain.handle('file:pickImage', async (evt) => {
   return result.filePaths[0];
 });
 
-ipcMain.handle(
+handleIpc(
   'file:resolveImageSrc',
   async (evt, rawSrc: string, rootUrl?: string | null, baseFilePath?: string | null) => {
     if (!rawSrc) return '';
@@ -1784,7 +1934,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle(
+handleIpc(
   'image:copyToFolder',
   async (
     evt,
@@ -1830,7 +1980,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle(
+handleIpc(
   'image:upload',
   async (evt, payload: { src?: string; dataUrl?: string; fileName?: string }) => {
     const cmdTemplate = cachedSettings.imageUploadCommand.trim();
@@ -1854,6 +2004,17 @@ ipcMain.handle(
       } else if (payload.src) {
         if (/^https?:/i.test(payload.src)) return { url: payload.src };
         targetFile = isAbsolute(payload.src) ? payload.src : resolve(baseDir, payload.src);
+        // Only images leave the machine, whatever path the page asked for
+        const ext = extname(targetFile).toLowerCase();
+        if (!LOCAL_IMAGE_MIME[ext]) return { error: t('image.invalidData') };
+        // The path is quoted into a shell command. A name that could break out of the quotes
+        // (or expand a variable) is uploaded from a plainly named temporary copy instead.
+        if (/["`$%\r\n]/.test(targetFile) || (process.platform !== 'win32' && targetFile.includes('\\'))) {
+          const safeCopy = join(tmpdir(), `md-upload-${Date.now()}${ext}`);
+          await copyFile(targetFile, safeCopy);
+          targetFile = safeCopy;
+          tempCreated = true;
+        }
       } else {
         return { error: t('image.nothingToUpload') };
       }
@@ -1910,7 +2071,7 @@ function imageFilters(): Electron.FileFilter[] {
   return [{ name: t('filter.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
 }
 
-ipcMain.handle('image:moveTo', async (evt, rawSrc: string) => {
+handleIpc('image:moveTo', async (evt, rawSrc: string) => {
   if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return { error: t('image.webCannotMove') };
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const { absPath, baseDir, activeFile } = resolveDocImagePath(evt, rawSrc);
@@ -1935,7 +2096,7 @@ ipcMain.handle('image:moveTo', async (evt, rawSrc: string) => {
   }
 });
 
-ipcMain.handle('image:saveAs', async (evt, rawSrc: string) => {
+handleIpc('image:saveAs', async (evt, rawSrc: string) => {
   if (!rawSrc) return null;
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const isWeb = /^https?:/i.test(rawSrc);
@@ -2006,7 +2167,7 @@ async function renderSvgToImage(payload: GraphicPayload, scale = 2): Promise<Ele
   }
 }
 
-ipcMain.handle('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
+handleIpc('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
   try {
     const img = await renderSvgToImage(payload);
     if (img.isEmpty()) return { error: t('image.renderFailed') };
@@ -2017,7 +2178,7 @@ ipcMain.handle('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
   }
 });
 
-ipcMain.handle('graphic:saveAs', async (evt, payload: GraphicPayload) => {
+handleIpc('graphic:saveAs', async (evt, payload: GraphicPayload) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const opts: Electron.SaveDialogOptions = {
     title: t('file.saveAsTitle'),
@@ -2043,7 +2204,7 @@ ipcMain.handle('graphic:saveAs', async (evt, payload: GraphicPayload) => {
   }
 });
 
-ipcMain.handle('image:reveal', async (evt, rawSrc: string) => {
+handleIpc('image:reveal', async (evt, rawSrc: string) => {
   if (!rawSrc || /^(https?:|data:)/i.test(rawSrc)) return;
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
@@ -2052,22 +2213,22 @@ ipcMain.handle('image:reveal', async (evt, rawSrc: string) => {
   shell.showItemInFolder(absPath);
 });
 
-ipcMain.handle('folder:open', async (evt) => {
+handleIpc('folder:open', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   return openFolderDialog(win);
 });
 
-ipcMain.handle('folder:refresh', async (_evt, rootPath: string) => {
+handleIpc('folder:refresh', async (_evt, rootPath: string) => {
   return scanDirectoryTree(rootPath);
 });
 
-ipcMain.handle('folder:listFiles', async (_evt, rootPath: string) => {
+handleIpc('folder:listFiles', async (_evt, rootPath: string) => {
   const files: string[] = [];
   await collectMarkdownFiles(rootPath, files);
   return files;
 });
 
-ipcMain.handle('folder:readFile', async (evt, filePath: string) => {
+handleIpc('folder:readFile', async (evt, filePath: string) => {
   const { text, encoding } = await readTextFile(filePath);
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (win) {
@@ -2078,7 +2239,7 @@ ipcMain.handle('folder:readFile', async (evt, filePath: string) => {
 
 // ---- File operations added for extended (File menu) ----
 
-ipcMain.handle('file:read', async (_evt, payload: { filePath: string; encoding?: string | null }) => {
+handleIpc('file:read', async (_evt, payload: { filePath: string; encoding?: string | null }) => {
   try {
     const { text, encoding } = await readTextFile(payload.filePath, payload.encoding);
     return { filePath: payload.filePath, content: text, encoding };
@@ -2087,7 +2248,7 @@ ipcMain.handle('file:read', async (_evt, payload: { filePath: string; encoding?:
   }
 });
 
-ipcMain.handle('file:rename', async (evt, payload: { filePath: string; newName: string }) => {
+handleIpc('file:rename', async (evt, payload: { filePath: string; newName: string }) => {
   const newName = payload.newName.trim();
   if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidFileName') };
   const finalName = extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
@@ -2106,7 +2267,7 @@ ipcMain.handle('file:rename', async (evt, payload: { filePath: string; newName: 
   }
 });
 
-ipcMain.handle('file:moveTo', async (evt, payload: { filePath: string }) => {
+handleIpc('file:moveTo', async (evt, payload: { filePath: string }) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
@@ -2125,6 +2286,7 @@ ipcMain.handle('file:moveTo', async (evt, payload: { filePath: string }) => {
       await unlink(payload.filePath);
     }
     windowActivePaths.set(win.id, res.filePath);
+    grantWritePath(win, res.filePath);
     noteRecentFile(res.filePath);
     return { filePath: res.filePath };
   } catch (err) {
@@ -2132,7 +2294,7 @@ ipcMain.handle('file:moveTo', async (evt, payload: { filePath: string }) => {
   }
 });
 
-ipcMain.handle('file:stat', async (_evt, filePath: string) => {
+handleIpc('file:stat', async (_evt, filePath: string) => {
   try {
     const st = await stat(filePath);
     return { size: st.size, created: st.birthtimeMs, modified: st.mtimeMs };
@@ -2141,23 +2303,23 @@ ipcMain.handle('file:stat', async (_evt, filePath: string) => {
   }
 });
 
-ipcMain.handle('files:watch', async (evt, paths: string[]) => {
+handleIpc('files:watch', async (evt, paths: string[]) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (win && Array.isArray(paths)) setWatchedFiles(win, paths.filter((p) => typeof p === 'string'));
 });
 
-ipcMain.handle('folder:watch', async (evt, rootPath: string | null) => {
+handleIpc('folder:watch', async (evt, rootPath: string | null) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (win) setWatchedFolder(win, typeof rootPath === 'string' && rootPath ? rootPath : null);
 });
 
-ipcMain.handle('clipboard:write', async (_evt, payload: { text?: string }) => {
+handleIpc('clipboard:write', async (_evt, payload: { text?: string }) => {
   clipboard.writeText(payload.text ?? '');
 });
 
-ipcMain.handle('clipboard:readText', async () => clipboard.readText());
+handleIpc('clipboard:readText', async () => clipboard.readText());
 
-ipcMain.handle(
+handleIpc(
   'dialog:message',
   async (evt, payload: { title: string; message: string; detail?: string; type?: 'info' | 'warning' }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
@@ -2173,7 +2335,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('state:sync', async (evt, partial: Partial<WindowUiState>) => {
+handleIpc('state:sync', async (evt, partial: Partial<WindowUiState>) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (!win) return;
   const prev = getUiState(win);
@@ -2187,12 +2349,12 @@ ipcMain.handle('state:sync', async (evt, partial: Partial<WindowUiState>) => {
   if (JSON.stringify(prev) !== JSON.stringify(next) && BrowserWindow.getFocusedWindow() === win) buildMenu();
 });
 
-ipcMain.handle('app:rendererReady', async (evt) => {
+handleIpc('app:rendererReady', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (win) rendererReady.add(win.id);
 });
 
-ipcMain.handle('app:askUnsaved', async (evt, names: string[]) => {
+handleIpc('app:askUnsaved', async (evt, names: string[]) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   const opts: Electron.MessageBoxOptions = {
     type: 'warning',
@@ -2211,28 +2373,28 @@ ipcMain.handle('app:askUnsaved', async (evt, names: string[]) => {
   return (['save', 'discard', 'cancel'] as const)[res.response] ?? 'cancel';
 });
 
-ipcMain.handle('app:closeConfirmed', async (evt) => {
+handleIpc('app:closeConfirmed', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (!win) return;
   closeAllowed.add(win.id);
   win.close();
 });
 
-ipcMain.handle('app:closeCancelled', async () => {
+handleIpc('app:closeCancelled', async () => {
   isQuitting = false;
 });
 
-ipcMain.handle('app:newWindow', async () => {
+handleIpc('app:newWindow', async () => {
   createWindow(undefined, { blank: true });
 });
 
-ipcMain.handle('window:openFile', async (_evt, filePath: string) => {
+handleIpc('window:openFile', async (_evt, filePath: string) => {
   if (typeof filePath === 'string' && existsSync(filePath)) createWindow(undefined, { filePath });
 });
 
 // ---- Context menu support (HTML menu in the renderer) ----
 
-ipcMain.handle('edit:native', async (evt, cmd: string) => {
+handleIpc('edit:native', async (evt, cmd: string) => {
   const wc = evt.sender;
   switch (cmd) {
     case 'cut':
@@ -2253,19 +2415,19 @@ ipcMain.handle('edit:native', async (evt, cmd: string) => {
   }
 });
 
-ipcMain.handle('spell:replace', async (evt, word: string) => {
+handleIpc('spell:replace', async (evt, word: string) => {
   if (typeof word === 'string') evt.sender.replaceMisspelling(word);
 });
 
-ipcMain.handle('spell:addWord', async (evt, word: string) => {
+handleIpc('spell:addWord', async (evt, word: string) => {
   if (typeof word === 'string' && word) evt.sender.session.addWordToSpellCheckerDictionary(word);
 });
 
-ipcMain.handle('image:copyAt', async (evt, payload: { x: number; y: number }) => {
+handleIpc('image:copyAt', async (evt, payload: { x: number; y: number }) => {
   evt.sender.copyImageAt(Math.round(payload.x), Math.round(payload.y));
 });
 
-ipcMain.handle('fs:trash', async (evt, targetPath: string) => {
+handleIpc('fs:trash', async (evt, targetPath: string) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const name = basename(targetPath);
   const opts: Electron.MessageBoxOptions = {
@@ -2288,7 +2450,7 @@ ipcMain.handle('fs:trash', async (evt, targetPath: string) => {
   }
 });
 
-ipcMain.handle('folder:createDir', async (_evt, payload: { parentPath: string; name: string }) => {
+handleIpc('folder:createDir', async (_evt, payload: { parentPath: string; name: string }) => {
   const name = payload.name.trim();
   if (!name || /[\\/:*?"<>|]/.test(name)) return { error: t('file.invalidFolderName') };
   const target = join(payload.parentPath, name);
@@ -2301,7 +2463,7 @@ ipcMain.handle('folder:createDir', async (_evt, payload: { parentPath: string; n
   }
 });
 
-ipcMain.handle('file:renamePath', async (evt, payload: { filePath: string; newName: string }) => {
+handleIpc('file:renamePath', async (evt, payload: { filePath: string; newName: string }) => {
   const newName = payload.newName.trim();
   if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidName') };
   let isDir = false;
@@ -2326,7 +2488,7 @@ ipcMain.handle('file:renamePath', async (evt, payload: { filePath: string; newNa
   }
 });
 
-ipcMain.handle('file:duplicatePath', async (_evt, filePath: string) => {
+handleIpc('file:duplicatePath', async (_evt, filePath: string) => {
   const ext = extname(filePath);
   const stem = basename(filePath, ext);
   const dir = dirname(filePath);
@@ -2340,9 +2502,9 @@ ipcMain.handle('file:duplicatePath', async (_evt, filePath: string) => {
   }
 });
 
-ipcMain.handle('themes:list', async () => refreshUserThemes());
+handleIpc('themes:list', async () => refreshUserThemes());
 
-ipcMain.handle('themes:read', async (_evt, name: string) => {
+handleIpc('themes:read', async (_evt, name: string) => {
   if (typeof name !== 'string' || !isSafeThemeName(name)) return null;
   try {
     return await readFile(join(getThemesDir(), `${name}.css`), 'utf8');
@@ -2351,21 +2513,33 @@ ipcMain.handle('themes:read', async (_evt, name: string) => {
   }
 });
 
-ipcMain.handle('folder:createFile', async (_evt, payload: { dirPath: string; fileName: string }) => {
+handleIpc('folder:createFile', async (evt, payload: { dirPath: string; fileName: string }) => {
   const safeName = payload.fileName.trim() || `${t('file.newDocument')}.md`;
+  if (/[\\/:*?"<>|]/.test(safeName) || safeName === '.' || safeName === '..') {
+    return { error: t('file.invalidFileName') };
+  }
   const finalName = extname(safeName) ? safeName : `${safeName}.md`;
   const target = join(payload.dirPath, finalName);
+  const win = BrowserWindow.fromWebContents(evt.sender);
   try {
-    await stat(target);
-    const existing = await readFile(target, 'utf8');
-    return { filePath: target, content: existing };
-  } catch {
-    await writeFile(target, '', 'utf8');
+    // 'wx' never truncates: an existing file is opened as it is, not replaced by an empty one
+    await writeFile(target, '', { encoding: 'utf8', flag: 'wx' });
+    grantWritePath(win, target);
     return { filePath: target, content: '' };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  try {
+    const { text, encoding } = await readTextFile(target);
+    return { filePath: target, content: text, encoding };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
   }
 });
 
-ipcMain.handle(
+handleIpc(
   'folder:search',
   async (_evt, payload: { rootPath: string; query: string; caseSensitive?: boolean; regex?: boolean }) => {
     if (!payload.query) return [] as FolderSearchHit[];
@@ -2380,14 +2554,19 @@ ipcMain.handle(
       return [];
     }
 
+    // A user regex runs on the main thread: bound the input per line and the total time so a
+    // slow pattern cannot freeze the app for long.
+    const MAX_LINE = 2000;
+    const deadline = Date.now() + 4000;
     const hits: FolderSearchHit[] = [];
     for (const filePath of files) {
-      if (hits.length >= 120) break;
+      if (hits.length >= 120 || Date.now() > deadline) break;
       try {
-        const content = await readFile(filePath, 'utf8');
+        const { text: content } = await readTextFile(filePath);
         const lines = content.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
-          if (pattern.test(lines[i])) {
+          if (Date.now() > deadline) break;
+          if (pattern.test(lines[i].length > MAX_LINE ? lines[i].slice(0, MAX_LINE) : lines[i])) {
             hits.push({
               filePath,
               fileName: basename(filePath),
@@ -2405,7 +2584,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('folder:reveal', async (_evt, targetPath: string) => {
+handleIpc('folder:reveal', async (_evt, targetPath: string) => {
   shell.showItemInFolder(targetPath);
 });
 
@@ -2438,7 +2617,7 @@ async function inlineLocalImages(html: string): Promise<string> {
   return out;
 }
 
-ipcMain.handle('export:html', async (evt, payload: { title: string; html: string }) => {
+handleIpc('export:html', async (evt, payload: { title: string; html: string }) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
   const activeFile = windowActivePaths.get(win.id);
@@ -2452,7 +2631,7 @@ ipcMain.handle('export:html', async (evt, payload: { title: string; html: string
   return { filePath: result.filePath };
 });
 
-ipcMain.handle('export:pdf', async (evt, payload: { title: string }) => {
+handleIpc('export:pdf', async (evt, payload: { title: string }) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
   const result = await dialog.showSaveDialog(win, {
@@ -2483,7 +2662,7 @@ const PANDOC_FORMATS: Record<PandocExportFormat, { ext: string; target: string }
   mediawiki: { ext: 'wiki', target: 'mediawiki' }
 };
 
-ipcMain.handle('pandoc:check', async () => {
+handleIpc('pandoc:check', async () => {
   try {
     const { stdout } = await execFileAsync(getPandocCommand(), ['--version']);
     const firstLine = stdout.split(/\r?\n/)[0] ?? 'pandoc';
@@ -2493,7 +2672,7 @@ ipcMain.handle('pandoc:check', async () => {
   }
 });
 
-ipcMain.handle(
+handleIpc(
   'export:pandoc',
   async (evt, payload: { title: string; markdown: string; format: PandocExportFormat }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
@@ -2545,20 +2724,21 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('import:pandoc', async (evt) => {
+handleIpc('import:pandoc', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   return importDocumentWithPandoc(win);
 });
 
-ipcMain.handle('settings:get', async () => {
+handleIpc('settings:get', async () => {
   return cachedSettings;
 });
 
-ipcMain.handle('settings:save', async (_evt, next: Partial<AppSettings>) => {
-  return saveUserSettings(next);
+handleIpc('settings:save', async (evt, next: Partial<AppSettings>) => {
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  return saveUserSettings(await confirmCommandSettings(win, { ...next }));
 });
 
-ipcMain.handle('settings:openFile', async () => {
+handleIpc('settings:openFile', async () => {
   const settingsPath = getSettingsPath();
   try {
     await stat(settingsPath);
@@ -2570,13 +2750,13 @@ ipcMain.handle('settings:openFile', async () => {
   return settingsPath;
 });
 
-ipcMain.handle('help:openGuide', async (_evt, guideId: string) => {
+handleIpc('help:openGuide', async (_evt, guideId: string) => {
   if (isHelpGuideId(guideId)) {
     openHelpGuideWindow(guideId);
   }
 });
 
-ipcMain.handle('help:showAbout', async () => {
+handleIpc('help:showAbout', async () => {
   showAboutDialog();
 });
 
@@ -2599,18 +2779,28 @@ app.whenReady().then(async () => {
       const targetPath = url.searchParams.get('path') ?? '';
       if (!targetPath) return new Response('Missing path', { status: 400 });
       const ext = extname(targetPath).toLowerCase();
+      // Images only: this scheme must never become a way to read arbitrary local files
       const mime = LOCAL_IMAGE_MIME[ext];
-      if (mime) {
-        const bytes = await readFile(targetPath);
-        return new Response(new Uint8Array(bytes), {
-          status: 200,
-          headers: { 'content-type': mime }
-        });
-      }
-      return net.fetch(pathToFileURL(targetPath).toString());
+      if (!mime || !isAbsolute(targetPath)) return new Response('Forbidden', { status: 403 });
+      const bytes = await readFile(targetPath);
+      return new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: {
+          'content-type': mime,
+          'x-content-type-options': 'nosniff',
+          // An SVG opened as a document (not as an <img>) must not run script
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        }
+      });
     } catch {
       return new Response('Invalid local asset', { status: 404 });
     }
+  });
+  // Documents can embed remote frames; nothing in them gets camera, location, notifications...
+  const PAGE_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const fromApp = details.isMainFrame || permission === 'fullscreen';
+    callback(fromApp && PAGE_PERMISSIONS.has(permission));
   });
   await loadUserSettings();
   setLocale(resolveSettingsLocale());

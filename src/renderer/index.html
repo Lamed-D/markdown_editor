@@ -3,6 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Documents are untrusted: only the app's own scripts run. Inline styles stay allowed
+         (editor, MathJax and diagram output rely on them); remote frames are web-only. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' mdlocal: data: blob: https: http:; media-src 'self' data: blob: https: http: file:; font-src 'self' data:; frame-src https: http:; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
     <!-- Text marked with data-i18n* is replaced at startup by applyDomI18n() (src/renderer/i18nDom.ts);
          the Korean text below is only the pre-script fallback. -->
     <title data-i18n="app.name">마크다운 편집기</title>

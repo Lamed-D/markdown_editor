@@ -60,7 +60,8 @@ describe('Extended syntax & editor features', () => {
     expect(sanitized).not.toContain('<script');
     expect(sanitized).not.toContain('onclick');
     expect(sanitized).not.toContain('javascript:');
-    expect(sanitized).toContain('<video controls></video>');
+    // The sanitizer re-serializes from a parsed DOM, so boolean attributes come back as `controls=""`
+    expect(sanitized).toMatch(/<video controls(="")?><\/video>/);
   });
 
   it('renders sequence and flowchart diagrams to crisp SVG', () => {

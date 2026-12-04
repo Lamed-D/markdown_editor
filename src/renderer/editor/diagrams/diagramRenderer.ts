@@ -419,7 +419,8 @@ export async function renderDiagramToSvg(
         if (mermaidInitializedTheme !== theme) {
           mermaid.initialize({
             startOnLoad: false,
-            securityLevel: 'loose',
+            // Diagram source is document content: no click handlers, no raw HTML in labels
+            securityLevel: 'strict',
             theme: theme === 'dark' ? 'dark' : 'default',
             fontFamily: 'inherit'
           });

@@ -3,6 +3,7 @@
  * and inline marks, backed by our self-implemented {@link Schema} and {@link tableNodes}.
  */
 
+import { safeLinkHref } from '../../shared/htmlSanitize';
 import { hasMessage, t } from '../../shared/i18n';
 import { MarkSpec, NodeSpec, Schema, tableNodes } from '../../core/editor';
 
@@ -633,7 +634,7 @@ const marks: Record<string, MarkSpec> = {
         'a',
         {
           class: 'pm-link',
-          href: node.attrs.href,
+          href: safeLinkHref(node.attrs.href),
           title: node.attrs.title || null
         },
         0

@@ -60,7 +60,7 @@ export interface EditorAPI {
   refreshFolder: (rootPath: string) => Promise<FileTreeNode[]>;
   listFolderFiles: (rootPath: string) => Promise<string[]>;
   readFolderFile: (filePath: string) => Promise<OpenedFile>;
-  createFolderFile: (dirPath: string, fileName: string) => Promise<OpenedFile>;
+  createFolderFile: (dirPath: string, fileName: string) => Promise<OpenedFile | { error: string }>;
   searchFolder: (
     rootPath: string,
     query: string,

@@ -11,6 +11,7 @@ The project uses the following third-party open-source packages (matching the Co
 | MathJax 4 (`mathjax`) | Apache-2.0 | TeX/LaTeX math to SVG renderer | https://github.com/mathjax/MathJax |
 | MathJax fonts (`@mathjax/mathjax-newcm-font`, `@mathjax/mathjax-mhchem-font-extension`) | Apache-2.0 / OFL-1.1 (font data) | Offline glyph data, `\ce{}` chemistry | https://github.com/mathjax/MathJax-fonts |
 | mermaid (`mermaid`) | MIT | Diagram rendering | https://github.com/mermaid-js/mermaid |
+| DOMPurify (`dompurify`) | Apache-2.0 OR MPL-2.0 | Sanitizes HTML written inside documents before it is rendered | https://github.com/cure53/DOMPurify |
 | Open Sans (`@fontsource/open-sans`) | SIL Open Font License 1.1 | Default theme body font (bundled, offline) | https://github.com/fontsource/font-files |
 | electron-builder (`electron-builder`) | MIT | Windows installer / portable exe packaging | https://github.com/electron-userland/electron-builder |
 | Electron (`electron`) | MIT | Desktop application runtime | https://github.com/electron/electron |
