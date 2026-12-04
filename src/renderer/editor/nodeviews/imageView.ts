@@ -121,6 +121,7 @@ export class ImageView implements NodeView {
     this.imgEl = document.createElement('img');
     this.imgEl.className = 'pm-image-img';
     this.imgEl.referrerPolicy = 'no-referrer';
+    this.imgEl.decoding = 'async';
     this.imgEl.alt = String(node.attrs.alt ?? '');
     if (node.attrs.title) this.imgEl.title = String(node.attrs.title);
     this.applyImageSizeStyles(node);

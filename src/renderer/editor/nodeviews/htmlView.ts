@@ -23,6 +23,8 @@ export class HtmlBlockView implements NodeView {
   private previewWrap: HTMLElement;
   private editBtn: HTMLButtonElement;
   private editing = false;
+  /** What the preview currently shows; unchanged input must not rebuild it (reloads iframes/videos). */
+  private renderedKey: string | null = null;
 
   constructor(node: PMNode, view: EditorView, getPos: () => number | undefined) {
     this.node = node;
@@ -68,6 +70,10 @@ export class HtmlBlockView implements NodeView {
 
   private renderPreview(): void {
     const raw = String(this.node.attrs.html ?? '');
+    const rootUrl = this.documentRootUrl();
+    const key = `${inlineHtmlEnabled ? 1 : 0}|${rootUrl ?? ''}|${raw}`;
+    if (key === this.renderedKey) return;
+    this.renderedKey = key;
     this.dom.setAttribute('data-html', raw);
     const trimmed = raw.trim();
     if (!inlineHtmlEnabled) {
@@ -83,17 +89,20 @@ export class HtmlBlockView implements NodeView {
       return;
     }
     this.previewWrap.innerHTML = sanitizeRichHtml(raw);
-    this.resolveNestedImages();
+    this.resolveNestedImages(rootUrl);
   }
 
-  private resolveNestedImages(): void {
+  /** `root-url` from the front matter, which relative image paths are resolved against. */
+  private documentRootUrl(): string | null {
+    const first = this.view.state.doc.firstChild;
+    return first?.type.name === 'front_matter'
+      ? (/^(?:[\w]+-)?root-url\s*:\s*(.+)$/m.exec(String(first.attrs.yaml ?? ''))?.[1]?.trim().replace(/^["']|["']$/g, '') ?? null)
+      : null;
+  }
+
+  private resolveNestedImages(rootUrl: string | null): void {
     const imgs = Array.from(this.previewWrap.querySelectorAll('img'));
     if (imgs.length === 0) return;
-    const first = this.view.state.doc.firstChild;
-    const rootUrl =
-      first?.type.name === 'front_matter'
-        ? (/^(?:[\w]+-)?root-url\s*:\s*(.+)$/m.exec(String(first.attrs.yaml ?? ''))?.[1]?.trim().replace(/^["']|["']$/g, '') ?? null)
-        : null;
     for (const img of imgs) {
       img.referrerPolicy = 'no-referrer';
       const rawSrc = img.getAttribute('src') ?? '';
@@ -217,6 +226,7 @@ export class HtmlInlineView implements NodeView {
   private renderedEl: HTMLElement;
   private inputEl: HTMLInputElement;
   private editing = false;
+  private renderedKey: string | null = null;
 
   constructor(node: PMNode, view: EditorView, getPos: () => number | undefined) {
     this.node = node;
@@ -248,6 +258,9 @@ export class HtmlInlineView implements NodeView {
 
   private renderPreview(): void {
     const raw = String(this.node.attrs.html ?? '');
+    const key = `${inlineHtmlEnabled ? 1 : 0}|${raw}`;
+    if (key === this.renderedKey) return;
+    this.renderedKey = key;
     this.dom.setAttribute('data-html', raw);
     if (!inlineHtmlEnabled) {
       this.renderedEl.textContent = raw;

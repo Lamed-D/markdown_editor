@@ -3,9 +3,11 @@
  * and `flow` / `flowchart` (flowchart.js) fenced code blocks.
  */
 
+import { BoundedMap } from '../../../shared/boundedMap';
 import { t } from '../../../shared/i18n';
 
-const diagramCache = new Map<string, string>();
+// Keyed by the full diagram source: without a limit every keystroke in a diagram adds an SVG
+const diagramCache = new BoundedMap<string, string>(200);
 let mermaidInitializedTheme: string | null = null;
 let renderCounter = 0;
 let mermaidQueue: Promise<unknown> = Promise.resolve();

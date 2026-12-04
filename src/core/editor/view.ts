@@ -43,6 +43,33 @@ interface MountedNodeViewRecord {
 }
 
 /**
+ * Rendered DOM of one top-level block, kept so the block is not rebuilt while its node stays
+ * the same object. Positions are relative to the block start, because the block moves when
+ * text above it changes. Only blocks without node views and without decorations are kept.
+ */
+interface CachedBlock {
+  dom: globalThis.Node;
+  texts: Array<{ dom: Text; from: number; to: number }>;
+  nodeDoms: Array<{ rel: number; dom: HTMLElement }>;
+  holes: Array<{ rel: number; dom: HTMLElement }>;
+}
+
+/** Bookkeeping collected while one top-level block is rendered from scratch. */
+interface BlockRecorder extends Omit<CachedBlock, 'dom'> {
+  base: number;
+  hasNodeView: boolean;
+}
+
+/** Identifies what a set of decorations draws, to tell whether a re-render would change anything. */
+function decorationKey(decorations: readonly Decoration[]): string {
+  let key = '';
+  for (const d of decorations) {
+    key += `${d.kind}:${d.from}:${d.to}:${d.attrs?.class ?? ''}:${d.spec?.side ?? ''}:${d.spec?.key ?? ''}|`;
+  }
+  return key;
+}
+
+/**
  * Renders an {@link EditorState} into a `contenteditable` DOM host, manages {@link NodeView}
  * instances, applies plugin {@link DecorationSet}s, and handles DOM/IME events cleanly.
  */
@@ -65,6 +92,16 @@ export class EditorView {
   /** Reverse of {@link holeByPos}: content host element → content start. */
   private holeStartByDom = new Map<globalThis.Node, number>();
   private lastSelectedNodeView: NodeView | null = null;
+  /** Reusable DOM of top-level blocks, by node. A list, because one node object can occur twice. */
+  private blockCache = new Map<DocNode, CachedBlock[]>();
+  /** Top-level elements whose DOM something other than this view changed since the last render. */
+  private foreignDirty = new Set<globalThis.Node>();
+  /** Set when children were added to or removed from the root behind the view's back. */
+  private rootDirty = false;
+  /** Top-level elements that contain a node view (they manage, and mutate, their own DOM). */
+  private nodeViewBlockDoms = new Set<globalThis.Node>();
+  private domObserver: MutationObserver | null = null;
+  private renderedDecorationKey = '';
   private syncingDom = false;
   private composingBaseline: { blockPos: number; text: string } | null = null;
   private onDocSelectionChange: () => void;
@@ -93,7 +130,13 @@ export class EditorView {
 
     this.onDocSelectionChange = () => this.handleDocumentSelectionChange();
     this.bindEvents();
-    this.renderDocument();
+    if (typeof MutationObserver !== 'undefined') {
+      // Lets the renderer keep DOM it built earlier and still notice when the browser (native
+      // typing, IME, spellcheck) or anything else changed it.
+      this.domObserver = new MutationObserver((records) => this.noteForeignMutations(records));
+      this.domObserver.observe(this.dom, { childList: true, subtree: true, characterData: true });
+    }
+    this.renderDocument(this.collectDecorations());
   }
 
   /** Whether the editor is currently editable (`false` in read-only mode). */
@@ -134,7 +177,18 @@ export class EditorView {
 
     // IME freeze: never tear down DOM while Hangul/CJK composition is active
     if (!this.composing) {
-      this.renderDocument();
+      const decorations = this.collectDecorations();
+      // Nothing visible changed (typically the caret moved inside one block): leave the DOM
+      // alone. A DOM that no longer matches the model is still rebuilt.
+      if (
+        state.doc === prevState.doc &&
+        decorationKey(decorations) === this.renderedDecorationKey &&
+        !this.hasForeignChanges()
+      ) {
+        this.syncNodeSelection();
+      } else {
+        this.renderDocument(decorations);
+      }
       this.syncSelectionToDOM();
     }
 
@@ -330,6 +384,9 @@ export class EditorView {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
     document.removeEventListener('selectionchange', this.onDocSelectionChange);
+    this.domObserver?.disconnect();
+    this.domObserver = null;
+    this.blockCache.clear();
     for (const rec of this.nodeViews.values()) {
       rec.nodeView.destroy?.();
     }
@@ -356,13 +413,36 @@ export class EditorView {
     return all;
   }
 
-  private renderDocument(): void {
-    // Re-attaching reused node view DOM moves it (already while building the fragment below),
-    // which drops focus from an editor inside it (code block / math CodeMirror, html or YAML
-    // textarea, image inputs) after every keystroke. Remember the focused element and its caret
-    // first, and restore them once the new DOM is in place.
+  /** Records which top-level blocks were changed by something other than this view. */
+  private noteForeignMutations(records: MutationRecord[]): void {
+    for (const record of records) {
+      let node: globalThis.Node | null = record.target;
+      if (node === this.dom) {
+        this.rootDirty = true;
+        continue;
+      }
+      while (node && node.parentNode !== this.dom) node = node.parentNode;
+      if (node) this.foreignDirty.add(node);
+    }
+  }
+
+  /** True when DOM outside node views differs from what the last render produced. */
+  private hasForeignChanges(): boolean {
+    if (this.domObserver) this.noteForeignMutations(this.domObserver.takeRecords());
+    if (this.rootDirty) return true;
+    for (const dom of this.foreignDirty) {
+      if (!this.nodeViewBlockDoms.has(dom)) return true;
+    }
+    return false;
+  }
+
+  private renderDocument(decorations: Decoration[]): void {
+    if (this.domObserver) this.noteForeignMutations(this.domObserver.takeRecords());
+    // Re-attaching reused node view DOM moves it, which drops focus from an editor inside it
+    // (code block / math CodeMirror, html or YAML textarea, image inputs). Blocks that stay in
+    // place are no longer moved, but one that shifts still is: remember the focused element
+    // and its caret first, and restore them once the new DOM is in place.
     const focusKeeper = this.captureNodeViewFocus();
-    const decorations = this.collectDecorations();
     const nodeDecos = new Map<number, string[]>();
     const inlineDecos: Decoration[] = [];
     const widgetDecos: Decoration[] = [];
@@ -391,19 +471,39 @@ export class EditorView {
     const nextHoleByPos = new Map<number, HTMLElement>();
     const nextHoleStartByDom = new Map<globalThis.Node, number>();
 
+    // Decorated ranges in document order, to tell quickly whether a block has any decoration
+    const decoRanges = decorations.map((d) => ({ from: d.from, to: d.to })).sort((a, b) => a.from - b.from);
+    let decoCursor = 0;
+    let decoReach = -1;
+    /** Blocks must be asked in document order. */
+    const blockHasDecoration = (from: number, to: number): boolean => {
+      while (decoCursor < decoRanges.length && decoRanges[decoCursor].from < from) {
+        decoReach = Math.max(decoReach, decoRanges[decoCursor].to);
+        decoCursor++;
+      }
+      if (decoReach >= from) return true;
+      return decoCursor < decoRanges.length && decoRanges[decoCursor].from <= to;
+    };
+
+    /** Set while a top-level block is rendered from scratch; null while reusing or outside one. */
+    let recorder: BlockRecorder | null = null;
+
+    const reusableDomByPos = new Map<number, HTMLElement>();
+    for (const [domEl, rec] of reusable.entries()) reusableDomByPos.set(rec.pos, domEl);
+
     // Helper to find or build a NodeView
     const getOrCreateNodeView = (node: DocNode, pos: number): NodeView | null => {
       const ctor = this.props.nodeViews?.[node.type.name];
       if (!ctor) return null;
+      if (recorder) recorder.hasNodeView = true;
 
-      // Try reusing an existing NodeView of the same node type at same DOM slot
-      for (const [domEl, rec] of reusable.entries()) {
-        if (rec.node.type === node.type && rec.pos === pos && rec.nodeView.update?.(node)) {
-          reusable.delete(domEl);
-          const updatedRec: MountedNodeViewRecord = { pos, node, nodeView: rec.nodeView };
-          nextNodeViews.set(domEl, updatedRec);
-          return rec.nodeView;
-        }
+      // Try reusing the NodeView of the same node type that was at this position
+      const domAtPos = reusableDomByPos.get(pos);
+      const recAtPos = domAtPos ? reusable.get(domAtPos) : undefined;
+      if (domAtPos && recAtPos && recAtPos.node.type === node.type && recAtPos.nodeView.update?.(node)) {
+        reusable.delete(domAtPos);
+        nextNodeViews.set(domAtPos, { pos, node, nodeView: recAtPos.nodeView });
+        return recAtPos.nodeView;
       }
       // Fallback: try matching by node identity or type in sequence
       for (const [domEl, rec] of reusable.entries()) {
@@ -443,6 +543,7 @@ export class EditorView {
       if (dom instanceof HTMLElement) {
         nextNodeDomByPos.set(pos, dom);
         nextPosByDom.set(dom, pos);
+        recorder?.nodeDoms.push({ rel: pos - recorder.base, dom });
         const extraClasses = nodeDecos.get(pos);
         if (extraClasses) {
           for (const cls of extraClasses.join(' ').split(/\s+/).filter(Boolean)) {
@@ -454,6 +555,7 @@ export class EditorView {
       if (contentHole && !node.isLeaf) {
         nextHoleByPos.set(pos + 1, contentHole);
         nextHoleStartByDom.set(contentHole, pos + 1);
+        recorder?.holes.push({ rel: pos + 1 - recorder.base, dom: contentHole });
         if (node.isTextblock && !node.type.spec.code) {
           renderTextblockChildren(node, pos + 1, contentHole);
         } else {
@@ -463,6 +565,7 @@ export class EditorView {
             if (child.isText) {
               const t = document.createTextNode(child.text ?? '');
               nextTextRanges.push({ dom: t, from: childPos, to: childPos + child.nodeSize });
+              recorder?.texts.push({ dom: t, from: childPos - recorder.base, to: childPos + child.nodeSize - recorder.base });
               contentHole.appendChild(t);
             } else {
               contentHole.appendChild(renderNode(child, childPos));
@@ -539,6 +642,7 @@ export class EditorView {
           const segText = (child.text ?? '').slice(segFrom - curPos, segTo - curPos);
           const textNode = document.createTextNode(segText);
           nextTextRanges.push({ dom: textNode, from: segFrom, to: segTo });
+          recorder?.texts.push({ dom: textNode, from: segFrom - recorder.base, to: segTo - recorder.base });
 
           let wrapped: globalThis.Node = wrapWithMarks(textNode, child.marks);
 
@@ -561,11 +665,52 @@ export class EditorView {
       }
     };
 
-    const fragment = document.createDocumentFragment();
+    const nextCache = new Map<DocNode, CachedBlock[]>();
+    const keepInCache = (node: DocNode, block: CachedBlock): void => {
+      const list = nextCache.get(node);
+      if (list) list.push(block);
+      else nextCache.set(node, [block]);
+    };
+    const nextNodeViewBlockDoms = new Set<globalThis.Node>();
+    const topLevelDoms: globalThis.Node[] = [];
+
     let docPos = 0;
     for (let i = 0; i < this.state.doc.childCount; i++) {
       const child = this.state.doc.child(i);
-      fragment.appendChild(renderNode(child, docPos));
+      const hasDecoration = blockHasDecoration(docPos, docPos + child.nodeSize);
+
+      // Same node object, no decorations, DOM untouched since it was built: keep the DOM
+      let cached: CachedBlock | undefined;
+      if (!hasDecoration) {
+        const candidates = this.blockCache.get(child);
+        const at = candidates ? candidates.findIndex((c) => !this.foreignDirty.has(c.dom)) : -1;
+        if (candidates && at !== -1) cached = candidates.splice(at, 1)[0];
+      }
+
+      if (cached) {
+        for (const t of cached.texts) nextTextRanges.push({ dom: t.dom, from: t.from + docPos, to: t.to + docPos });
+        for (const n of cached.nodeDoms) {
+          nextNodeDomByPos.set(n.rel + docPos, n.dom);
+          nextPosByDom.set(n.dom, n.rel + docPos);
+        }
+        for (const h of cached.holes) {
+          nextHoleByPos.set(h.rel + docPos, h.dom);
+          nextHoleStartByDom.set(h.dom, h.rel + docPos);
+        }
+        topLevelDoms.push(cached.dom);
+        keepInCache(child, cached);
+      } else {
+        const rec: BlockRecorder = { base: docPos, hasNodeView: false, texts: [], nodeDoms: [], holes: [] };
+        recorder = rec;
+        const dom = renderNode(child, docPos);
+        recorder = null;
+        topLevelDoms.push(dom);
+        if (rec.hasNodeView) {
+          nextNodeViewBlockDoms.add(dom);
+        } else if (!hasDecoration) {
+          keepInCache(child, { dom, texts: rec.texts, nodeDoms: rec.nodeDoms, holes: rec.holes });
+        }
+      }
       docPos += child.nodeSize;
     }
 
@@ -574,10 +719,39 @@ export class EditorView {
       rec.nodeView.destroy?.();
     }
 
+    // Put the blocks in place without touching the ones that are already there
     this.syncingDom = true;
-    this.dom.replaceChildren(fragment);
+    const wanted = new Set(topLevelDoms);
+    let current = this.dom.firstChild;
+    for (const want of topLevelDoms) {
+      // Drop elements that are no longer part of the document first; otherwise one replaced
+      // block would make every block after it move
+      while (current && current !== want && !wanted.has(current)) {
+        const stale: ChildNode = current;
+        current = current.nextSibling;
+        stale.remove();
+      }
+      if (current === want) {
+        current = current.nextSibling;
+      } else {
+        this.dom.insertBefore(want, current);
+      }
+    }
+    while (current) {
+      const next: ChildNode | null = current.nextSibling;
+      current.remove();
+      current = next;
+    }
     focusKeeper?.();
     this.syncingDom = false;
+
+    this.blockCache = nextCache;
+    this.nodeViewBlockDoms = nextNodeViewBlockDoms;
+    this.renderedDecorationKey = decorationKey(decorations);
+    // The changes above are this view's own, not foreign ones
+    this.domObserver?.takeRecords();
+    this.foreignDirty.clear();
+    this.rootDirty = false;
 
     this.nodeViews = nextNodeViews;
     this.nodeDomByPos = nextNodeDomByPos;
@@ -587,7 +761,11 @@ export class EditorView {
     this.holeByPos = nextHoleByPos;
     this.holeStartByDom = nextHoleStartByDom;
 
-    // Trigger NodeSelection callbacks on matching NodeView
+    this.syncNodeSelection();
+  }
+
+  /** Triggers NodeSelection callbacks (`selectNode` / `deselectNode`) on the matching NodeView. */
+  private syncNodeSelection(): void {
     const sel = this.state.selection;
     let selectedNv: NodeView | null = null;
     if (sel.from < sel.to) {

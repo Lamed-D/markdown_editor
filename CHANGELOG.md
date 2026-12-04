@@ -31,6 +31,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link or image address that contains spaces is written as `[text](<my file.md>)` so it also works in other Markdown tools.
 - Files opened from folder search results or Quick Open now remember the detected encoding.
 
+### Faster editing in long documents
+- **Only what changed is redrawn.** Every keystroke and every caret move used to rebuild the whole document on screen. Blocks that did not change now keep their elements, and moving the caret inside a block redraws nothing. In a 1,500-block test document the editor's own work per caret move went from about 95 ms to under 0.1 ms, and per keystroke from about 95 ms to about 5 ms.
+- **Saving the text is no longer slower the longer the document gets.** Turning the document into Markdown (done after every edit) took about 115 ms for the same document and now takes about 5 ms.
+- The outline and the word count are refreshed once per frame instead of twice per keystroke.
+- An embedded `<iframe>` or `<video>` is no longer reloaded each time something else in the document changes.
+- The rendered-formula and rendered-diagram caches are limited in size; they used to keep one image for every intermediate state of every formula or diagram typed in a session.
+
 ### Fixed
 - **Find and Replace pointed at the wrong text** in a paragraph that contains an image, inline math, a line break or a footnote reference: every match after one was highlighted, and replaced, one character too early per such item.
 - **Dropping an image file** onto the document stored the whole image inside the Markdown text as base64 instead of linking the file; the file path is used again.

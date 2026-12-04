@@ -533,6 +533,20 @@ function bootstrap(): void {
     searchCountEl.textContent = `${current} / ${total}`;
   };
 
+  // The outline and the word count walk the whole document. One edit reports both a content
+  // and a selection change, and key repeat produces several edits per frame: refresh them once
+  // per frame instead of two or more times per keystroke.
+  let chromeRefreshQueued = false;
+  const scheduleChromeRefresh = () => {
+    if (chromeRefreshQueued) return;
+    chromeRefreshQueued = true;
+    requestAnimationFrame(() => {
+      chromeRefreshQueued = false;
+      renderOutline();
+      updateStats();
+    });
+  };
+
   const editor: MarkdownEditorController = createMarkdownEditor(writeEl, getActiveTab().content, {
     scrollContainer: editorScrollEl,
     getActiveFilePath: () => getActiveTab().filePath,
@@ -542,16 +556,12 @@ function bootstrap(): void {
       refreshDirty(tab, md);
       syncWindowContext(tab);
       renderTabs();
-      updateStats();
-      renderOutline();
+      scheduleChromeRefresh();
       updateSearchCountBadge();
       scheduleDraftPersist();
       scheduleAutoSave();
     },
-    onSelectionChange: () => {
-      renderOutline();
-      updateStats();
-    }
+    onSelectionChange: () => scheduleChromeRefresh()
   });
   captureCleanBaseline(getActiveTab());
 

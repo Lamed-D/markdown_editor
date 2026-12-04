@@ -154,6 +154,8 @@ const MARK_SERIALIZERS: Record<string, MarkSpecSerializer> = {
  */
 export class MarkdownSerializerState {
   out = '';
+  /** Whether `out` is empty or ends with a line break (kept up to date by `append`). */
+  private endsLine = true;
   delim = '';
   closed: DocNode | null = null;
   inTightList = false;
@@ -173,21 +175,31 @@ export class MarkdownSerializerState {
   write(add = ''): void {
     this.flushClose();
     if (this.delim && this.atBlank()) {
-      this.out += this.delim;
+      this.append(this.delim);
     }
     if (this.pendingStarts.length > 0 && this.blockRecords) {
       for (const idx of this.pendingStarts) this.blockRecords[idx].from = this.out.length;
       this.pendingStarts = [];
     }
-    if (add) this.out += add;
+    if (add) this.append(add);
+  }
+
+  /**
+   * Appends to the output and remembers whether it now ends a line. Asking the growing output
+   * itself (a regex over the whole string on every write) made serializing quadratic.
+   */
+  private append(str: string): void {
+    if (!str) return;
+    this.out += str;
+    this.endsLine = str.charCodeAt(str.length - 1) === 10;
   }
 
   atBlank(): boolean {
-    return /(^|\n)$/.test(this.out);
+    return this.endsLine;
   }
 
   ensureNewLine(): void {
-    if (!this.atBlank()) this.out += '\n';
+    if (!this.atBlank()) this.append('\n');
   }
 
   closeBlock(node: DocNode): void {
@@ -196,13 +208,13 @@ export class MarkdownSerializerState {
 
   flushClose(size = 2): void {
     if (!this.closed) return;
-    if (!this.atBlank()) this.out += '\n';
+    if (!this.atBlank()) this.append('\n');
     if (size > 1) {
       let delimMin = this.delim;
       const trim = /\s+$/.exec(delimMin);
       if (trim) delimMin = delimMin.slice(0, delimMin.length - trim[0].length);
       for (let i = 1; i < size; i++) {
-        this.out += delimMin + '\n';
+        this.append(delimMin + '\n');
       }
     }
     this.closed = null;
@@ -239,8 +251,8 @@ export class MarkdownSerializerState {
     for (let i = 0; i < lines.length; i++) {
       const startOfLine = this.atBlank() || Boolean(this.closed);
       this.write();
-      this.out += escape ? this.esc(lines[i], startOfLine) : lines[i];
-      if (i !== lines.length - 1) this.out += '\n';
+      this.append(escape ? this.esc(lines[i], startOfLine) : lines[i]);
+      if (i !== lines.length - 1) this.append('\n');
     }
   }
 

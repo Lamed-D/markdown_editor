@@ -4,6 +4,7 @@
  * and lightweight `\xymatrix` commutative diagram rendering.
  */
 
+import { BoundedMap } from '../../../shared/boundedMap';
 import { t } from '../../../shared/i18n';
 
 export interface MathJaxGlobal {
@@ -28,7 +29,8 @@ export interface MathJaxGlobal {
 
 type StartupWithComponents = NonNullable<MathJaxGlobal['startup']> & { getComponents?: () => void };
 
-const svgCache = new Map<string, string>();
+// Keyed by the TeX source: without a limit every keystroke in a formula adds an SVG
+const svgCache = new BoundedMap<string, string>(2000);
 let initPromise: Promise<void> | null = null;
 let autoNumberingEnabled = false;
 
