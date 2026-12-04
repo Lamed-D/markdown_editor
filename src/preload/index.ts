@@ -40,7 +40,17 @@ export interface OpenedFolder {
 
 export interface EditorAPI {
   openFile: () => Promise<OpenedFile | null>;
-  saveFile: (content: string, filePath?: string | null, saveAs?: boolean) => Promise<{ filePath: string } | null>;
+  /**
+   * Saves a document. `background` (autosave) never opens a dialog: it resolves to `null` when
+   * the save would need one. The file keeps the encoding it was opened with; `encodingFallback`
+   * is set when the text could not be represented in it and UTF-8 was written instead.
+   */
+  saveFile: (
+    content: string,
+    filePath?: string | null,
+    saveAs?: boolean,
+    background?: boolean
+  ) => Promise<{ filePath: string; encoding?: string; encodingFallback?: boolean } | null>;
   setWindowContext: (title: string, filePath: string | null) => Promise<void>;
   pickImage: () => Promise<string | null>;
   resolveImageSrc: (rawSrc: string, rootUrl?: string | null, baseFilePath?: string | null) => Promise<string>;
@@ -156,8 +166,8 @@ export interface GraphicExport {
 
 const api: EditorAPI = {
   openFile: () => ipcRenderer.invoke('file:open'),
-  saveFile: (content: string, filePath = null, saveAs = false) =>
-    ipcRenderer.invoke('file:save', { content, filePath, saveAs }),
+  saveFile: (content: string, filePath = null, saveAs = false, background = false) =>
+    ipcRenderer.invoke('file:save', { content, filePath, saveAs, background }),
   setWindowContext: (title: string, filePath: string | null) =>
     ipcRenderer.invoke('file:setWindowContext', { title, filePath }),
   pickImage: () => ipcRenderer.invoke('file:pickImage'),

@@ -1,13 +1,56 @@
 /**
- * @fileoverview Self-implemented lossless Markdown serializer walking our immutable
- * {@link DocNode} tree directly (replaces `prosemirror-markdown`'s `MarkdownSerializer`).
+ * @fileoverview Self-implemented Markdown serializer walking our immutable {@link DocNode}
+ * tree directly (replaces `prosemirror-markdown`'s `MarkdownSerializer`).
+ *
+ * The output keeps the meaning of the document and is stable (serializing what was parsed
+ * from it gives the same text), but it is normalized, not byte-identical to the input:
+ * `*`/`+` bullets become `-`, setext headings become ATX, `__`/`_` become `**`/`*`,
+ * reference-style links are written inline, and so on.
  */
 
 import { DocNode, Mark } from '../editor/model';
+import { startsInlineMarkup } from './parser';
 import { displayWidth, padToWidth } from './textWidth';
 
 export interface SerializeOptions {
+  /** Forces every list tight (`true`) or loose (`false`). Unset: each list keeps its own spacing. */
   tightLists?: boolean;
+}
+
+/**
+ * Link / image destination. One with spaces, control characters or unbalanced parentheses
+ * must be wrapped in `<...>` or the link ends early in other Markdown renderers.
+ */
+function formatDestination(url: string): string {
+  let depth = 0;
+  let balanced = true;
+  for (const ch of url) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) balanced = false;
+  }
+  if (url !== '' && balanced && depth === 0 && !/[\s<>]/.test(url)) return url;
+  return `<${url.replace(/[<>]/g, '\\$&')}>`;
+}
+
+/** Escapes the characters the parser would otherwise read as the start of inline markup. */
+function escapeInlineMarkup(text: string): string {
+  if (!/[_=^$<]/.test(text)) return text;
+  let out = text;
+  let i = 0;
+  while (i < out.length) {
+    const ch = out[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if ((ch === '_' || ch === '=' || ch === '^' || ch === '$' || ch === '<') && startsInlineMarkup(out, i)) {
+      out = `${out.slice(0, i)}\\${out.slice(i)}`;
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+  return out;
 }
 
 /**
@@ -100,7 +143,7 @@ const MARK_SERIALIZERS: Record<string, MarkSpecSerializer> = {
     close(state, mark, parent, index) {
       return isPlainURL(mark, parent, index, -1)
         ? '>'
-        : `](${mark.attrs.href}${mark.attrs.title ? ` ${state.quote(String(mark.attrs.title))}` : ''})`;
+        : `](${formatDestination(String(mark.attrs.href ?? ''))}${mark.attrs.title ? ` ${state.quote(String(mark.attrs.title))}` : ''})`;
     }
   }
 };
@@ -179,7 +222,7 @@ export class MarkdownSerializerState {
   }
 
   esc(str: string, startOfLine = false): string {
-    let out = str.replace(/[`*\\~[\]]/g, '\\$&');
+    let out = escapeInlineMarkup(str.replace(/[`*\\~[\]]/g, '\\$&'));
     if (startOfLine) {
       out = out.replace(/^[#\-*+>]/, '\\$&').replace(/^(\s*\d+)\./, '$1\\.');
     }
@@ -214,8 +257,9 @@ export class MarkdownSerializerState {
       this.flushClose(1);
     }
 
+    // A list without the attribute (older documents, lists made in the editor) is tight
     const isTight =
-      typeof this.options.tightLists !== 'undefined' ? this.options.tightLists : Boolean(node.attrs.tight);
+      typeof this.options.tightLists !== 'undefined' ? this.options.tightLists : node.attrs.tight !== false;
     const prevTight = this.inTightList;
     this.inTightList = isTight;
 
@@ -493,7 +537,7 @@ export class MarkdownSerializerState {
           this.write(`<img ${attrs.join(' ')} />`);
         } else {
           const escTitle = title ? ` ${this.quote(title)}` : '';
-          this.write(`![${this.esc(alt)}](${src}${escTitle})`);
+          this.write(`![${this.esc(alt)}](${formatDestination(src)}${escTitle})`);
         }
         break;
       }
@@ -535,7 +579,7 @@ export class MarkdownSerializerState {
 /**
  * Serializes an immutable {@link DocNode} tree into a Markdown string.
  */
-export function serializeMarkdownDoc(doc: DocNode, options: SerializeOptions = { tightLists: true }): string {
+export function serializeMarkdownDoc(doc: DocNode, options: SerializeOptions = {}): string {
   const state = new MarkdownSerializerState(options);
   state.renderContent(doc);
   return state.out;
@@ -559,7 +603,7 @@ export interface SerializedBlock {
  */
 export function serializeMarkdownDocWithMap(
   doc: DocNode,
-  options: SerializeOptions = { tightLists: true }
+  options: SerializeOptions = {}
 ): { markdown: string; blocks: SerializedBlock[] } {
   const state = new MarkdownSerializerState(options);
   state.blockRecords = [];

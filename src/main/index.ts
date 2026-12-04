@@ -45,19 +45,30 @@ import {
   isSafeThemeName,
   mergeAppSettings,
   pushRecentPath,
+  stripJsonComments,
   THEME_LABELS,
   themeLabel,
   type AppSettings,
   type LineEnding,
   type ThemeId
 } from '../shared/settings';
-import { decodeTextBuffer } from '../shared/textEncoding';
+import { decodeTextBuffer, encodeText, hasByteOrderMark } from '../shared/textEncoding';
+import { hashBytes, writeFileAtomic } from './fsSafe';
+import { initLog, logError } from './log';
 import { effectiveAccelerator, isValidAccelerator, type ShortcutEntry } from '../shared/shortcuts';
 
 // Keep one settings folder (%APPDATA%\markdown-editor) for `npm run dev` and the packaged exe,
 // whose product name ("MarkdownEditor") would otherwise select a different folder.
 // `MD_EDITOR_USER_DATA` overrides it (used by automated checks so they never touch real settings).
 app.setPath('userData', process.env['MD_EDITOR_USER_DATA'] || join(app.getPath('appData'), 'markdown-editor'));
+
+initLog(join(app.getPath('userData'), 'logs'));
+process.on('unhandledRejection', (reason) => logError('unhandledRejection', reason));
+process.on('uncaughtException', (err) => {
+  logError('uncaughtException', err);
+  // Keep Electron's default behaviour of telling the user; the log keeps the full stack
+  dialog.showErrorBox(app.getName(), err instanceof Error ? (err.stack ?? err.message) : String(err));
+});
 
 const execFileAsync = promisify(execFile);
 const execAsync = promisify(exec);
@@ -211,21 +222,47 @@ function getSettingsPath(): string {
   return join(app.getPath('userData'), 'conf.user.json');
 }
 
-function stripJsonComments(raw: string): string {
-  return raw
-    .replace(/^\s*\/\/.*$/gm, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
-}
+/** Set when `conf.user.json` existed but could not be parsed; holds the backup that was made. */
+let settingsBackupPath: string | null = null;
 
 async function loadUserSettings(): Promise<AppSettings> {
+  const settingsPath = getSettingsPath();
+  let raw: string;
   try {
-    const raw = await readFile(getSettingsPath(), 'utf8');
-    const parsed = JSON.parse(stripJsonComments(raw)) as Partial<AppSettings>;
-    cachedSettings = mergeAppSettings(parsed);
-  } catch {
+    raw = await readFile(settingsPath, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logError('settings:read', err);
+    cachedSettings = mergeAppSettings(DEFAULT_SETTINGS);
+    return cachedSettings;
+  }
+  try {
+    cachedSettings = mergeAppSettings(JSON.parse(stripJsonComments(raw)) as Partial<AppSettings>);
+  } catch (err) {
+    // The next save would overwrite the user's file with defaults: keep a copy of it first
+    logError('settings:parse', err);
+    const backup = `${settingsPath}.bak`;
+    try {
+      await copyFile(settingsPath, backup);
+      settingsBackupPath = backup;
+    } catch (copyErr) {
+      logError('settings:backup', copyErr);
+    }
     cachedSettings = mergeAppSettings(DEFAULT_SETTINGS);
   }
   return cachedSettings;
+}
+
+function warnAboutSettingsBackup(): void {
+  if (!settingsBackupPath) return;
+  const backup = settingsBackupPath;
+  settingsBackupPath = null;
+  void dialog.showMessageBox({
+    type: 'warning',
+    title: t('settings.corruptTitle'),
+    message: t('settings.corrupt'),
+    detail: t('settings.corruptDetail', { path: backup }),
+    buttons: [t('dialog.ok')]
+  });
 }
 
 async function saveUserSettings(next: Partial<AppSettings>): Promise<AppSettings> {
@@ -240,7 +277,7 @@ async function saveUserSettings(next: Partial<AppSettings>): Promise<AppSettings
   cachedSettings = mergeAppSettings({ ...cachedSettings, ...next });
   const settingsPath = getSettingsPath();
   await mkdir(dirname(settingsPath), { recursive: true });
-  await writeFile(settingsPath, JSON.stringify(cachedSettings, null, 2), 'utf8');
+  await writeFileAtomic(settingsPath, JSON.stringify(cachedSettings, null, 2));
   applySpellcheckerStateToAllWindows();
   const prevLocale = getLocale();
   const prevAppTitle = t('app.title');
@@ -684,6 +721,60 @@ async function readTextFile(filePath: string, encoding?: string | null): Promise
   return decodeTextBuffer(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), encoding);
 }
 
+/**
+ * What the app last saw on disk for a document: used to write it back in the same encoding
+ * and to notice, at save time, that another program changed it in the meantime.
+ */
+interface DiskState {
+  mtimeMs: number;
+  size: number;
+  hash: string;
+  encoding: string;
+  bom: boolean;
+}
+
+const knownDiskState = new Map<string, DiskState>();
+
+/** Reads a file that is being opened in a tab (as opposed to searched) and remembers its state. */
+async function readDocument(filePath: string, encoding?: string | null): Promise<{ text: string; encoding: string }> {
+  const buf = await readFile(filePath);
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  const decoded = decodeTextBuffer(bytes, encoding);
+  try {
+    const st = await stat(filePath);
+    knownDiskState.set(normalizeFsPath(filePath), {
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      hash: hashBytes(bytes),
+      encoding: decoded.encoding,
+      bom: hasByteOrderMark(bytes)
+    });
+  } catch (err) {
+    logError('readDocument:stat', err);
+  }
+  return decoded;
+}
+
+function moveDiskState(fromPath: string, toPath: string): void {
+  const state = knownDiskState.get(normalizeFsPath(fromPath));
+  if (!state) return;
+  knownDiskState.delete(normalizeFsPath(fromPath));
+  knownDiskState.set(normalizeFsPath(toPath), state);
+}
+
+/** True when the file on disk no longer holds what the app last read or wrote. */
+async function changedOnDiskSince(filePath: string, known: DiskState): Promise<boolean> {
+  try {
+    const st = await stat(filePath);
+    if (st.mtimeMs === known.mtimeMs && st.size === known.size) return false;
+    // Sync tools touch timestamps without changing content: compare the bytes before asking
+    return hashBytes(await readFile(filePath)) !== known.hash;
+  } catch {
+    // Deleted or unreadable: saving recreates it, nothing to overwrite
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Recent files 
 // ---------------------------------------------------------------------------
@@ -706,9 +797,9 @@ async function loadRecentFiles(): Promise<void> {
 async function persistRecentFiles(): Promise<void> {
   try {
     await mkdir(dirname(getRecentPath()), { recursive: true });
-    await writeFile(getRecentPath(), JSON.stringify(recentFiles, null, 2), 'utf8');
-  } catch {
-    // Non-fatal
+    await writeFileAtomic(getRecentPath(), JSON.stringify(recentFiles, null, 2));
+  } catch (err) {
+    logError('recent:save', err);
   }
 }
 
@@ -743,7 +834,7 @@ async function openPathInWindow(win: BrowserWindow | null, filePath: string, enc
     return;
   }
   try {
-    const { text, encoding: used } = await readTextFile(filePath, encoding);
+    const { text, encoding: used } = await readDocument(filePath, encoding);
     windowActivePaths.set(win.id, filePath);
     grantWritePath(win, filePath);
     noteRecentFile(filePath);
@@ -888,8 +979,9 @@ function watchFileForWindow(win: BrowserWindow, filePath: string): void {
       perWin?.delete(filePath);
     });
     perWin.set(filePath, watcher);
-  } catch {
+  } catch (err) {
     // File missing or not watchable
+    logError('watch:file', err);
   }
 }
 
@@ -912,7 +1004,7 @@ const folderWatchers = new Map<number, { root: string; watcher: FSWatcher; timer
 
 function isRelevantFolderEvent(filename: string | null): boolean {
   if (!filename) return true;
-  const parts = filename.split(/[\/]/);
+  const parts = filename.split(/[\\/]/);
   if (parts.some((seg) => seg.startsWith('.') || SKIP_DIRS.has(seg))) return false;
   const ext = extname(parts[parts.length - 1]).toLowerCase();
   // No extension is usually a folder; anything else only matters if it is a document
@@ -946,8 +1038,9 @@ function setWatchedFolder(win: BrowserWindow, root: string | null): void {
     };
     entry.watcher.on('error', () => closeFolderWatcher(win.id));
     folderWatchers.set(win.id, entry);
-  } catch {
+  } catch (err) {
     // Folder missing or not watchable: the manual refresh button still works
+    logError('watch:folder', err);
   }
 }
 
@@ -1694,7 +1787,7 @@ async function openMarkdownDialog(
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const filePath = result.filePaths[0];
-  const { text, encoding } = await readTextFile(filePath);
+  const { text, encoding } = await readDocument(filePath);
   windowActivePaths.set(targetWin.id, filePath);
   grantWritePath(targetWin, filePath);
   targetWin.setTitle(windowTitle(basename(filePath)));
@@ -1739,9 +1832,9 @@ function noteRecentFolder(dirPath: string): void {
   void (async () => {
     try {
       await mkdir(dirname(getRecentFoldersPath()), { recursive: true });
-      await writeFile(getRecentFoldersPath(), JSON.stringify(recentFolders, null, 2), 'utf8');
-    } catch {
-      // Non-fatal
+      await writeFileAtomic(getRecentFoldersPath(), JSON.stringify(recentFolders, null, 2));
+    } catch (err) {
+      logError('recentFolders:save', err);
     }
   })();
 }
@@ -1846,33 +1939,99 @@ handleIpc('file:open', async (evt) => {
 
 handleIpc(
   'file:save',
-  async (evt, payload: { content: string; filePath?: string | null; saveAs?: boolean }) => {
+  async (
+    evt,
+    payload: { content: string; filePath?: string | null; saveAs?: boolean; background?: boolean }
+  ) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     if (!win) return null;
+    // Autosave passes `background`: it never opens a dialog, it just skips this round
+    const interactive = !payload.background;
     let targetPath = payload.saveAs ? null : (payload.filePath ?? null);
+    let pickedInDialog = false;
     if (targetPath && !mayWriteWithoutAsking(win, targetPath)) {
-      if (!(await confirmUnknownWrite(win, targetPath))) return null;
+      if (!interactive || !(await confirmUnknownWrite(win, targetPath))) return null;
     }
     if (!targetPath) {
+      if (!interactive) return null;
       const result = await dialog.showSaveDialog(win, {
         defaultPath: payload.filePath ?? `${t('file.untitled')}.md`,
         filters: [{ name: t('filter.markdown'), extensions: ['md', 'markdown'] }]
       });
       if (result.canceled || !result.filePath) return null;
       targetPath = result.filePath;
+      pickedInDialog = true;
     }
+
+    // The save dialog already asked about replacing a file; otherwise make sure nobody else
+    // changed the document since this app last read or wrote it.
+    const known = pickedInDialog ? undefined : knownDiskState.get(normalizeFsPath(targetPath));
+    if (known && (await changedOnDiskSince(targetPath, known))) {
+      if (!interactive) return null;
+      const res = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: t('file.conflictTitle'),
+        message: t('file.conflict', { name: basename(targetPath) }),
+        detail: t('file.conflictDetail'),
+        buttons: [t('file.conflictOverwrite'), t('dialog.cancel')],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true
+      });
+      if (res.response !== 0) return null;
+    }
+
     let outContent = payload.content;
     if (cachedSettings.insertFinalNewline && !outContent.endsWith('\n')) {
       outContent += outContent.includes('\r\n') ? '\r\n' : '\n';
     }
+
+    // A document keeps the encoding (and byte-order mark) it was opened with. Text that the
+    // encoding cannot represent is saved as UTF-8 instead, and the page is told so.
+    const wantedEncoding = known?.encoding ?? 'utf-8';
+    let usedEncoding = wantedEncoding;
+    let bom = known?.bom ?? false;
+    let bytes = encodeText(outContent, wantedEncoding, bom);
+    if (!bytes) {
+      usedEncoding = 'utf-8';
+      bom = false;
+      bytes = new TextEncoder().encode(outContent);
+    }
+
     markSelfWrite(targetPath);
-    await writeFile(targetPath, outContent, 'utf8');
+    try {
+      await writeFileAtomic(targetPath, bytes);
+    } catch (err) {
+      logError('file:save', err);
+      if (interactive) {
+        await dialog.showMessageBox(win, {
+          type: 'error',
+          title: t('file.saveFailedTitle'),
+          message: t('file.saveFailed', { path: targetPath }),
+          detail: err instanceof Error ? err.message : String(err),
+          buttons: [t('dialog.ok')]
+        });
+      }
+      return null;
+    }
     markSelfWrite(targetPath);
+    try {
+      const st = await stat(targetPath);
+      knownDiskState.set(normalizeFsPath(targetPath), {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        hash: hashBytes(bytes),
+        encoding: usedEncoding,
+        bom
+      });
+    } catch (err) {
+      logError('file:save:stat', err);
+    }
     grantWritePath(win, targetPath);
     windowActivePaths.set(win.id, targetPath);
     win.setTitle(windowTitle(basename(targetPath)));
     noteRecentFile(targetPath);
-    return { filePath: targetPath };
+    return { filePath: targetPath, encoding: usedEncoding, encodingFallback: usedEncoding !== wantedEncoding };
   }
 );
 
@@ -2229,7 +2388,7 @@ handleIpc('folder:listFiles', async (_evt, rootPath: string) => {
 });
 
 handleIpc('folder:readFile', async (evt, filePath: string) => {
-  const { text, encoding } = await readTextFile(filePath);
+  const { text, encoding } = await readDocument(filePath);
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (win) {
     windowActivePaths.set(win.id, filePath);
@@ -2241,7 +2400,7 @@ handleIpc('folder:readFile', async (evt, filePath: string) => {
 
 handleIpc('file:read', async (_evt, payload: { filePath: string; encoding?: string | null }) => {
   try {
-    const { text, encoding } = await readTextFile(payload.filePath, payload.encoding);
+    const { text, encoding } = await readDocument(payload.filePath, payload.encoding);
     return { filePath: payload.filePath, content: text, encoding };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -2257,6 +2416,7 @@ handleIpc('file:rename', async (evt, payload: { filePath: string; newName: strin
   try {
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
+    moveDiskState(payload.filePath, target);
     const win = BrowserWindow.fromWebContents(evt.sender);
     // Only retarget the window when the renamed file is the one it is showing
     if (win && windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
@@ -2285,6 +2445,7 @@ handleIpc('file:moveTo', async (evt, payload: { filePath: string }) => {
       await copyFile(payload.filePath, res.filePath);
       await unlink(payload.filePath);
     }
+    moveDiskState(payload.filePath, res.filePath);
     windowActivePaths.set(win.id, res.filePath);
     grantWritePath(win, res.filePath);
     noteRecentFile(res.filePath);
@@ -2479,6 +2640,7 @@ handleIpc('file:renamePath', async (evt, payload: { filePath: string; newName: s
   try {
     markSelfWrite(payload.filePath);
     await rename(payload.filePath, target);
+    moveDiskState(payload.filePath, target);
     const win = BrowserWindow.fromWebContents(evt.sender);
     if (win && windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
     if (!isDir) noteRecentFile(target);
@@ -2532,7 +2694,7 @@ handleIpc('folder:createFile', async (evt, payload: { dirPath: string; fileName:
     }
   }
   try {
-    const { text, encoding } = await readTextFile(target);
+    const { text, encoding } = await readDocument(target);
     return { filePath: target, content: text, encoding };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -2792,7 +2954,8 @@ app.whenReady().then(async () => {
           'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
         }
       });
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logError('mdlocal', err);
       return new Response('Invalid local asset', { status: 404 });
     }
   });
@@ -2819,6 +2982,7 @@ app.whenReady().then(async () => {
   } else {
     mainWindow = createWindow();
   }
+  warnAboutSettingsBackup();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindow = createWindow();

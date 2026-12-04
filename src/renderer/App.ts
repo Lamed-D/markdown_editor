@@ -96,7 +96,7 @@ interface EditorTab {
   state?: EditorState;
   /** Line ending written on save (detected on open; Edit → Line Endings). */
   lineEnding: LineEnding;
-  /** Text encoding the file was read with. Saving always writes UTF-8. */
+  /** Text encoding the file was read with; saving keeps it. */
   encoding?: string;
 }
 
@@ -797,18 +797,32 @@ function bootstrap(): void {
     scheduleDraftPersist();
   };
 
-  /** Saves a tab (active or background). Returns false when the user cancelled the dialog. */
-  const saveTab = async (tab: EditorTab, saveAs: boolean): Promise<boolean> => {
+  /**
+   * Saves a tab (active or background). Returns false when nothing was written: the user
+   * cancelled, the write failed, or a `background` save (autosave) would have needed a dialog.
+   */
+  const saveTab = async (tab: EditorTab, saveAs: boolean, background = false): Promise<boolean> => {
     const isActive = tab.id === activeTabId;
     const markdown = isActive ? getCurrentMarkdown() : tab.content;
-    const res = await window.editorAPI?.saveFile(applyLineEnding(markdown, tab.lineEnding), tab.filePath, saveAs);
+    const res = await window.editorAPI?.saveFile(
+      applyLineEnding(markdown, tab.lineEnding),
+      tab.filePath,
+      saveAs,
+      background
+    );
     if (!res) return false;
     tab.filePath = res.filePath;
     tab.title = baseNameOf(res.filePath);
     tab.content = markdown;
     markClean(tab, markdown);
     tab.isGuide = false;
-    tab.encoding = 'utf-8';
+    if (res.encodingFallback && tab.encoding) {
+      notify(
+        t('dialog.encodingFallbackTitle'),
+        t('dialog.encodingFallback', { encoding: tab.encoding.toUpperCase() })
+      );
+    }
+    tab.encoding = res.encoding ?? 'utf-8';
     if (isActive) syncWindowContext(tab);
     renderTabs();
     scheduleDraftPersist();
@@ -827,7 +841,7 @@ function bootstrap(): void {
     autoSaveTimer = window.setTimeout(() => {
       autoSaveTimer = null;
       for (const tab of tabs) {
-        if (tab.dirty && tab.filePath && !tab.isGuide) void saveTab(tab, false);
+        if (tab.dirty && tab.filePath && !tab.isGuide) void saveTab(tab, false, true);
       }
     }, 1500);
   };
@@ -1091,7 +1105,8 @@ function bootstrap(): void {
             openInTab({
               title: baseNameOf(opened.filePath),
               filePath: opened.filePath,
-              content: opened.content
+              content: opened.content,
+              encoding: opened.encoding
             });
             updateSearchQuery(editor.view, {
               query,
@@ -1721,7 +1736,12 @@ function bootstrap(): void {
     if (item.filePath && window.editorAPI?.readFolderFile) {
       const opened = await window.editorAPI.readFolderFile(item.filePath);
       if (opened) {
-        openInTab({ title: baseNameOf(opened.filePath), filePath: opened.filePath, content: opened.content });
+        openInTab({
+          title: baseNameOf(opened.filePath),
+          filePath: opened.filePath,
+          content: opened.content,
+          encoding: opened.encoding
+        });
       }
     }
   };

@@ -233,3 +233,29 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
         : {}
   };
 }
+
+/**
+ * Removes line (`//`) and block comments from JSON-with-comments text. String contents are
+ * left alone, so a value such as `"http://host"` survives.
+ */
+export function stripJsonComments(raw: string): string {
+  let out = '';
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '"') {
+      const start = i++;
+      while (i < raw.length && raw[i] !== '"') i += raw[i] === '\\' ? 2 : 1;
+      out += raw.slice(start, ++i);
+    } else if (ch === '/' && raw[i + 1] === '/') {
+      while (i < raw.length && raw[i] !== '\n') i++;
+    } else if (ch === '/' && raw[i + 1] === '*') {
+      const end = raw.indexOf('*/', i + 2);
+      i = end === -1 ? raw.length : end + 2;
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  return out;
+}

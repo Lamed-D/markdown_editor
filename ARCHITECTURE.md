@@ -20,7 +20,7 @@ src/
 │   │   └── view.ts               # EditorView (DOM 재조정, NodeView 수명주기, IME 보호)
 │   └── markdown/                 # 자체 구현 마크다운 파서 & 직렬화기
 │       ├── parser.ts             # CommonMark + GFM + 확장 블록/인라인 파서
-│       └── serializer.ts         # DocNode → 무손실 Markdown 직렬화기
+│       └── serializer.ts         # DocNode → Markdown 직렬화기 (의미 보존, 표기 정규화)
 ├── renderer/
 │   ├── editor/
 │   │   ├── schema.ts             # 문서 노드/마크 스키마 정의
@@ -50,6 +50,6 @@ src/
 3. `keydown`에서 `event.isComposing || event.keyCode === 229` 이벤트를 가로채지 않습니다.
 4. `compositionend` 시 브라우저가 DOM을 실제로 변경한 경우에만 **최소 접두/접미 차분(minimal diff)** 으로 변경된 텍스트 구간만 패치하여 주변 서식 마크(`**한글**` 등)를 손상 없이 유지합니다.
 
-### 2.3 무손실 Markdown 왕복 및 스마트 클립보드
+### 2.3 Markdown 왕복(의미 보존) 및 스마트 클립보드
 - `src/core/markdown/parser.ts`는 YAML 말머리(`---`), `[toc]`, ATX/Setext 제목, GitHub 콜아웃(`> [!NOTE]`), 각주(`[^id]`, `[^id]:`), GFM 표(정렬 + 이스케이프 `\|`), 태스크 목록, 인라인/블록 수식, `<u>`·`^sup^`·`~sub~`·`==highlight==`를 파싱합니다.
 - `createEditor.ts`는 `clipboardTextParser` / `clipboardTextSerializer`를 연결해 마크다운 복사·붙여넣기 시 서식을 보존합니다.

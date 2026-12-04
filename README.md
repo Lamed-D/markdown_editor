@@ -9,7 +9,7 @@
 
 - **자체 구현 편집 코어 & 마크다운 엔진 (`src/core/`)**
   - 불변 문서 트리(`DocNode`), 선택(`TextSelection`/`NodeSelection`), 가역 트랜잭션(`Transaction`/`Step`), 실행 취소/다시 실행(`History`), `DecorationSet`, `InputRule`, 표 엔진(`tables.ts`)을 직접 구현했습니다.
-  - CommonMark + GFM + 확장 문법을 지원하는 제로 의존성 파서 및 무손실 직렬화기를 내장했습니다.
+  - CommonMark + GFM + 확장 문법을 지원하는 제로 의존성 파서 및 직렬화기를 내장했습니다. 저장 시 문서의 의미는 그대로 유지하되 표기는 정규화합니다(예: `*` 글머리표 → `-`, 참조 링크 → 인라인 링크).
   - 마크다운 스마트 복사/붙여넣기(`clipboardTextParser` / `clipboardTextSerializer`)와 Setext 제목(`===`, `---`)을 지원합니다.
 - **실시간 인라인 마커 표시/숨김 (`markerRevealPlugin`)**
   - 커서가 서식 밖에 있을 때는 `**`, `*`, `<u>`, `` ` ``, `~~`, `==`, `^`, `~`, `[텍스트](URL)`, `# ` 같은 마크다운 기호를 숨겨 깔끔한 문서 화면을 유지합니다.

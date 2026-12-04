@@ -20,6 +20,8 @@ interface LineListItem {
   isTask: boolean;
   checked: boolean;
   lines: string[];
+  /** First line as written, before a `[ ]` task marker was split off. */
+  rawBody: string;
   hadBlankBetween: boolean;
 }
 
@@ -45,7 +47,9 @@ function splitTableCells(line: string): string[] {
   for (let i = 0; i < trimmed.length; i++) {
     const ch = trimmed[i];
     if (ch === '\\' && i + 1 < trimmed.length) {
-      current += ch + trimmed[i + 1];
+      // `\|` only exists to keep a pipe from ending the cell (GFM), also inside code spans:
+      // the cell content is a plain `|`. Keeping the backslash made it grow on every save.
+      current += trimmed[i + 1] === '|' ? '|' : ch + trimmed[i + 1];
       i++;
       continue;
     }
@@ -87,6 +91,70 @@ function parseTableAlignments(line: string): Array<'left' | 'center' | 'right' |
 }
 
 export type RefLinkMap = Map<string, { href: string; title: string }>;
+
+// Inline HTML the parser turns into nodes or marks. The serializer uses the same patterns
+// (through `startsInlineMarkup`) to decide when a literal `<` has to be escaped.
+const RE_BR = /^<br\s*\/?>/i;
+const RE_HTML_COMMENT = /^<!--[\s\S]*?-->/;
+const RE_UNDERLINE = /^<u>([\s\S]*?)<\/u>/i;
+const RE_HTML_IMG = /^<img\s+([^>]+?)\s*\/?>/i;
+const RE_HTML_MARK = /^<(b|strong|i|em|del|s|mark|sup|sub|code)\b[^>]*>([\s\S]*?)<\/\1>/i;
+const RE_HTML_ANCHOR = /^<a\s+([^>]+?)>([\s\S]*?)<\/a>/i;
+const RE_RICH_INLINE_PAIR =
+  /^<(span|kbd|abbr|font|small|big|var|samp|cite|q|time|ruby|rt|rp|video|audio|iframe)\b[^>]*>[\s\S]*?<\/\1>/i;
+const RE_RICH_INLINE_VOID = /^<(video|audio|iframe|source)\b[^>]*\/?>/i;
+const RE_ANGLE_LINK = /^<(https?:\/\/[^\s<>]+)>/i;
+const INLINE_HTML_PATTERNS = [
+  RE_BR,
+  RE_HTML_COMMENT,
+  RE_UNDERLINE,
+  RE_HTML_IMG,
+  RE_HTML_MARK,
+  RE_HTML_ANCHOR,
+  RE_RICH_INLINE_PAIR,
+  RE_RICH_INLINE_VOID,
+  RE_ANGLE_LINK
+];
+
+/** Index of the `$` closing inline math opened at `start`, or -1 when `$` there is literal. */
+function findInlineMathClose(text: string, start: number): number {
+  const next = text[start + 1];
+  if (!next || next === '$' || /\s/.test(next)) return -1;
+  let pos = start + 1;
+  while (pos < text.length) {
+    if (text[pos] === '\\') {
+      pos += 2;
+      continue;
+    }
+    if (text[pos] === '\n') return -1;
+    if (text[pos] === '$') {
+      const before = text[pos - 1];
+      const after = text[pos + 1] ?? '';
+      return before && !/\s/.test(before) && !/\d/.test(after) ? pos : -1;
+    }
+    pos++;
+  }
+  return -1;
+}
+
+/**
+ * Whether the parser would read the character at `index` as the start of markup (emphasis,
+ * highlight, superscript, inline math, inline HTML) instead of literal text. The serializer
+ * escapes exactly these characters, so text keeps its meaning without escaping every `_`,
+ * `$` or `<` in a document.
+ */
+export function startsInlineMarkup(text: string, index: number): boolean {
+  const ch = text[index];
+  if (ch === '<') {
+    const rest = text.slice(index);
+    return INLINE_HTML_PATTERNS.some((re) => re.test(rest));
+  }
+  if (ch === '$') return findInlineMathClose(text, index) !== -1;
+  if (ch === '_' || ch === '=' || ch === '^' || ch === '*' || ch === '~') {
+    return matchDelimitedSpan(text, index) !== null;
+  }
+  return false;
+}
 
 /**
  * Parses inline Markdown syntax (marks, links, images, inline math, footnotes, hard breaks)
@@ -158,7 +226,7 @@ export function parseInline(
       continue;
     }
     if (ch === '<') {
-      const brMatch = /^<br\s*\/?>/i.exec(text.slice(i));
+      const brMatch = RE_BR.exec(text.slice(i));
       if (brMatch) {
         flushPlain();
         nodes.push(schema.nodes.hard_break.create());
@@ -167,7 +235,7 @@ export function parseInline(
       }
 
       // HTML comment <!-- ... -->
-      const commentMatch = /^<!--[\s\S]*?-->/.exec(text.slice(i));
+      const commentMatch = RE_HTML_COMMENT.exec(text.slice(i));
       if (commentMatch && schema.nodes.html_inline) {
         flushPlain();
         nodes.push(schema.nodes.html_inline.create({ html: commentMatch[0] }));
@@ -176,7 +244,7 @@ export function parseInline(
       }
 
       // <u>underline</u>
-      const uMatch = /^<u>([\s\S]*?)<\/u>/i.exec(text.slice(i));
+      const uMatch = RE_UNDERLINE.exec(text.slice(i));
       if (uMatch) {
         flushPlain();
         const uMark = schema.marks.underline.create().addToSet(activeMarks);
@@ -186,7 +254,7 @@ export function parseInline(
       }
 
       // HTML <img> tag (supports zoom / width attributes)
-      const imgMatch = /^<img\s+([^>]+?)\s*\/?>/i.exec(text.slice(i));
+      const imgMatch = RE_HTML_IMG.exec(text.slice(i));
       if (imgMatch) {
         const attrs = parseHtmlTagAttrs(imgMatch[1]);
         if (attrs.src) {
@@ -210,7 +278,7 @@ export function parseInline(
       }
 
       // HTML inline semantic tags mapped to editor marks
-      const htmlMarkMatch = /^<(b|strong|i|em|del|s|mark|sup|sub|code)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(text.slice(i));
+      const htmlMarkMatch = RE_HTML_MARK.exec(text.slice(i));
       if (htmlMarkMatch) {
         const tag = htmlMarkMatch[1].toLowerCase();
         const markMap: Record<string, string> = {
@@ -240,7 +308,7 @@ export function parseInline(
       }
 
       // HTML <a href="...">text</a>
-      const anchorMatch = /^<a\s+([^>]+?)>([\s\S]*?)<\/a>/i.exec(text.slice(i));
+      const anchorMatch = RE_HTML_ANCHOR.exec(text.slice(i));
       if (anchorMatch) {
         const attrs = parseHtmlTagAttrs(anchorMatch[1]);
         if (attrs.href !== undefined) {
@@ -255,10 +323,7 @@ export function parseInline(
       }
 
       // Rich inline HTML (<span style=...>, <kbd>, <video>, <audio>, <iframe>, <font>, etc.)
-      const richInlineMatch =
-        /^<(span|kbd|abbr|font|small|big|var|samp|cite|q|time|ruby|rt|rp|video|audio|iframe)\b[^>]*>[\s\S]*?<\/\1>/i.exec(
-          text.slice(i)
-        ) ?? /^<(video|audio|iframe|source)\b[^>]*\/?>/i.exec(text.slice(i));
+      const richInlineMatch = RE_RICH_INLINE_PAIR.exec(text.slice(i)) ?? RE_RICH_INLINE_VOID.exec(text.slice(i));
       if (richInlineMatch && schema.nodes.html_inline) {
         flushPlain();
         nodes.push(schema.nodes.html_inline.create({ html: richInlineMatch[0] }));
@@ -267,7 +332,7 @@ export function parseInline(
       }
 
       // Angle-bracket autolink <https://...>
-      const angleLink = /^<(https?:\/\/[^\s<>]+)>/i.exec(text.slice(i));
+      const angleLink = RE_ANGLE_LINK.exec(text.slice(i));
       if (angleLink) {
         flushPlain();
         const href = angleLink[1];
@@ -302,26 +367,8 @@ export function parseInline(
     }
 
     // 4. Inline Math ($...$)
-    if (ch === '$' && text[i + 1] !== '$' && text[i + 1] && !/\s/.test(text[i + 1])) {
-      let pos = i + 1;
-      let foundClose = -1;
-      while (pos < len) {
-        if (text[pos] === '\\') {
-          pos += 2;
-          continue;
-        }
-        if (text[pos] === '\n') break;
-        if (text[pos] === '$') {
-          const before = text[pos - 1];
-          const after = text[pos + 1] ?? '';
-          if (before && !/\s/.test(before) && !/\d/.test(after)) {
-            foundClose = pos;
-            break;
-          }
-          break;
-        }
-        pos++;
-      }
+    if (ch === '$') {
+      const foundClose = findInlineMathClose(text, i);
       if (foundClose !== -1) {
         flushPlain();
         const latex = text.slice(i + 1, foundClose);
@@ -476,47 +523,35 @@ function parseBracketLink(
   return { label, href, title, end: p + 1 };
 }
 
-function tryParseDelimitedMark(
-  text: string,
-  start: number,
-  schema: Schema,
-  activeMarks: readonly Mark[]
-): { nodes: DocNode[]; nextIndex: number } | null {
+/** A delimiter-wrapped span (`**x**`, `_x_`, `==x==`, `^x^`...) found at a position. */
+interface DelimitedSpan {
+  markNames: string[];
+  innerStart: number;
+  innerEnd: number;
+  nextIndex: number;
+}
+
+/** Pure matcher shared by the parser and by the serializer's escaping (`startsInlineMarkup`). */
+function matchDelimitedSpan(text: string, start: number): DelimitedSpan | null {
   const ch = text[start];
   let run = 1;
   while (text[start + run] === ch) run++;
+  const validInner = (from: number, to: number): boolean => to > from && !/^\s|\s$/.test(text.slice(from, to));
 
   // ***strong+em*** or ___strong+em___
   if ((ch === '*' || ch === '_') && run >= 3) {
-    const closeStr = ch.repeat(3);
-    const closeIdx = findClosingDelimiter(text, start + 3, closeStr);
-    if (closeIdx !== -1) {
-      const inner = text.slice(start + 3, closeIdx);
-      if (inner.length > 0 && !/^\s|\s$/.test(inner)) {
-        const nextMarks = schema.marks.em
-          .create()
-          .addToSet(schema.marks.strong.create().addToSet(activeMarks));
-        return { nodes: parseInline(inner, schema, nextMarks), nextIndex: closeIdx + 3 };
-      }
+    const closeIdx = findClosingDelimiter(text, start + 3, ch.repeat(3));
+    if (closeIdx !== -1 && validInner(start + 3, closeIdx)) {
+      return { markNames: ['strong', 'em'], innerStart: start + 3, innerEnd: closeIdx, nextIndex: closeIdx + 3 };
     }
   }
 
   // **, __, ~~, ==
   if (run >= 2 && (ch === '*' || ch === '_' || ch === '~' || ch === '=')) {
-    const markName =
-      ch === '*' || ch === '_'
-        ? 'strong'
-        : ch === '~'
-          ? 'strike'
-          : 'highlight';
-    const marker = ch.repeat(2);
-    const closeIdx = findClosingDelimiter(text, start + 2, marker);
-    if (closeIdx !== -1) {
-      const inner = text.slice(start + 2, closeIdx);
-      if (inner.length > 0 && !/^\s|\s$/.test(inner)) {
-        const nextMarks = schema.marks[markName].create().addToSet(activeMarks);
-        return { nodes: parseInline(inner, schema, nextMarks), nextIndex: closeIdx + 2 };
-      }
+    const markName = ch === '*' || ch === '_' ? 'strong' : ch === '~' ? 'strike' : 'highlight';
+    const closeIdx = findClosingDelimiter(text, start + 2, ch.repeat(2));
+    if (closeIdx !== -1 && validInner(start + 2, closeIdx)) {
+      return { markNames: [markName], innerStart: start + 2, innerEnd: closeIdx, nextIndex: closeIdx + 2 };
     }
   }
 
@@ -527,16 +562,28 @@ function tryParseDelimitedMark(
 
     const markName = ch === '*' || ch === '_' ? 'em' : ch === '^' ? 'sup' : 'sub';
     const closeIdx = findClosingSingleDelimiter(text, start + 1, ch);
-    if (closeIdx !== -1) {
-      const inner = text.slice(start + 1, closeIdx);
-      if (inner.length > 0 && !/^\s|\s$/.test(inner)) {
-        const nextMarks = schema.marks[markName].create().addToSet(activeMarks);
-        return { nodes: parseInline(inner, schema, nextMarks), nextIndex: closeIdx + 1 };
-      }
+    if (closeIdx !== -1 && validInner(start + 1, closeIdx)) {
+      return { markNames: [markName], innerStart: start + 1, innerEnd: closeIdx, nextIndex: closeIdx + 1 };
     }
   }
 
   return null;
+}
+
+function tryParseDelimitedMark(
+  text: string,
+  start: number,
+  schema: Schema,
+  activeMarks: readonly Mark[]
+): { nodes: DocNode[]; nextIndex: number } | null {
+  const span = matchDelimitedSpan(text, start);
+  if (!span) return null;
+  let nextMarks = activeMarks;
+  for (const name of span.markNames) nextMarks = schema.marks[name].create().addToSet(nextMarks);
+  return {
+    nodes: parseInline(text.slice(span.innerStart, span.innerEnd), schema, nextMarks),
+    nextIndex: span.nextIndex
+  };
 }
 
 function findClosingDelimiter(text: string, from: number, marker: string): number {
@@ -1038,6 +1085,7 @@ function parseListBlock(
         isTask,
         checked,
         lines: [body],
+        rawBody: m[6],
         hadBlankBetween: false
       });
       i++;
@@ -1069,10 +1117,13 @@ function parseListBlock(
       const ensured = ensureListItemBlocks(childBlocks, schema);
       return schema.nodes.task_item.create({ checked: it.checked }, ensured);
     });
-    return { node: schema.nodes.task_list.create(null, taskItems), nextIndex: i };
+    const taskAttrs = schema.nodes.task_list.spec.attrs?.tight ? { tight } : null;
+    return { node: schema.nodes.task_list.create(taskAttrs, taskItems), nextIndex: i };
   }
 
   const listItems = items.map((it) => {
+    // In a list that mixes task and plain items the `[ ]` is ordinary text: keep it
+    if (it.isTask) it.lines[0] = it.rawBody;
     const childBlocks = parseBlocks(it.lines, schema, false);
     const ensured = ensureListItemBlocks(childBlocks, schema);
     return schema.nodes.list_item.create(null, ensured);

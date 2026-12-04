@@ -6,8 +6,8 @@ import type { DocNode } from '../../../core/editor';
 import { serializeMarkdownDoc } from '../../../core/markdown';
 
 /**
- * Serializes an immutable {@link DocNode} tree back into lossless Markdown text.
+ * Serializes an immutable {@link DocNode} tree back into Markdown text (normalized, see the core serializer).
  */
 export function serializeMarkdown(doc: DocNode): string {
-  return serializeMarkdownDoc(doc, { tightLists: true });
+  return serializeMarkdownDoc(doc);
 }

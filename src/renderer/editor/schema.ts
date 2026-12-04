@@ -298,11 +298,25 @@ const nodes: Record<string, NodeSpec> = {
   },
 
   task_list: {
+    attrs: { tight: { default: true } },
     content: 'task_item+',
     group: 'block',
-    parseDOM: [{ tag: 'ul[data-task-list]' }],
-    toDOM() {
-      return ['ul', { class: 'pm-list pm-task-list', 'data-task-list': 'true' }, 0];
+    parseDOM: [
+      {
+        tag: 'ul[data-task-list]',
+        getAttrs: (dom) => ({ tight: (dom as HTMLElement).getAttribute('data-tight') !== 'false' })
+      }
+    ],
+    toDOM(node) {
+      return [
+        'ul',
+        {
+          class: 'pm-list pm-task-list',
+          'data-task-list': 'true',
+          'data-tight': node.attrs.tight === false ? 'false' : null
+        },
+        0
+      ];
     }
   },
 

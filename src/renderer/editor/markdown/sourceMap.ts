@@ -27,7 +27,7 @@ export interface SourceMap {
 }
 
 export function serializeMarkdownWithMap(doc: DocNode): SourceMap {
-  return serializeMarkdownDocWithMap(doc, { tightLists: true });
+  return serializeMarkdownDocWithMap(doc);
 }
 
 export function parseMarkdownWithLines(markdown: string): { doc: DocNode; topLines: number[] } {

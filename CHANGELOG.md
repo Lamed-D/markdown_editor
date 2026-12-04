@@ -16,6 +16,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Image upload: only image files are passed to the upload command, and a file name that could break out of the command line is uploaded from a plainly named temporary copy.
 - Web content in embedded frames can no longer request camera, microphone, location or notification permissions.
 
+### Saving
+- **Saving is atomic.** The text is written to a temporary file next to the document and then swapped in, so a crash or power loss during a save leaves either the old file or the new one, never a half-written one. Settings and the recent lists are saved the same way. A failed save now shows an error instead of failing silently.
+- **A file keeps its encoding.** A document opened as EUC-KR, UTF-16, Shift_JIS, Big5 or Windows-1252 is saved back in that encoding, and a byte-order mark is kept. Until now every save converted the file to UTF-8 without saying so. If the text contains a character the encoding cannot hold, the file is saved as UTF-8 and a message says so. **Save As** to a new file writes UTF-8.
+- **Changes made by another program are not overwritten silently.** If the file on disk changed since the app last read or saved it, saving asks before overwriting. Autosave skips the file instead of asking.
+- If `conf.user.json` cannot be parsed, the app still starts with default settings, but it now keeps the original as `conf.user.json.bak` and tells you; before, the next settings change replaced the file. Comments in the file no longer break values that contain `//` or `/*`.
+- Problems that the app deliberately survives (a folder that cannot be watched, a list that cannot be saved) are written to `logs/main.log` in the settings folder.
+
+### Markdown output
+- **Loose lists stay loose.** A list written with blank lines between items was saved without them; each list now keeps its own spacing, including task lists.
+- **Escaped characters stay escaped.** `\_text\_`, `\$x\$`, `\==text==`, `2\^3\^` and `\<b>` were saved without the backslash and came back as italics, math, highlight, superscript or bold the next time the file was opened. Only characters that would really start markup are escaped, so `snake_case`, `$5` and `a < b` are written as before.
+- An escaped pipe inside inline code in a table cell (`` `a \| b` ``) gained one more backslash on every save.
+- In a list that mixes task items and plain items, the `[ ]` of the task items was dropped.
+- A link or image address that contains spaces is written as `[text](<my file.md>)` so it also works in other Markdown tools.
+- Files opened from folder search results or Quick Open now remember the detected encoding.
+
 ### Fixed
 - **New file** in the folder panel rejected nothing: a name containing `\`, `/` or `..` could create a file outside the folder. Such names are now refused. Creating a file whose name already exists opens it; if it could not be read it was replaced by an empty file, which no longer happens.
 - Folder search reads files with the same encoding detection as opening them (EUC-KR files were searched as garbage), and a slow regular expression can no longer freeze the app for more than a few seconds.
