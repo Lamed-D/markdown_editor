@@ -240,6 +240,13 @@ export function createMarkerRevealPlugin(
    * heading.
    */
   let editorFocused = false;
+  /**
+   * The primary mouse button is held on the editor (a click or a drag selection in progress).
+   * Markers stay as they are until it is released: showing or hiding one redraws the block
+   * under the pointer, and the browser then drops the selection it is dragging, so a drag
+   * that reached a code span or bold text stopped there.
+   */
+  let mouseSelecting = false;
 
   return new Plugin<DecorationSet>({
     key: markerRevealKey,
@@ -248,7 +255,7 @@ export function createMarkerRevealPlugin(
         return buildMarkerDecorations(state);
       },
       apply(tr, prev, _oldState, newState) {
-        if (isImeComposing(newState, activeView)) {
+        if (isImeComposing(newState, activeView) || (mouseSelecting && !tr.docChanged)) {
           return prev.map(tr.mapping, tr.doc);
         }
         return buildMarkerDecorations(newState);
@@ -265,7 +272,8 @@ export function createMarkerRevealPlugin(
         timer = window.setTimeout(() => {
           timer = null;
           const view = activeView;
-          if (!view || view.isDestroyed) return;
+          // A drag that starts with the click that gives focus: the release picks the focus up.
+          if (!view || view.isDestroyed || mouseSelecting) return;
           const focused = view.dom.contains(document.activeElement);
           if (focused === editorFocused || isImeComposing(view.state, view)) return;
           editorFocused = focused;
@@ -277,6 +285,25 @@ export function createMarkerRevealPlugin(
       for (const type of focusEvents) editorView.dom.addEventListener(type, sync);
       editorView.dom.addEventListener('focus', sync, true);
       editorView.dom.addEventListener('blur', sync, true);
+
+      const onMouseDown = (e: MouseEvent) => {
+        if (e.button === 0) mouseSelecting = true;
+      };
+      const endMouseSelection = () => {
+        if (!mouseSelecting) return;
+        mouseSelecting = false;
+        const view = activeView;
+        if (!view || view.isDestroyed || isImeComposing(view.state, view)) return;
+        editorFocused = view.dom.contains(document.activeElement);
+        view.dispatch(view.state.tr.setMeta(markerRevealKey, 'mouseup'));
+      };
+      // A release outside the window is not always reported: a move with no button held ends it too.
+      const onMouseMove = (e: MouseEvent) => {
+        if (mouseSelecting && (e.buttons & 1) === 0) endMouseSelection();
+      };
+      editorView.dom.addEventListener('mousedown', onMouseDown);
+      window.addEventListener('mouseup', endMouseSelection);
+      window.addEventListener('mousemove', onMouseMove);
       return {
         update(view) {
           activeView = view;
@@ -286,6 +313,9 @@ export function createMarkerRevealPlugin(
           for (const type of focusEvents) editorView.dom.removeEventListener(type, sync);
           editorView.dom.removeEventListener('focus', sync, true);
           editorView.dom.removeEventListener('blur', sync, true);
+          editorView.dom.removeEventListener('mousedown', onMouseDown);
+          window.removeEventListener('mouseup', endMouseSelection);
+          window.removeEventListener('mousemove', onMouseMove);
           activeView = null;
         }
       };

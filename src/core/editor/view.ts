@@ -5,7 +5,7 @@
  */
 
 import { Decoration, DecorationSet } from './decoration';
-import { DocNode, DOMOutputSpec, Mark } from './model';
+import { DocNode, DOMOutputSpec, Fragment, Mark } from './model';
 import { Selection, TextSelection } from './selection';
 import { EditorProps, EditorState, PluginView } from './state';
 import { Transaction } from './transaction';
@@ -832,14 +832,34 @@ export class EditorView {
     const sel = window.getSelection();
     if (!sel) return;
     try {
-      const start = this.domAtPos(this.state.selection.from);
-      const end = this.state.selection.empty ? start : this.domAtPos(this.state.selection.to);
-      const range = document.createRange();
-      range.setStart(start.node, start.offset);
-      range.setEnd(end.node, end.offset);
+      // Anchor and head, not from/to: a selection made right to left (dragging backwards,
+      // Shift+Left) must keep its direction, or the next mouse move extends the wrong end.
+      const { anchor, head, empty } = this.state.selection;
+      const base = this.domAtPos(anchor);
+      const extent = empty ? base : this.domAtPos(head);
+      // Already there (the usual case while the mouse drags): rewriting it would restart the
+      // browser's own selection gesture.
+      if (
+        sel.rangeCount > 0 &&
+        sel.anchorNode === base.node &&
+        sel.anchorOffset === base.offset &&
+        sel.focusNode === extent.node &&
+        sel.focusOffset === extent.offset
+      ) {
+        return;
+      }
       this.syncingDom = true;
-      sel.removeAllRanges();
-      sel.addRange(range);
+      if (typeof sel.setBaseAndExtent === 'function') {
+        sel.setBaseAndExtent(base.node, base.offset, extent.node, extent.offset);
+      } else {
+        const start = this.domAtPos(this.state.selection.from);
+        const end = empty ? start : this.domAtPos(this.state.selection.to);
+        const range = document.createRange();
+        range.setStart(start.node, start.offset);
+        range.setEnd(end.node, end.offset);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
       this.syncingDom = false;
     } catch {
       this.syncingDom = false;
@@ -995,17 +1015,38 @@ export class EditorView {
       for (const plugin of this.state.plugins) {
         if (plugin.props.handlePaste?.(this, e)) return;
       }
-      const text = e.clipboardData?.getData('text/plain');
+      const internal = e.clipboardData?.getData(INTERNAL_CLIPBOARD_MIME) || '';
+      const text = internal || e.clipboardData?.getData('text/plain');
       if (text !== undefined && text !== '') {
         e.preventDefault();
-        if (this.props.clipboardTextParser && looksLikeRichMarkdown(text)) {
-          const parsed = this.props.clipboardTextParser(text);
+        if (this.props.clipboardTextParser && (internal || looksLikeRichMarkdown(text))) {
+          // Markdown drops the spaces at a paragraph's edges; an inline copy of " word" keeps them.
+          const edges = internal ? /^([ \t]*)([^]*?)([ \t]*)$/.exec(text) : null;
+          const lead = edges?.[1] ?? '';
+          const trail = edges?.[3] ?? '';
+          const parsed = this.props.clipboardTextParser(edges ? edges[2] : text);
           if (parsed && parsed.childCount > 0) {
             const { from, to } = this.state.selection;
-            if (parsed.childCount === 1 && parsed.firstChild?.type.name === 'paragraph') {
-              this.dispatch(this.state.tr.replaceWith(from, to, parsed.firstChild.content).scrollIntoView());
+            const only = parsed.childCount === 1 ? parsed.firstChild : null;
+            if (only?.type.name === 'paragraph') {
+              let plain = true;
+              only.content.forEach((n) => {
+                if (!n.isText || n.marks.length > 0) plain = false;
+              });
+              if (plain) {
+                // Unformatted text takes the formatting of where it lands (inside code or a link).
+                this.dispatch(this.state.tr.insertText(lead + only.textContent + trail).scrollIntoView());
+                return;
+              }
+              const schema = this.state.schema;
+              let content = only.content;
+              if (lead) content = Fragment.from(schema.text(lead)).append(content);
+              if (trail) content = content.append(Fragment.from(schema.text(trail)));
+              this.dispatch(this.state.tr.replaceWith(from, to, content).scrollIntoView());
             } else {
-              this.dispatch(this.state.tr.replaceWith(from, to, parsed.content).scrollIntoView());
+              const tr =
+                pasteBlocksInline(this.state, parsed.content) ?? this.state.tr.replaceWith(from, to, parsed.content);
+              this.dispatch(tr.scrollIntoView());
             }
             return;
           }
@@ -1014,16 +1055,39 @@ export class EditorView {
       }
     });
 
+    const writeClipboard = (e: ClipboardEvent): boolean => {
+      if (this.state.selection.empty || !this.props.clipboardTextSerializer || !e.clipboardData) return false;
+      const { from, to } = this.state.selection;
+      const payload = clipboardPayload(this.state.doc, from, to, this.props.clipboardTextSerializer);
+      if (!payload) return false;
+      e.clipboardData.setData('text/plain', payload.text);
+      e.clipboardData.setData(INTERNAL_CLIPBOARD_MIME, payload.markdown);
+      e.preventDefault();
+      return true;
+    };
+
     this.dom.addEventListener('copy', (e) => {
       if (this.isStoppedByNodeView(e)) return;
-      if (this.state.selection.empty || !this.props.clipboardTextSerializer) return;
-      const { from, to } = this.state.selection;
-      const sliced = this.state.doc.cut(from, to);
-      const md = this.props.clipboardTextSerializer(sliced);
-      if (md && e.clipboardData) {
-        e.clipboardData.setData('text/plain', md);
-        e.preventDefault();
-      }
+      writeClipboard(e);
+    });
+
+    this.dom.addEventListener('cut', (e) => {
+      if (this.isStoppedByNodeView(e)) return;
+      if (!writeClipboard(e)) return;
+      if (this.editable) this.dispatch(this.state.tr.deleteSelection().scrollIntoView());
+    });
+
+    // Triple click: inside inline code select just the code (between the backticks), anywhere
+    // else select the whole block's text without spilling into the next block.
+    this.dom.addEventListener('mousedown', (e) => {
+      if (e.detail !== 3 || e.button !== 0 || e.shiftKey) return;
+      if (this.isStoppedByNodeView(e)) return;
+      const hit = this.posAtCoords({ left: e.clientX, top: e.clientY });
+      if (!hit) return;
+      const range = tripleClickRange(this.state.doc, hit.pos);
+      if (!range) return;
+      e.preventDefault();
+      this.dispatch(this.state.tr.setSelection(TextSelection.create(this.state.doc, range.from, range.to)));
     });
   }
 
@@ -1088,6 +1152,132 @@ export class EditorView {
     }
     this.dispatch(tr);
   }
+}
+
+/** Clipboard type carrying the selection as Markdown, so pastes inside the editor keep formatting. */
+export const INTERNAL_CLIPBOARD_MIME = 'application/x-md-editor-markdown';
+
+/** Stands in for inline nodes without text (images, math) while copying. */
+const OBJECT_REPLACEMENT = String.fromCharCode(0xfffc);
+
+/**
+ * What a copy of `from..to` puts on the clipboard.
+ *
+ * Inside one textblock, `text` is the text as shown, with no list marker, heading `#` or
+ * backticks, so a word copied from `` 1. `cmd` `` pastes as `cmd`. A selection with inline
+ * nodes that have no text (images, math) uses inline Markdown instead so they are not lost.
+ * Across blocks, `text` stays Markdown. `markdown` keeps the formatting for pastes back into
+ * the editor; for a single block it holds only the inline content, so it pastes inline.
+ */
+export function clipboardPayload(
+  doc: DocNode,
+  from: number,
+  to: number,
+  serialize: (doc: DocNode) => string
+): { text: string; markdown: string } | null {
+  if (from >= to) return null;
+  const $from = doc.resolve(from);
+  const $to = doc.resolve(to);
+  const sameBlock = $from.parent === $to.parent && $from.parent.isTextblock && $from.start() === $to.start();
+  if (!sameBlock) {
+    const md = serialize(doc.cut(from, to));
+    return md ? { text: md, markdown: md } : null;
+  }
+
+  const block = $from.parent;
+  const start = $from.start();
+  const plain = doc.textBetween(from, to, '', (node) => (node.type.name === 'hard_break' ? '\n' : OBJECT_REPLACEMENT));
+  if (block.type.spec.code) {
+    return plain ? { text: plain, markdown: plain } : null;
+  }
+  const paragraph = doc.type.schema.nodes.paragraph;
+  // Spaces at the edges are kept outside the Markdown, which would drop them when parsed back.
+  const lead = /^[ \t]*/.exec(plain)?.[0] ?? '';
+  const trail = lead.length < plain.length ? (/[ \t]*$/.exec(plain)?.[0] ?? '') : '';
+  const inline = block.content.cut(from - start + lead.length, to - start - trail.length);
+  const markdown = paragraph
+    ? lead + serialize(doc.type.create(null, paragraph.create(null, inline))).trim() + trail
+    : plain;
+  const text = plain.includes(OBJECT_REPLACEMENT) ? markdown : plain;
+  return text ? { text, markdown } : null;
+}
+
+/**
+ * Pastes `blocks` at a caret (or a selection) inside one textblock by splitting it there: a
+ * pasted first paragraph continues the text before the caret and the text after the caret
+ * continues a pasted last paragraph, the way typing the text would have put it. `null` when
+ * that does not apply (empty block, code, selection across blocks, content the parent cannot
+ * hold) and the caller should insert the blocks as they are.
+ */
+function pasteBlocksInline(state: EditorState, blocks: Fragment): Transaction | null {
+  const { $from, $to, from, to } = state.selection;
+  const block = $from.parent;
+  if ($from.depth === 0 || !block.isTextblock || block.type.spec.code) return null;
+  if ($to.parent !== block || $from.start() !== $to.start()) return null;
+  const start = $from.start();
+  const before = block.content.cut(0, from - start);
+  const after = block.content.cut(to - start);
+  if (before.size === 0 && after.size === 0) return null;
+
+  const nodes: DocNode[] = [];
+  blocks.forEach((node) => nodes.push(node));
+  if (nodes.some((n) => !n.isBlock)) return null;
+  const isParagraph = (n: DocNode) => n.type.name === 'paragraph';
+
+  const first = nodes[0];
+  if (isParagraph(first)) nodes[0] = block.copy(before.append(first.content));
+  else if (before.size > 0) nodes.unshift(block.copy(before));
+
+  // Where the caret goes: right after the pasted content, before the text that followed it.
+  let caretFromEnd: number | null = null;
+  const last = nodes[nodes.length - 1];
+  if (isParagraph(last)) {
+    nodes[nodes.length - 1] = last.copy(last.content.append(after));
+    caretFromEnd = after.size + 1;
+  } else if (after.size > 0) {
+    nodes.push(block.copy(after));
+    caretFromEnd = after.size + 1;
+  }
+
+  const container = $from.node($from.depth - 1);
+  if (nodes.some((n) => !container.type.canContain(n))) return null;
+
+  const blockFrom = $from.before();
+  const tr = state.tr.replaceWith(blockFrom, $from.after(), nodes);
+  const end = blockFrom + nodes.reduce((sum, n) => sum + n.nodeSize, 0);
+  const $caret = tr.doc.resolve(caretFromEnd === null ? end : end - caretFromEnd);
+  tr.setSelection(caretFromEnd === null ? Selection.near($caret, -1) : TextSelection.create(tr.doc, $caret.pos));
+  return tr;
+}
+
+/**
+ * Range a triple click at `pos` selects: the inline code span around `pos` if there is one,
+ * otherwise the whole textblock's content. `null` leaves the click to the browser.
+ */
+export function tripleClickRange(doc: DocNode, pos: number): { from: number; to: number } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  const block = $pos.parent;
+  if (!block.isTextblock || block.type.spec.code) return null;
+  const start = $pos.start();
+  const offset = $pos.parentOffset;
+
+  // Inline children as [from, to, isCode], in block-relative offsets.
+  const spans: Array<[number, number, boolean]> = [];
+  block.forEach((child, childOffset) => {
+    const isCode = child.isText && child.marks.some((m) => m.type.name === 'code');
+    spans.push([childOffset, childOffset + child.nodeSize, isCode]);
+  });
+  // A click on a span's edge counts as inside it (the caret lands before or after the text).
+  const hit = spans.findIndex(([s, e, code]) => code && offset >= s && offset <= e);
+  if (hit >= 0) {
+    let first = hit;
+    let last = hit;
+    while (first > 0 && spans[first - 1][2] && spans[first - 1][1] === spans[first][0]) first--;
+    while (last < spans.length - 1 && spans[last + 1][2] && spans[last + 1][0] === spans[last][1]) last++;
+    if (spans[last][1] > spans[first][0]) return { from: start + spans[first][0], to: start + spans[last][1] };
+  }
+  if (block.content.size === 0) return null;
+  return { from: start, to: start + block.content.size };
 }
 
 function looksLikeRichMarkdown(text: string): boolean {
