@@ -5,6 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+# The checks only read the repository
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces the run in progress
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     # the app ships for Windows, macOS and Linux: typecheck, tests and build on each

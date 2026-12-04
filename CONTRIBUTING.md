@@ -11,7 +11,7 @@
 - **npm**: v10 이상
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/Lamed-D/markdown_editor.git
 cd markdown_editor
 npm install
 npm run dev

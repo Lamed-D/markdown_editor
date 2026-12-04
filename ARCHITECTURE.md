@@ -17,7 +17,7 @@ src/
 │   │   ├── state.ts              # EditorState, Plugin, PluginKey
 │   │   ├── commands.ts           # keymap, history(undo/redo), list commands, InputRule 엔진
 │   │   ├── tables.ts             # GFM 표 노드·셀 이동(Tab)·행/열·정렬 명령
-│   │   └── view.ts               # EditorView (DOM 재조정, NodeView 수명주기, IME 보호)
+│   │   └── view.ts               # EditorView (변경된 블록만 다시 그리는 DOM 재조정, NodeView 수명주기, IME 보호)
 │   └── markdown/                 # 자체 구현 마크다운 파서 & 직렬화기
 │       ├── parser.ts             # CommonMark + GFM + 확장 블록/인라인 파서
 │       └── serializer.ts         # DocNode → Markdown 직렬화기 (의미 보존, 표기 정규화)
@@ -31,9 +31,20 @@ src/
 │   │   └── plugins/              # imeGuardPlugin, markerRevealPlugin, inputRules, searchPlugin
 │   ├── styles/                   # 테마 변수, 에디터·마커·콜아웃 CSS
 │   └── App.ts                    # 사이드바·다중 탭·찾기/바꾸기·초안 복구·소스 모드 컨트롤러
-├── main/index.ts                 # Electron 메인 프로세스 (한국어 메뉴, 파일/폴더/내보내기 IPC)
-├── preload/index.ts              # contextBridge IPC 브리지
-└── shared/helpGuides.ts          # 내장 한국어 도움말 가이드 4종
+├── main/
+│   ├── index.ts                  # Electron 메인 프로세스 (ko/en 메뉴, 파일/폴더/내보내기 IPC, IPC 신뢰 경계)
+│   ├── fsSafe.ts                 # 원자적 파일 쓰기, 내용 해시
+│   └── log.ts                    # <userData>/logs/main.log 기록
+├── preload/index.ts              # contextBridge IPC 브리지 (샌드박스에서 실행)
+└── shared/
+    ├── helpGuides.ts             # 내장 도움말 가이드 (ko/en, shared/docs/)
+    ├── i18n/                     # UI 문자열 (ko/en)
+    ├── settings.ts               # 설정 스키마·병합, 주석 허용 JSON 처리
+    ├── textEncoding.ts           # 인코딩 감지·디코딩·인코딩(EUC-KR 등 원본 인코딩 유지)
+    ├── htmlSanitize.ts           # 문서 내 HTML 정화(DOMPurify), 링크 주소 필터
+    ├── fileView.ts               # 파일 목록/트리 정렬, 문서 확장자 집합
+    ├── shortcuts.ts              # 단축키 해석·표시
+    └── boundedMap.ts             # 크기 제한 LRU 캐시
 ```
 
 ---

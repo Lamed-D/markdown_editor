@@ -159,6 +159,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `npm run dist` (and `build-exe.bat`) now builds the installer, the portable exe and the zip.
 - The release workflow publishes the zip alongside the Setup / Portable exe.
 
+## [0.1.4] - 2026-11-28
+
+### Korean / English UI
+- The menus, toolbar, dialogs and the built-in help guides are available in Korean and English. The language follows the operating system by default and can be changed under **Settings**.
+
 ## [0.1.3] - 2026-11-28
 
 ### Tables
