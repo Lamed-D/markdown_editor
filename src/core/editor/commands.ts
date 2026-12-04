@@ -532,9 +532,6 @@ export function splitListItem(itemType: NodeType): Command {
 
     const item = $from.node(itemDepth);
     const listDepth = itemDepth - 1;
-    const listNode = $from.node(listDepth);
-    const itemPos = $from.before(itemDepth);
-    const itemEnd = $from.after(itemDepth);
 
     // Pressing Enter inside an empty list item lifts it out into a normal paragraph
     if (item.textContent.trim() === '' && item.childCount === 1) {
@@ -545,6 +542,10 @@ export function splitListItem(itemType: NodeType): Command {
       let tr = state.tr;
       if (!empty) tr = tr.delete(from, to);
       const $pos = tr.doc.resolve(tr.selection.from);
+      // The delete changed the list (and may have joined items): rebuild from the current doc,
+      // not from the nodes and positions captured before it
+      const listNode = $pos.node(listDepth);
+      const itemPos = $pos.before(itemDepth);
       const p = $pos.parent;
       const offset = $pos.parentOffset;
       const firstP = p.copy(p.content.cut(0, offset));
@@ -553,9 +554,9 @@ export function splitListItem(itemType: NodeType): Command {
       const newAttrs = itemType.name === 'task_item' ? { checked: false } : item.attrs;
       const secondItem = itemType.create(newAttrs, secondP);
 
-      const idx = $from.index(listDepth);
-      const listStart = $from.before(listDepth);
-      const listEnd = $from.after(listDepth);
+      const idx = $pos.index(listDepth);
+      const listStart = $pos.before(listDepth);
+      const listEnd = $pos.after(listDepth);
       const beforeItems: DocNode[] = [];
       const afterItems: DocNode[] = [];
       for (let i = 0; i < listNode.childCount; i++) {

@@ -582,7 +582,8 @@ export function columnResizing(): Plugin {
       let lastWidth = 80;
 
       const findEdgeCell = (e: MouseEvent): HTMLTableCellElement | null => {
-        const target = e.target as HTMLElement | null;
+        // The window-level listener also sees moves whose target is the document or the window.
+        const target = e.target instanceof Element ? e.target : null;
         const cell = target?.closest('td, th') as HTMLTableCellElement | null;
         if (!cell || !editorView.dom.contains(cell)) return null;
         const rect = cell.getBoundingClientRect();

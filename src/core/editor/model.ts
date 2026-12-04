@@ -655,7 +655,7 @@ export class DocNode {
   }
 
   /** Slices a text node or container node to `[from, to]`. */
-  cut(from: number, to = this.content.size): DocNode {
+  cut(from: number, to = this.isText ? this.nodeSize : this.content.size): DocNode {
     if (this.isText) {
       const sliced = (this.text ?? '').slice(from, to);
       return this.type.schema.text(sliced, this.marks);
@@ -791,9 +791,13 @@ export class ResolvedPos {
       const first = parent.maybeChild(0);
       return first && first.type.name !== 'text' ? Mark.none : first && first.marks.every((m) => m.type.inclusive) ? first.marks : Mark.none;
     }
-    const prev = this.parentOffset > offset ? parent.maybeChild(index) : parent.maybeChild(index - 1);
+    const inside = this.parentOffset > offset;
+    const prev = inside ? parent.maybeChild(index) : parent.maybeChild(index - 1);
     if (!prev) return Mark.none;
-    return prev.marks.filter((m) => m.type.inclusive || this.parentOffset < offset + prev.nodeSize);
+    if (inside) return prev.marks;
+    // At a node boundary a non-inclusive mark (link) continues only if the next node carries it too
+    const next = parent.maybeChild(index);
+    return prev.marks.filter((m) => m.type.inclusive || (next !== null && m.isInSet(next.marks)));
   }
 
   /** Resolves an integer position within `doc`, clamping safely to `[0, doc.content.size]`. */

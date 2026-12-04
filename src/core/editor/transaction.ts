@@ -39,8 +39,17 @@ export class ReplaceStep implements Step {
   }
 
   invert(doc: DocNode): Step {
-    const removed = sliceDocRange(doc, this.from, this.to);
-    return new ReplaceStep(this.from, this.from + this.slice.size, removed);
+    const $from = doc.resolve(this.from);
+    const $to = doc.resolve(this.to);
+    if ($from.parent === $to.parent) {
+      const removed = sliceDocRange(doc, this.from, this.to);
+      return new ReplaceStep(this.from, this.from + this.slice.size, removed);
+    }
+    // A replace across blocks joins them, so re-inserting the removed slice at one point cannot
+    // rebuild them: put back every original child of the shared ancestor that the range touched.
+    const range = coveringRange(doc, this.from, this.to);
+    const grown = this.apply(doc).content.size - doc.content.size;
+    return new ReplaceStep(range.from, range.to + grown, range.content);
   }
 
   getMap(): StepMap {
@@ -68,8 +77,9 @@ export class AddMarkStep implements Step {
     );
   }
 
-  invert(_doc: DocNode): Step {
-    return new RemoveMarkStep(this.from, this.to, this.mark);
+  invert(doc: DocNode): Step {
+    // Removing the mark from the whole range would also strip it where it was already set
+    return RestoreRangeStep.before(doc, this.from, this.to);
   }
 
   getMap(): StepMap {
@@ -102,11 +112,42 @@ export class RemoveMarkStep implements Step {
     });
   }
 
-  invert(_doc: DocNode): Step {
-    if (this.mark instanceof Mark) {
-      return new AddMarkStep(this.from, this.to, this.mark);
-    }
-    return new RemoveMarkStep(this.from, this.to, this.mark);
+  invert(doc: DocNode): Step {
+    // Re-adding cannot know which parts carried the mark (or its attrs, for a MarkType)
+    return RestoreRangeStep.before(doc, this.from, this.to);
+  }
+
+  getMap(): StepMap {
+    return StepMap.empty;
+  }
+}
+
+/**
+ * Puts back the original nodes of a range whose size is unchanged (the inverse of a mark step).
+ */
+export class RestoreRangeStep implements Step {
+  readonly from: number;
+  readonly to: number;
+  readonly content: Fragment;
+
+  constructor(from: number, to: number, content: Fragment) {
+    this.from = from;
+    this.to = to;
+    this.content = content;
+  }
+
+  /** Captures what `[from, to]` holds in `doc`, widened to whole blocks when it spans several. */
+  static before(doc: DocNode, from: number, to: number): RestoreRangeStep {
+    const range = coveringRange(doc, from, to);
+    return new RestoreRangeStep(range.from, range.to, range.content);
+  }
+
+  apply(doc: DocNode): DocNode {
+    return new ReplaceStep(this.from, this.to, this.content).apply(doc);
+  }
+
+  invert(doc: DocNode): Step {
+    return RestoreRangeStep.before(doc, this.from, this.to);
   }
 
   getMap(): StepMap {
@@ -202,21 +243,48 @@ function replaceAcrossBlocks(doc: DocNode, from: number, to: number, slice: Frag
   const beforeFrag = container.content.cut(0, localFrom);
   const afterFrag = container.content.cut(localTo);
 
-  // Merge trailing textblock content into leading textblock when joining two textblocks with empty slice
+  // Merge trailing textblock content into leading textblock when joining two textblocks; an
+  // inline slice (typed or pasted text) goes between them, never bare into the container
+  const inlineSlice = slice.content.every((n) => n.isInline);
   if (
-    slice.size === 0 &&
+    inlineSlice &&
     beforeFrag.lastChild &&
     afterFrag.firstChild &&
     beforeFrag.lastChild.isTextblock &&
     afterFrag.firstChild.isTextblock
   ) {
     const mergedBlock = beforeFrag.lastChild.copy(
-      beforeFrag.lastChild.content.append(afterFrag.firstChild.content)
+      beforeFrag.lastChild.content.append(slice).append(afterFrag.firstChild.content)
     );
     const prefix = Fragment.fromArray(beforeFrag.content.slice(0, -1));
     const suffix = Fragment.fromArray(afterFrag.content.slice(1));
     const newContainer = container.copy(prefix.append(Fragment.from(mergedBlock)).append(suffix));
     return replaceNodeAtDepth(doc, $from, sharedDepth, 0, newContainer);
+  }
+
+  // Same join when the two textblocks sit at different depths or in different wrappers (list items)
+  if (
+    inlineSlice &&
+    $from.depth > sharedDepth &&
+    $to.depth > sharedDepth &&
+    $from.parent.isTextblock &&
+    $to.parent.isTextblock &&
+    !crossesIsolating($from, sharedDepth) &&
+    !crossesIsolating($to, sharedDepth)
+  ) {
+    const joined = joinTextblocksAcrossDepths($from, $to, sharedDepth, slice);
+    return replaceNodeAtDepth(doc, $from, sharedDepth, 0, container.copy(joined));
+  }
+
+  // No join possible (table cells): keep the inline slice inside the textblock at either end
+  if (inlineSlice && slice.size > 0) {
+    if ($from.parent.isTextblock) {
+      const inserted = replaceInsideSameParent(doc, from, from, slice);
+      return replaceAcrossBlocks(inserted, from + slice.size, to + slice.size, Fragment.empty);
+    }
+    if ($to.parent.isTextblock) {
+      return replaceAcrossBlocks(replaceInsideSameParent(doc, to, to, slice), from, to, Fragment.empty);
+    }
   }
 
   const newContainer = container.copy(beforeFrag.append(slice).append(afterFrag));
@@ -229,6 +297,75 @@ function findSharedDepth(a: ReturnType<DocNode['resolve']>, b: ReturnType<DocNod
     if (a.node(d) === b.node(d)) return d;
   }
   return 0;
+}
+
+/** True when a node between `depth` (exclusive) and the position's textblock is `isolating`. */
+function crossesIsolating($pos: ReturnType<DocNode['resolve']>, depth: number): boolean {
+  for (let d = $pos.depth; d > depth; d--) {
+    if ($pos.node(d).type.spec.isolating) return true;
+  }
+  return false;
+}
+
+/**
+ * New children of the node at `depth` after deleting `$from..$to`: the textblock of `$to` is
+ * merged into the textblock of `$from` (with `slice` in between). What remains of each ancestor
+ * of `$to` moves into the ancestor of `$from` at the same depth when the types match, and
+ * otherwise stays behind as a trimmed copy.
+ */
+function joinTextblocksAcrossDepths(
+  $from: ReturnType<DocNode['resolve']>,
+  $to: ReturnType<DocNode['resolve']>,
+  depth: number,
+  slice: Fragment
+): Fragment {
+  const extra: DocNode[][] = [];
+  let carry: DocNode[] = [];
+  for (let d = $to.depth - 1; d > depth; d--) {
+    const right = $to.node(d);
+    const pending = [...carry, ...right.content.content.slice($to.index(d) + 1)];
+    if (d < $from.depth && $from.node(d).type === right.type) {
+      extra[d] = pending;
+      carry = [];
+    } else {
+      carry = pending.length > 0 ? [right.copy(Fragment.fromArray(pending))] : [];
+    }
+  }
+
+  let node = $from.parent.copy(
+    $from.parent.content
+      .cut(0, $from.parentOffset)
+      .append(slice)
+      .append($to.parent.content.cut($to.parentOffset))
+  );
+  for (let d = $from.depth - 1; d > depth; d--) {
+    const left = $from.node(d);
+    node = left.copy(
+      Fragment.fromArray([...left.content.content.slice(0, $from.index(d)), node, ...(extra[d] ?? [])])
+    );
+  }
+
+  const siblings = $from.node(depth).content.content;
+  return Fragment.fromArray([
+    ...siblings.slice(0, $from.index(depth)),
+    node,
+    ...carry,
+    ...siblings.slice($to.index(depth) + 1)
+  ]);
+}
+
+/**
+ * Widens `[from, to]` to whole children of the deepest node containing both ends, so that the
+ * returned content can replace the range without leaving half-open nodes.
+ */
+function coveringRange(doc: DocNode, from: number, to: number): { from: number; to: number; content: Fragment } {
+  const $from = doc.resolve(from);
+  const $to = doc.resolve(to);
+  const d = findSharedDepth($from, $to);
+  const start = $from.depth > d ? $from.before(d + 1) : from;
+  const end = $to.depth > d ? $to.after(d + 1) : to;
+  const cStart = $from.start(d);
+  return { from: start, to: end, content: $from.node(d).content.cut(start - cStart, end - cStart) };
 }
 
 function sliceDocRange(doc: DocNode, from: number, to: number): Fragment {
