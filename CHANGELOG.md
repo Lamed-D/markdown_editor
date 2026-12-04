@@ -3,6 +3,52 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-05
+
+### Copying and selecting
+- **Copy gives you the text you see.** Copying a word from a list item written as `` 1. `python pattern.py` `` used to put `` 1. `pattern` `` on the clipboard. A selection inside one block now copies its text only, with no list marker, heading `#` or backticks. A selection across several blocks, or one that contains an image or a formula, is still copied as Markdown, and **Copy as Markdown** (`Ctrl+Shift+C`) always copies Markdown.
+- Pasting inside the app keeps bold, code and links, and keeps the spaces at the edges of the copied text. Unformatted text takes the formatting of the place it is pasted into. Several paragraphs pasted in the middle of a paragraph are inserted at the caret; they used to land after the paragraph.
+- **Triple click** inside inline code selects just the code. Elsewhere it selects the text of that block and no longer reaches into the next one.
+- **Dragging a selection across inline code or bold text no longer stops there**, and dragging from right to left works.
+- Cut (`Ctrl+X`) puts the same content on the clipboard as copy.
+- In source mode, **Copy as Markdown** and **Copy as Plain Text** copied only the part of a long selection that was on screen.
+
+### Editing
+- **Making part of a text bold deleted the rest of it.** Selecting "hell" in "hello world" and pressing `Ctrl+B` left only "hell".
+- Undo after deleting a selection that spans several paragraphs or list items produced a broken document. Undo now restores the blocks exactly.
+- Pressing Enter with text selected in a list or task item removed characters from the following paragraph.
+- Typing over a selection that spans several blocks left the typed text outside any paragraph. The blocks are now joined around it, also across list items.
+- Undo of a formatting change restores the formatting that was there before; undoing "remove bold" did nothing, and undoing "bold" on a larger selection also removed bold that was already there.
+- Typing right after a link no longer extends the link.
+- Typing `my_var_`, `3~5`, or `$5 and $` no longer turns the text into italics, subscript or a formula. Formatting applied while typing keeps formatting already on that text and is not applied inside inline code.
+- **Read-only mode** now also protects code blocks, the code language box and image controls.
+
+### Markdown output
+- A line break inside a table cell, heading or footnote is saved as `<br>`. It was saved as a real line break, which split the table row or the heading the next time the file was opened.
+- **Link definitions that nothing refers to are kept**, including the comment idiom `[//]: # (comment)`. They used to be deleted on save. They are shown as a raw block.
+- Code in an indented fence no longer keeps the fence's indent, and code inside an ordered list item no longer gains a space on every save.
+- A link title with an apostrophe (`[a](url "it's")`) or in parentheses is read as a title; it used to become part of the address.
+- An underscore inside a word is not emphasis in any script, so `파일명_버전_최종` stays as written.
+- Saving while a marker is open for editing as text (after clicking `**` or `##`) wrote the marker as escaped characters and lost the formatting.
+
+### Saving
+- A save that failed because the disk was full could leave the original file empty. The original is now left untouched.
+- **The same file open in two windows:** saving in one window now shows the "changed on disk" notice in the other, and saving there asks before overwriting. One window's changes used to be overwritten silently.
+- A document restored after a crash, a tab under a renamed folder and a newly created file keep the file's encoding and are checked for changes on disk when saved.
+- Importing `a.docx` next to an existing `a.md` opens the result as `a-2.md` instead of taking the existing file's name.
+- If you typed while a save was in progress, the tab could be marked as saved with the new text unsaved.
+- If the settings file cannot be read (for example while another program holds it), settings are no longer overwritten with defaults.
+
+### Security
+- The confirmation before writing to a file the window never opened (added in 0.1.12) could be avoided through the window's file context, creating or renaming a file, or opening a file in a new window. These now go through the same check, and file names must be plain names.
+- Pasted or dropped images are copied only into the document's folder, a folder opened in the sidebar, or the folder set in your image settings. `copy-images-to` in a document's front matter can name the folder but no longer turns copying on when your setting is off.
+- Image addresses that point to a network share (`\\server\share\…`) are not loaded unless the document itself is on that share. Opening a document could make Windows connect to a server named in it.
+
+### Fixed
+- Exporting to HTML or PDF, **Open** and **Import** show an error when they fail; they used to do nothing.
+- A recent file is removed from the list only when the file no longer exists, not after a temporary error.
+- macOS: `Cmd+Q` quits the app; it used to close the windows and leave the app running.
+
 ## [0.1.12] - 2026-12-04
 
 ### Security
