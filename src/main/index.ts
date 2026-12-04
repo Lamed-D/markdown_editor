@@ -46,7 +46,6 @@ import {
   isSafeThemeName,
   mergeAppSettings,
   pushRecentPath,
-  stripJsonComments,
   THEME_LABELS,
   themeLabel,
   type AppSettings,
@@ -54,8 +53,20 @@ import {
   type ThemeId
 } from '../shared/settings';
 import { decodeTextBuffer, encodeText, hasByteOrderMark } from '../shared/textEncoding';
+import { WindowDiskStates, type DiskState } from './diskState';
 import { hashBytes, writeFileAtomic } from './fsSafe';
 import { initLog, logError } from './log';
+import {
+  isInsideDir,
+  isNetworkPath,
+  isNetworkPathAllowed,
+  isPlainFileName,
+  normalizeFsPath,
+  PathGrants,
+  plainImageFileName,
+  resolveImageCopyDir
+} from './pathPolicy';
+import { SettingsFile } from './settingsFile';
 import { effectiveAccelerator, isValidAccelerator, type ShortcutEntry } from '../shared/shortcuts';
 
 // Keep one settings folder (%APPDATA%\markdown-editor) for `npm run dev` and the packaged exe,
@@ -106,17 +117,7 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'dist', 'out', '.vite
 // Documents are untrusted input. Only the app's own page, in the top frame, may talk to the
 // main process; an embedded frame or a window navigated elsewhere gets nothing.
 
-function normalizeFsPath(p: string): string {
-  const full = resolve(p);
-  return process.platform === 'win32' ? full.toLowerCase() : full;
-}
-
-function isInsideDir(childPath: string, dirPath: string): boolean {
-  const rel = relative(normalizeFsPath(dirPath), normalizeFsPath(childPath));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-}
-
-function isTrustedSender(evt: IpcMainInvokeEvent): boolean {
+function isTrustedSender(evt: Pick<IpcMainInvokeEvent, 'senderFrame' | 'sender'>): boolean {
   const frame = evt.senderFrame;
   if (!frame || frame !== evt.sender.mainFrame) return false;
   try {
@@ -158,36 +159,28 @@ function handleIpc(channel: string, listener: Parameters<typeof ipcMain.handle>[
 // Paths a window may write without asking: files the user picked in a dialog or opened from
 // the OS, recent files, and anything inside a folder the user opened. Everything else needs a
 // native confirmation, so page content can never write to a path the user has not seen.
-const windowWriteGrants = new Map<number, Set<string>>();
-const windowFolderGrants = new Map<number, Set<string>>();
+// A path only gets onto these lists through a user action (a native dialog, a drop, the OS, a
+// confirmation); a path that merely arrives over IPC from the page never does.
+const pathGrants = new PathGrants();
 
 function grantWritePath(win: BrowserWindow | null | undefined, filePath: string): void {
-  if (!win) return;
-  const set = windowWriteGrants.get(win.id) ?? new Set<string>();
-  set.add(normalizeFsPath(filePath));
-  windowWriteGrants.set(win.id, set);
+  if (win) pathGrants.grantFile(win.id, filePath);
 }
 
 function grantFolder(win: BrowserWindow | null | undefined, dirPath: string): void {
-  if (!win) return;
-  const set = windowFolderGrants.get(win.id) ?? new Set<string>();
-  set.add(normalizeFsPath(dirPath));
-  windowFolderGrants.set(win.id, set);
+  if (win) pathGrants.grantFolder(win.id, dirPath);
 }
 
 function isKnownFolder(win: BrowserWindow, dirPath: string): boolean {
+  if (pathGrants.hasFolder(win.id, dirPath)) return true;
   const key = normalizeFsPath(dirPath);
-  if (windowFolderGrants.get(win.id)?.has(key)) return true;
   return recentFolders.some((root) => normalizeFsPath(root) === key);
 }
 
 function mayWriteWithoutAsking(win: BrowserWindow, filePath: string): boolean {
+  if (pathGrants.isGranted(win.id, filePath)) return true;
   const key = normalizeFsPath(filePath);
-  if (windowWriteGrants.get(win.id)?.has(key)) return true;
   if (recentFiles.some((p) => normalizeFsPath(p) === key)) return true;
-  for (const root of windowFolderGrants.get(win.id) ?? []) {
-    if (isInsideDir(key, root)) return true;
-  }
   return recentFolders.some((root) => isInsideDir(key, root));
 }
 
@@ -198,6 +191,26 @@ async function confirmUnknownWrite(win: BrowserWindow, filePath: string): Promis
     message: t('file.confirmWrite', { path: filePath }),
     detail: t('file.confirmWriteDetail'),
     buttons: [t('file.confirmWriteSave'), t('dialog.cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  });
+  return res.response === 0;
+}
+
+/**
+ * Gate for IPC calls that create, rename or copy at a path the page supplied: allowed inside
+ * what the window already may write, otherwise only after the user confirms the exact path.
+ */
+async function allowPathChange(win: BrowserWindow | null, targetPath: string): Promise<boolean> {
+  if (!win || typeof targetPath !== 'string' || !isAbsolute(targetPath)) return false;
+  if (mayWriteWithoutAsking(win, targetPath)) return true;
+  const res = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: t('file.confirmChangeTitle'),
+    message: t('file.confirmChange', { path: targetPath }),
+    detail: t('file.confirmChangeDetail'),
+    buttons: [t('file.confirmChangeContinue'), t('dialog.cancel')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -238,40 +251,17 @@ function getSettingsPath(): string {
   return join(app.getPath('userData'), 'conf.user.json');
 }
 
-/** Set when `conf.user.json` existed but could not be parsed; holds the backup that was made. */
-let settingsBackupPath: string | null = null;
+const settingsFile = new SettingsFile(getSettingsPath, logError);
 
 async function loadUserSettings(): Promise<AppSettings> {
-  const settingsPath = getSettingsPath();
-  let raw: string;
-  try {
-    raw = await readFile(settingsPath, 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logError('settings:read', err);
-    cachedSettings = mergeAppSettings(DEFAULT_SETTINGS);
-    return cachedSettings;
-  }
-  try {
-    cachedSettings = mergeAppSettings(JSON.parse(stripJsonComments(raw)) as Partial<AppSettings>);
-  } catch (err) {
-    // The next save would overwrite the user's file with defaults: keep a copy of it first
-    logError('settings:parse', err);
-    const backup = `${settingsPath}.bak`;
-    try {
-      await copyFile(settingsPath, backup);
-      settingsBackupPath = backup;
-    } catch (copyErr) {
-      logError('settings:backup', copyErr);
-    }
-    cachedSettings = mergeAppSettings(DEFAULT_SETTINGS);
-  }
+  cachedSettings = await settingsFile.load();
   return cachedSettings;
 }
 
 function warnAboutSettingsBackup(): void {
-  if (!settingsBackupPath) return;
-  const backup = settingsBackupPath;
-  settingsBackupPath = null;
+  if (!settingsFile.backupPath) return;
+  const backup = settingsFile.backupPath;
+  settingsFile.backupPath = null;
   void dialog.showMessageBox({
     type: 'warning',
     title: t('settings.corruptTitle'),
@@ -290,10 +280,9 @@ async function saveUserSettings(next: Partial<AppSettings>): Promise<AppSettings
       )
     };
   }
-  cachedSettings = mergeAppSettings({ ...cachedSettings, ...next });
-  const settingsPath = getSettingsPath();
-  await mkdir(dirname(settingsPath), { recursive: true });
-  await writeFileAtomic(settingsPath, JSON.stringify(cachedSettings, null, 2));
+  // Not written while conf.user.json exists but cannot be read (see SettingsFile.save)
+  cachedSettings = (await settingsFile.save(cachedSettings, next)).settings;
+  warnAboutSettingsBackup();
   applySpellcheckerStateToAllWindows();
   const prevLocale = getLocale();
   const prevAppTitle = t('app.title');
@@ -433,7 +422,7 @@ function toContextPayload(params: Electron.ContextMenuParams): ContextMenuPayloa
 
 function createWindow(
   guideId?: HelpGuideId,
-  opts?: { blank?: boolean; filePath?: string }
+  opts?: { blank?: boolean; filePath?: string; untrusted?: boolean }
 ): BrowserWindow {
   const guide = guideId ? getHelpGuide(guideId) : undefined;
   const icon = getAppIconPath();
@@ -498,7 +487,8 @@ function createWindow(
 
   if (opts?.filePath) {
     const filePath = opts.filePath;
-    win.webContents.once('did-finish-load', () => void openPathInWindow(win, filePath));
+    const trusted = !opts.untrusted;
+    win.webContents.once('did-finish-load', () => void openPathInWindow(win, filePath, null, trusted));
   }
 
   win.on('focus', () => buildMenu());
@@ -506,8 +496,8 @@ function createWindow(
   win.on('closed', () => {
     windowActivePaths.delete(win.id);
     windowUiStates.delete(win.id);
-    windowWriteGrants.delete(win.id);
-    windowFolderGrants.delete(win.id);
+    pathGrants.dropWindow(win.id);
+    diskStates.dropWindow(win.id);
     closeAllowed.delete(win.id);
     rendererReady.delete(win.id);
     disposeWindowWatchers(win.id);
@@ -517,10 +507,10 @@ function createWindow(
     if (mainWindow === win) {
       mainWindow = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w !== win) ?? null;
     }
-    // Continue an in-progress quit through the remaining windows (each asks about unsaved work)
-    if (isQuitting && BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())) {
-      setTimeout(() => app.quit(), 0);
-    }
+    // The close guard cancelled the quit to ask about unsaved work: resume it. This continues
+    // through the remaining windows (each asks in turn) and, once the last one is gone, ends
+    // the app, which on macOS does not happen by itself when the last window closes.
+    if (isQuitting) setTimeout(() => app.quit(), 0);
   });
 
   if (!mainWindow && !guideId) {
@@ -737,28 +727,42 @@ async function readTextFile(filePath: string, encoding?: string | null): Promise
   return decodeTextBuffer(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), encoding);
 }
 
-/**
- * What the app last saw on disk for a document: used to write it back in the same encoding
- * and to notice, at save time, that another program changed it in the meantime.
- */
-interface DiskState {
-  mtimeMs: number;
-  size: number;
-  hash: string;
-  encoding: string;
-  bom: boolean;
+const diskStates = new WindowDiskStates();
+
+/** Current state of a file on disk, or null when it is missing or cannot be read. */
+async function readDiskState(filePath: string): Promise<DiskState | null> {
+  try {
+    const buf = await readFile(filePath);
+    const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    const st = await stat(filePath);
+    return {
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      hash: hashBytes(bytes),
+      encoding: decodeTextBuffer(bytes).encoding,
+      bom: hasByteOrderMark(bytes)
+    };
+  } catch {
+    return null;
+  }
 }
 
-const knownDiskState = new Map<string, DiskState>();
-
-/** Reads a file that is being opened in a tab (as opposed to searched) and remembers its state. */
-async function readDocument(filePath: string, encoding?: string | null): Promise<{ text: string; encoding: string }> {
+/**
+ * Reads a file that is being opened in a tab of window `winId` (as opposed to searched) and
+ * remembers its state for that window.
+ */
+async function readDocument(
+  winId: number | null | undefined,
+  filePath: string,
+  encoding?: string | null
+): Promise<{ text: string; encoding: string }> {
   const buf = await readFile(filePath);
   const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   const decoded = decodeTextBuffer(bytes, encoding);
+  if (winId == null) return decoded;
   try {
     const st = await stat(filePath);
-    knownDiskState.set(normalizeFsPath(filePath), {
+    diskStates.set(winId, filePath, {
       mtimeMs: st.mtimeMs,
       size: st.size,
       hash: hashBytes(bytes),
@@ -769,13 +773,6 @@ async function readDocument(filePath: string, encoding?: string | null): Promise
     logError('readDocument:stat', err);
   }
   return decoded;
-}
-
-function moveDiskState(fromPath: string, toPath: string): void {
-  const state = knownDiskState.get(normalizeFsPath(fromPath));
-  if (!state) return;
-  knownDiskState.delete(normalizeFsPath(fromPath));
-  knownDiskState.set(normalizeFsPath(toPath), state);
 }
 
 /** True when the file on disk no longer holds what the app last read or wrote. */
@@ -844,28 +841,48 @@ async function clearRecentFiles(): Promise<void> {
   buildMenu();
 }
 
-async function openPathInWindow(win: BrowserWindow | null, filePath: string, encoding?: string | null): Promise<void> {
+function showOpenError(win: BrowserWindow, filePath: string, err: unknown): Promise<Electron.MessageBoxReturnValue> {
+  return dialog.showMessageBox(win, {
+    type: 'warning',
+    title: t('file.cannotOpenTitle'),
+    message: t('file.cannotOpen', { path: filePath }),
+    detail: err instanceof Error ? err.message : String(err),
+    buttons: [t('dialog.ok')]
+  });
+}
+
+/**
+ * Opens `filePath` in a tab of `win`. `trusted` is false when the path came from the page
+ * rather than from the user or the OS: the file is shown, but saving it asks first.
+ */
+async function openPathInWindow(
+  win: BrowserWindow | null,
+  filePath: string,
+  encoding?: string | null,
+  trusted = true
+): Promise<void> {
   if (!win) {
-    createWindow(undefined, { filePath });
+    createWindow(undefined, { filePath, untrusted: !trusted });
     return;
   }
   try {
-    const { text, encoding: used } = await readDocument(filePath, encoding);
+    const { text, encoding: used } = await readDocument(win.id, filePath, encoding);
     windowActivePaths.set(win.id, filePath);
-    grantWritePath(win, filePath);
-    noteRecentFile(filePath);
+    if (trusted) {
+      grantWritePath(win, filePath);
+      noteRecentFile(filePath);
+    }
     win.webContents.send('menu:opened', { filePath, content: text, encoding: used });
   } catch (err) {
-    recentFiles = recentFiles.filter((p) => p !== filePath);
-    void persistRecentFiles();
-    buildMenu();
-    void dialog.showMessageBox(win, {
-      type: 'warning',
-      title: t('file.cannotOpenTitle'),
-      message: t('file.cannotOpen', { path: filePath }),
-      detail: err instanceof Error ? err.message : String(err),
-      buttons: [t('dialog.ok')]
-    });
+    // Only a file that is gone leaves the list; a locked file or an offline drive comes back
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      recentFiles = recentFiles.filter((p) => p !== filePath);
+      void persistRecentFiles();
+      buildMenu();
+    } else {
+      logError('file:open', err);
+    }
+    void showOpenError(win, filePath, err);
   }
 }
 
@@ -944,17 +961,7 @@ async function openBundledDoc(relPath: string, title: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const fileWatchers = new Map<number, Map<string, FSWatcher>>();
-const selfWriteTimes = new Map<string, number>();
 const changeTimers = new Map<string, NodeJS.Timeout>();
-
-function markSelfWrite(filePath: string): void {
-  selfWriteTimes.set(resolve(filePath).toLowerCase(), Date.now());
-}
-
-function isRecentSelfWrite(filePath: string): boolean {
-  const t = selfWriteTimes.get(resolve(filePath).toLowerCase());
-  return typeof t === 'number' && Date.now() - t < 1500;
-}
 
 function watchFileForWindow(win: BrowserWindow, filePath: string): void {
   let perWin = fileWatchers.get(win.id);
@@ -985,7 +992,8 @@ function watchFileForWindow(win: BrowserWindow, filePath: string): void {
             exists = false;
           }
           if (exists && eventType === 'rename') watchFileForWindow(win, filePath);
-          if (isRecentSelfWrite(filePath)) return;
+          // Only the window that wrote stays quiet; another window showing this file is told
+          if (diskStates.isRecentSelfWrite(win.id, filePath)) return;
           win.webContents.send('file:changedOnDisk', { filePath, deleted: !exists });
         }, 350)
       );
@@ -1181,8 +1189,13 @@ function buildMenu(): void {
         withAcc('열기...', 'CmdOrCtrl+O', {
           click: async () => {
             const target = getTargetWindow();
-            const res = await openMarkdownDialog(target);
-            if (res && target) target.webContents.send('menu:opened', res);
+            try {
+              const res = await openMarkdownDialog(target);
+              if (res && target) target.webContents.send('menu:opened', res);
+            } catch (err) {
+              logError('menu:open', err);
+              if (target && !target.isDestroyed()) void showOpenError(target, '', err);
+            }
           }
         }),
         withAcc('폴더 열기...', 'CmdOrCtrl+Shift+O', {
@@ -1249,8 +1262,13 @@ function buildMenu(): void {
           label: '가져오기...',
           click: async () => {
             const target = getTargetWindow();
-            const res = await importDocumentWithPandoc(target);
-            if (res && target) target.webContents.send('menu:opened', res);
+            try {
+              const res = await importDocumentWithPandoc(target);
+              if (res && target) target.webContents.send('menu:opened', res);
+            } catch (err) {
+              logError('menu:import', err);
+              if (target && !target.isDestroyed()) void showOpenError(target, '', err);
+            }
           }
         },
         {
@@ -1803,7 +1821,15 @@ async function openMarkdownDialog(
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const filePath = result.filePaths[0];
-  const { text, encoding } = await readDocument(filePath);
+  let text: string;
+  let encoding: string;
+  try {
+    ({ text, encoding } = await readDocument(targetWin.id, filePath));
+  } catch (err) {
+    logError('file:open', err);
+    await showOpenError(targetWin, filePath, err);
+    return null;
+  }
   windowActivePaths.set(targetWin.id, filePath);
   grantWritePath(targetWin, filePath);
   targetWin.setTitle(windowTitle(basename(filePath)));
@@ -1872,7 +1898,7 @@ handleIpc('folders:openPath', async (evt, dirPath: string) => {
   const known =
     !!win &&
     (isKnownFolder(win, dirPath) ||
-      [...(windowWriteGrants.get(win.id) ?? [])].some((p) => dirname(p) === normalizeFsPath(dirPath)));
+      pathGrants.fileGrants(win.id).some((p) => dirname(p) === normalizeFsPath(dirPath)));
   if (known) {
     grantFolder(win, dirPath);
     noteRecentFolder(dirPath);
@@ -1905,6 +1931,17 @@ function fallbackHtmlToMarkdown(html: string): string {
   return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
+/**
+ * Suggested document path for an imported file: next to the source, under a name that is not
+ * taken. An existing `.md` is never handed out, or the first save would silently replace it.
+ */
+function freeMarkdownPathFor(sourcePath: string): string {
+  const stem = sourcePath.replace(/\.[^.\\/]+$/, '');
+  let candidate = `${stem}.md`;
+  for (let i = 2; existsSync(candidate) && i < 1000; i++) candidate = `${stem}-${i}.md`;
+  return candidate;
+}
+
 async function importDocumentWithPandoc(
   targetWin: BrowserWindow | null
 ): Promise<{ filePath: string; content: string } | null> {
@@ -1929,12 +1966,17 @@ async function importDocumentWithPandoc(
       [filePath, '-t', 'gfm', '--wrap=none', '-o', '-'],
       { maxBuffer: 20 * 1024 * 1024 }
     );
-    const mdPath = filePath.replace(/\.[^.]+$/, '.md');
-    return { filePath: mdPath, content: stdout };
+    return { filePath: freeMarkdownPathFor(filePath), content: stdout };
   } catch (err) {
     if (ext === '.html' || ext === '.htm') {
-      const rawHtml = await readFile(filePath, 'utf8');
-      return { filePath: filePath.replace(/\.[^.]+$/, '.md'), content: fallbackHtmlToMarkdown(rawHtml) };
+      try {
+        const rawHtml = await readFile(filePath, 'utf8');
+        return { filePath: freeMarkdownPathFor(filePath), content: fallbackHtmlToMarkdown(rawHtml) };
+      } catch (readErr) {
+        logError('import:read', readErr);
+        await showOpenError(targetWin, filePath, readErr);
+        return null;
+      }
     }
     const msg = err instanceof Error ? err.message : String(err);
     await dialog.showMessageBox(targetWin, {
@@ -1980,9 +2022,22 @@ handleIpc(
     }
 
     // The save dialog already asked about replacing a file; otherwise make sure nobody else
-    // changed the document since this app last read or wrote it.
-    const known = pickedInDialog ? undefined : knownDiskState.get(normalizeFsPath(targetPath));
-    if (known && (await changedOnDiskSince(targetPath, known))) {
+    // (another program, or another window of this app) changed the document since this
+    // window last read or wrote it.
+    let known = pickedInDialog ? undefined : diskStates.get(win.id, targetPath);
+    let conflict = false;
+    if (known) {
+      conflict = await changedOnDiskSince(targetPath, known);
+    } else if (!pickedInDialog) {
+      // This window never read the file it is about to replace (a restored draft, for
+      // example). Take the encoding from what is on disk, and ask like for any other change.
+      const onDisk = await readDiskState(targetPath);
+      if (onDisk) {
+        known = onDisk;
+        conflict = true;
+      }
+    }
+    if (conflict) {
       if (!interactive) return null;
       const res = await dialog.showMessageBox(win, {
         type: 'warning',
@@ -2014,7 +2069,7 @@ handleIpc(
       bytes = new TextEncoder().encode(outContent);
     }
 
-    markSelfWrite(targetPath);
+    diskStates.markSelfWrite(win.id, targetPath);
     try {
       await writeFileAtomic(targetPath, bytes);
     } catch (err) {
@@ -2030,10 +2085,10 @@ handleIpc(
       }
       return null;
     }
-    markSelfWrite(targetPath);
+    diskStates.markSelfWrite(win.id, targetPath);
     try {
       const st = await stat(targetPath);
-      knownDiskState.set(normalizeFsPath(targetPath), {
+      diskStates.set(win.id, targetPath, {
         mtimeMs: st.mtimeMs,
         size: st.size,
         hash: hashBytes(bytes),
@@ -2057,7 +2112,11 @@ handleIpc('file:setWindowContext', async (evt, payload: { title: string; filePat
   const prev = windowActivePaths.get(win.id) ?? null;
   windowActivePaths.set(win.id, payload.filePath);
   win.setTitle(windowTitle(payload.title));
-  if (payload.filePath && payload.filePath !== prev) noteRecentFile(payload.filePath);
+  // The path comes from the page: it joins the recent files (which may be saved without
+  // asking) only when this window may already write it, so the call cannot widen that set.
+  if (payload.filePath && payload.filePath !== prev && mayWriteWithoutAsking(win, payload.filePath)) {
+    noteRecentFile(payload.filePath);
+  }
 });
 
 handleIpc('file:pickImage', async (evt) => {
@@ -2071,6 +2130,9 @@ handleIpc('file:pickImage', async (evt) => {
   return result.filePaths[0];
 });
 
+/** What a refused image source resolves to: an `mdlocal` URL without a path, which never loads. */
+const BLOCKED_IMAGE_SRC = 'mdlocal://blocked';
+
 handleIpc(
   'file:resolveImageSrc',
   async (evt, rawSrc: string, rootUrl?: string | null, baseFilePath?: string | null) => {
@@ -2078,6 +2140,8 @@ handleIpc(
     const cleaned = rawSrc.trim().replace(/^<|>$/g, '');
     if (/^(https?:|data:|blob:|mdlocal:)/i.test(cleaned)) return cleaned;
 
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    const filePath = baseFilePath ?? (win ? (windowActivePaths.get(win.id) ?? null) : null);
     let absPath: string;
     if (/^file:/i.test(cleaned)) {
       try {
@@ -2086,8 +2150,6 @@ handleIpc(
         absPath = cleaned.replace(/^file:\/\/\/?/i, '');
       }
     } else {
-      const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
-      const filePath = baseFilePath ?? (win ? (windowActivePaths.get(win.id) ?? null) : null);
       const baseDir = filePath ? dirname(filePath) : process.cwd();
 
       let decoded = cleaned;
@@ -2105,6 +2167,9 @@ handleIpc(
       }
     }
 
+    // An image on another machine (also through `typora-root-url`) would make Windows log in
+    // to it as soon as the document is shown
+    if (!isNetworkPathAllowed(absPath, filePath)) return BLOCKED_IMAGE_SRC;
     return `mdlocal://local?path=${encodeURIComponent(absPath)}`;
   }
 );
@@ -2118,12 +2183,23 @@ handleIpc(
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
     const baseDir = activeFile ? dirname(activeFile) : app.getPath('pictures');
-    const folderName = payload.targetFolder || cachedSettings.imageCopyFolder || 'assets';
-    const destDir = isAbsolute(folderName) ? folderName : resolve(baseDir, folderName);
+    // `targetFolder` and `fileName` come from the page (front matter, alt text): the folder is
+    // followed only inside the document's folder or the opened folder, the name is made plain
+    const destDir = resolveImageCopyDir({
+      requested: typeof payload.targetFolder === 'string' ? payload.targetFolder : null,
+      configured: cachedSettings.imageCopyFolder,
+      baseDir,
+      folderRoots: win ? pathGrants.folderGrants(win.id) : []
+    });
     await mkdir(destDir, { recursive: true });
 
-    let rawName = payload.fileName || (payload.src ? basename(payload.src) : `image-${Date.now()}.png`);
+    let rawName = plainImageFileName(
+      String(payload.fileName || (payload.src ? basename(payload.src) : '')),
+      `image-${Date.now()}.png`
+    );
     if (!extname(rawName)) rawName += '.png';
+    // Data decoded from the page is only ever stored under an image extension
+    if (payload.dataUrl && !LOCAL_IMAGE_MIME[extname(rawName).toLowerCase()]) rawName += '.png';
     const ext = extname(rawName);
     const stem = basename(rawName, ext);
     let destPath = join(destDir, rawName);
@@ -2404,8 +2480,8 @@ handleIpc('folder:listFiles', async (_evt, rootPath: string) => {
 });
 
 handleIpc('folder:readFile', async (evt, filePath: string) => {
-  const { text, encoding } = await readDocument(filePath);
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const { text, encoding } = await readDocument(win?.id, filePath);
   if (win) {
     windowActivePaths.set(win.id, filePath);
   }
@@ -2414,9 +2490,10 @@ handleIpc('folder:readFile', async (evt, filePath: string) => {
 
 // ---- File operations added for extended (File menu) ----
 
-handleIpc('file:read', async (_evt, payload: { filePath: string; encoding?: string | null }) => {
+handleIpc('file:read', async (evt, payload: { filePath: string; encoding?: string | null }) => {
   try {
-    const { text, encoding } = await readDocument(payload.filePath, payload.encoding);
+    const winId = BrowserWindow.fromWebContents(evt.sender)?.id;
+    const { text, encoding } = await readDocument(winId, payload.filePath, payload.encoding);
     return { filePath: payload.filePath, content: text, encoding };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -2424,20 +2501,24 @@ handleIpc('file:read', async (_evt, payload: { filePath: string; encoding?: stri
 });
 
 handleIpc('file:rename', async (evt, payload: { filePath: string; newName: string }) => {
-  const newName = payload.newName.trim();
-  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidFileName') };
+  const newName = String(payload.newName ?? '').trim();
+  if (!isPlainFileName(newName)) return { error: t('file.invalidFileName') };
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  // Both paths come from the page: the file must be one this window may write
+  if (!win || !(await allowPathChange(win, payload.filePath))) return { error: t('file.changeCancelled') };
   const finalName = extname(newName) ? newName : `${newName}${extname(payload.filePath) || '.md'}`;
   const target = join(dirname(payload.filePath), finalName);
   if (existsSync(target) && !(await isCaseOnlyRename(payload.filePath, target))) {
     return { error: t('file.fileExists', { name: finalName }) };
   }
   try {
-    markSelfWrite(payload.filePath);
+    diskStates.markSelfWrite(win.id, payload.filePath);
     await rename(payload.filePath, target);
-    moveDiskState(payload.filePath, target);
-    const win = BrowserWindow.fromWebContents(evt.sender);
+    diskStates.movePath(win.id, payload.filePath, target);
+    pathGrants.movePath(win.id, payload.filePath, target);
+    grantWritePath(win, target);
     // Only retarget the window when the renamed file is the one it is showing
-    if (win && windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
+    if (windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
     noteRecentFile(target);
     return { filePath: target };
   } catch (err) {
@@ -2455,7 +2536,7 @@ handleIpc('file:moveTo', async (evt, payload: { filePath: string }) => {
   });
   if (res.canceled || !res.filePath || resolve(res.filePath) === resolve(payload.filePath)) return null;
   try {
-    markSelfWrite(payload.filePath);
+    diskStates.markSelfWrite(win.id, payload.filePath);
     try {
       await rename(payload.filePath, res.filePath);
     } catch {
@@ -2463,7 +2544,7 @@ handleIpc('file:moveTo', async (evt, payload: { filePath: string }) => {
       await copyFile(payload.filePath, res.filePath);
       await unlink(payload.filePath);
     }
-    moveDiskState(payload.filePath, res.filePath);
+    diskStates.movePath(win.id, payload.filePath, res.filePath);
     windowActivePaths.set(win.id, res.filePath);
     grantWritePath(win, res.filePath);
     noteRecentFile(res.filePath);
@@ -2567,8 +2648,20 @@ handleIpc('app:newWindow', async () => {
   createWindow(undefined, { blank: true });
 });
 
-handleIpc('window:openFile', async (_evt, filePath: string) => {
-  if (typeof filePath === 'string' && existsSync(filePath)) createWindow(undefined, { filePath });
+handleIpc('window:openFile', async (evt, filePath: string) => {
+  if (typeof filePath !== 'string' || !existsSync(filePath)) return;
+  // The path comes from the page: the new window may save it without asking only when the
+  // window that asked already could
+  const sender = BrowserWindow.fromWebContents(evt.sender);
+  createWindow(undefined, { filePath, untrusted: !sender || !mayWriteWithoutAsking(sender, filePath) });
+});
+
+// A document dropped onto a window. Sent by the preload script, which can only get a path
+// from a real dropped file, so this is a user action and the file may be saved back.
+ipcMain.on('file:userDropped', (evt, filePath: unknown) => {
+  if (!isTrustedSender(evt) || typeof filePath !== 'string' || !isAbsolute(filePath)) return;
+  if (!MARKDOWN_EXTS.has(extname(filePath).toLowerCase())) return;
+  grantWritePath(BrowserWindow.fromWebContents(evt.sender), filePath);
 });
 
 // ---- Context menu support (HTML menu in the renderer) ----
@@ -2621,7 +2714,7 @@ handleIpc('fs:trash', async (evt, targetPath: string) => {
   const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
   if (res.response !== 0) return { cancelled: true };
   try {
-    markSelfWrite(targetPath);
+    if (win) diskStates.markSelfWrite(win.id, targetPath);
     await shell.trashItem(targetPath);
     return { ok: true };
   } catch (err) {
@@ -2629,10 +2722,13 @@ handleIpc('fs:trash', async (evt, targetPath: string) => {
   }
 });
 
-handleIpc('folder:createDir', async (_evt, payload: { parentPath: string; name: string }) => {
-  const name = payload.name.trim();
-  if (!name || /[\\/:*?"<>|]/.test(name)) return { error: t('file.invalidFolderName') };
+handleIpc('folder:createDir', async (evt, payload: { parentPath: string; name: string }) => {
+  const name = String(payload.name ?? '').trim();
+  if (!isPlainFileName(name)) return { error: t('file.invalidFolderName') };
   const target = join(payload.parentPath, name);
+  if (!(await allowPathChange(BrowserWindow.fromWebContents(evt.sender), target))) {
+    return { error: t('file.changeCancelled') };
+  }
   if (existsSync(target)) return { error: t('file.nameExists', { name }) };
   try {
     await mkdir(target);
@@ -2643,8 +2739,11 @@ handleIpc('folder:createDir', async (_evt, payload: { parentPath: string; name: 
 });
 
 handleIpc('file:renamePath', async (evt, payload: { filePath: string; newName: string }) => {
-  const newName = payload.newName.trim();
-  if (!newName || /[\\/:*?"<>|]/.test(newName)) return { error: t('file.invalidName') };
+  const newName = String(payload.newName ?? '').trim();
+  if (!isPlainFileName(newName)) return { error: t('file.invalidName') };
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  // Both paths come from the page: the item must be inside what this window may write
+  if (!win || !(await allowPathChange(win, payload.filePath))) return { error: t('file.changeCancelled') };
   let isDir = false;
   try {
     isDir = (await stat(payload.filePath)).isDirectory();
@@ -2658,19 +2757,27 @@ handleIpc('file:renamePath', async (evt, payload: { filePath: string; newName: s
     return { error: t('file.nameExists', { name: finalName }) };
   }
   try {
-    markSelfWrite(payload.filePath);
+    diskStates.markSelfWrite(win.id, payload.filePath);
     await rename(payload.filePath, target);
-    moveDiskState(payload.filePath, target);
-    const win = BrowserWindow.fromWebContents(evt.sender);
-    if (win && windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
-    if (!isDir) noteRecentFile(target);
+    // For a folder this also moves every open document under it, so their next save still
+    // knows its encoding and what was on disk
+    diskStates.movePath(win.id, payload.filePath, target);
+    pathGrants.movePath(win.id, payload.filePath, target);
+    if (windowActivePaths.get(win.id) === payload.filePath) windowActivePaths.set(win.id, target);
+    if (!isDir) {
+      grantWritePath(win, target);
+      noteRecentFile(target);
+    }
     return { filePath: target };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
 });
 
-handleIpc('file:duplicatePath', async (_evt, filePath: string) => {
+handleIpc('file:duplicatePath', async (evt, filePath: string) => {
+  if (!(await allowPathChange(BrowserWindow.fromWebContents(evt.sender), filePath))) {
+    return { error: t('file.changeCancelled') };
+  }
   const ext = extname(filePath);
   const stem = basename(filePath, ext);
   const dir = dirname(filePath);
@@ -2696,25 +2803,25 @@ handleIpc('themes:read', async (_evt, name: string) => {
 });
 
 handleIpc('folder:createFile', async (evt, payload: { dirPath: string; fileName: string }) => {
-  const safeName = payload.fileName.trim() || `${t('file.newDocument')}.md`;
-  if (/[\\/:*?"<>|]/.test(safeName) || safeName === '.' || safeName === '..') {
-    return { error: t('file.invalidFileName') };
-  }
+  const safeName = String(payload.fileName ?? '').trim() || `${t('file.newDocument')}.md`;
+  if (!isPlainFileName(safeName)) return { error: t('file.invalidFileName') };
   const finalName = extname(safeName) ? safeName : `${safeName}.md`;
-  const target = join(payload.dirPath, finalName);
+  const target = join(String(payload.dirPath ?? ''), finalName);
   const win = BrowserWindow.fromWebContents(evt.sender);
+  // `dirPath` comes from the page: only inside the opened folder (or after the user confirms)
+  if (!win || !(await allowPathChange(win, target))) return { error: t('file.changeCancelled') };
   try {
     // 'wx' never truncates: an existing file is opened as it is, not replaced by an empty one
     await writeFile(target, '', { encoding: 'utf8', flag: 'wx' });
-    grantWritePath(win, target);
-    return { filePath: target, content: '' };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
       return { error: err instanceof Error ? err.message : String(err) };
     }
   }
   try {
-    const { text, encoding } = await readDocument(target);
+    // Read back (also a file just created) so the first save has something to compare with
+    const { text, encoding } = await readDocument(win.id, target);
+    grantWritePath(win, target);
     return { filePath: target, content: text, encoding };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -2784,6 +2891,8 @@ async function inlineLocalImages(html: string): Promise<string> {
     } catch {
       continue;
     }
+    // Never read from another machine on behalf of document content
+    if (isNetworkPath(abs) && !pathGrants.coversNetworkShare(abs)) continue;
     let replacement = pathToFileURL(abs).toString();
     try {
       const st = await stat(abs);
@@ -2799,6 +2908,22 @@ async function inlineLocalImages(html: string): Promise<string> {
   return out;
 }
 
+/** Tells the user an export did not produce its file (the same way a failed Pandoc export does). */
+async function showExportError(win: BrowserWindow, filePath: string, err: unknown): Promise<string> {
+  const msg = err instanceof Error ? err.message : String(err);
+  logError('export', err);
+  if (!win.isDestroyed()) {
+    await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: t('export.failedTitle'),
+      message: t('export.failed', { path: filePath }),
+      detail: msg,
+      buttons: [t('dialog.ok')]
+    });
+  }
+  return msg;
+}
+
 handleIpc('export:html', async (evt, payload: { title: string; html: string }) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   if (!win) return null;
@@ -2809,8 +2934,12 @@ handleIpc('export:html', async (evt, payload: { title: string; html: string }) =
     filters: [{ name: t('filter.html'), extensions: ['html', 'htm'] }]
   });
   if (result.canceled || !result.filePath) return null;
-  await writeFile(result.filePath, await inlineLocalImages(payload.html), 'utf8');
-  return { filePath: result.filePath };
+  try {
+    await writeFile(result.filePath, await inlineLocalImages(payload.html), 'utf8');
+    return { filePath: result.filePath };
+  } catch (err) {
+    return { error: await showExportError(win, result.filePath, err) };
+  }
 });
 
 handleIpc('export:pdf', async (evt, payload: { title: string }) => {
@@ -2825,13 +2954,17 @@ handleIpc('export:pdf', async (evt, payload: { title: string }) => {
     filters: [{ name: t('filter.pdf'), extensions: ['pdf'] }]
   });
   if (result.canceled || !result.filePath) return null;
-  const pdfBuffer = await win.webContents.printToPDF({
-    printBackground: true,
-    pageSize: cachedSettings.pdfPageSize,
-    generateDocumentOutline: true
-  });
-  await writeFile(result.filePath, pdfBuffer);
-  return { filePath: result.filePath };
+  try {
+    const pdfBuffer = await win.webContents.printToPDF({
+      printBackground: true,
+      pageSize: cachedSettings.pdfPageSize,
+      generateDocumentOutline: true
+    });
+    await writeFile(result.filePath, pdfBuffer);
+    return { filePath: result.filePath };
+  } catch (err) {
+    return { error: await showExportError(win, result.filePath, err) };
+  }
 });
 
 /** Pandoc export targets; the display name is `t('exportFormat.<format>')` (translated at use time). */
@@ -2930,8 +3063,11 @@ handleIpc('settings:openFile', async () => {
   try {
     await stat(settingsPath);
   } catch {
-    await mkdir(dirname(settingsPath), { recursive: true });
-    await writeFile(settingsPath, JSON.stringify(cachedSettings, null, 2), 'utf8');
+    // A file that exists but could not be read must not be replaced by the defaults
+    if (!settingsFile.unreadable) {
+      await mkdir(dirname(settingsPath), { recursive: true });
+      await writeFile(settingsPath, JSON.stringify(cachedSettings, null, 2), 'utf8');
+    }
   }
   shell.showItemInFolder(settingsPath);
   return settingsPath;
@@ -2969,6 +3105,10 @@ app.whenReady().then(async () => {
       // Images only: this scheme must never become a way to read arbitrary local files
       const mime = LOCAL_IMAGE_MIME[ext];
       if (!mime || !isAbsolute(targetPath)) return new Response('Forbidden', { status: 403 });
+      // A network path is only read on a share the user already opened a document or folder on
+      if (isNetworkPath(targetPath) && !pathGrants.coversNetworkShare(targetPath)) {
+        return new Response('Forbidden', { status: 403 });
+      }
       const bytes = await readFile(targetPath);
       return new Response(new Uint8Array(bytes), {
         status: 200,

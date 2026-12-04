@@ -78,8 +78,9 @@ export interface EditorAPI {
     regex?: boolean
   ) => Promise<FolderSearchHit[]>;
   revealInFolder: (targetPath: string) => Promise<void>;
-  exportHtml: (title: string, html: string) => Promise<{ filePath: string } | null>;
-  exportPdf: (title: string) => Promise<{ filePath: string } | null>;
+  /** Resolves to null when cancelled; `error` is set (and already shown to the user) on failure. */
+  exportHtml: (title: string, html: string) => Promise<{ filePath?: string; error?: string } | null>;
+  exportPdf: (title: string) => Promise<{ filePath?: string; error?: string } | null>;
   checkPandoc: () => Promise<{ available: boolean; version?: string }>;
   exportPandoc: (
     title: string,
@@ -282,7 +283,11 @@ const api: EditorAPI = {
   },
   getPathForFile: (file) => {
     try {
-      return webUtils.getPathForFile(file);
+      const filePath = webUtils.getPathForFile(file);
+      // Only a file the user really dropped has a path: tell the main process, which lets a
+      // dropped document be saved back without a confirmation (it ignores other file types)
+      if (filePath) ipcRenderer.send('file:userDropped', filePath);
+      return filePath;
     } catch {
       return '';
     }

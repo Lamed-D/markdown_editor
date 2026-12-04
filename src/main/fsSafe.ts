@@ -23,14 +23,25 @@ async function resolveWriteTarget(filePath: string): Promise<string> {
   }
 }
 
+/** Errors that mean "this folder or file does not allow that", not "the data could not be stored". */
+const PERMISSION_CODES = new Set(['EACCES', 'EPERM', 'EROFS']);
+/** Rename failures worth retrying, and worth an in-place write when they persist. */
+const REPLACE_BLOCKED_CODES = new Set(['EACCES', 'EPERM', 'EBUSY']);
+
+function errorCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | null)?.code;
+}
+
 /**
  * Writes `data` to `filePath` so that the file is always either the old or the new content:
  * the bytes go to a temporary file in the same folder, are flushed to disk, and the temporary
  * file is then renamed over the target.
  *
- * When the folder does not allow that (no permission to create files, or the target is held
- * open by another program and cannot be replaced), it falls back to writing in place, which
- * is what the app did before. Errors from that final write are thrown to the caller.
+ * It falls back to writing in place (what the app did before) in two cases only: the folder
+ * does not allow creating the temporary file, or the complete temporary file cannot replace
+ * the target because the target is locked or protected. A failure while writing the data
+ * (disk full, quota, I/O error) is never followed by an in-place write, which would truncate
+ * the file this function protects: the temporary file is removed and the error is thrown.
  */
 export async function writeFileAtomic(filePath: string, data: Uint8Array | string): Promise<void> {
   const target = await resolveWriteTarget(filePath);
@@ -43,36 +54,45 @@ export async function writeFileAtomic(filePath: string, data: Uint8Array | strin
     // New file: default permissions
   }
 
-  let tempWritten = false;
+  let handle: Awaited<ReturnType<typeof open>>;
   try {
-    const handle = await open(tempPath, 'wx', mode);
+    handle = await open(tempPath, 'wx', mode);
+  } catch (err) {
+    if (!PERMISSION_CODES.has(errorCode(err) ?? '')) throw err;
+    // No right to create files here, but the document itself may still be writable
+    await writeFile(target, data);
+    return;
+  }
+
+  let renameError: unknown;
+  try {
     try {
       await handle.writeFile(data);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    tempWritten = true;
     if (mode !== undefined) await chmod(tempPath, mode).catch(() => undefined);
 
     // On Windows a virus scanner or indexer can hold the target for a moment: retry briefly
-    let lastError: unknown;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         await rename(tempPath, target);
         return;
       } catch (err) {
-        lastError = err;
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') break;
+        renameError = err;
+        if (!REPLACE_BLOCKED_CODES.has(errorCode(err) ?? '')) break;
         await sleep(40 * (attempt + 1));
       }
     }
-    throw lastError;
-  } catch {
-    if (tempWritten || (await stat(tempPath).catch(() => null))) {
-      await unlink(tempPath).catch(() => undefined);
-    }
-    await writeFile(target, data);
+  } catch (err) {
+    await unlink(tempPath).catch(() => undefined);
+    throw err;
   }
+
+  await unlink(tempPath).catch(() => undefined);
+  if (!REPLACE_BLOCKED_CODES.has(errorCode(renameError) ?? '')) throw renameError;
+  // The data was written completely once, so this is not a space problem: the target is
+  // held open or cannot be replaced, and writing into it is the only way left.
+  await writeFile(target, data);
 }
