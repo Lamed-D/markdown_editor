@@ -233,6 +233,10 @@ export class CodeBlockView implements NodeView {
           this.langCompartment.of([]),
           this.gutterCompartment.of([]),
           this.highlightCompartment.of([]),
+          // Read-only mode: the code can still be selected and copied, but only changes coming
+          // from the document are let through. Checked per change, so it follows the outer
+          // editor's `editable` without having to be told when that flips.
+          CMState.changeFilter.of(() => this.updatingFromPM || this.view.editable),
           // Current-line tint; CSS only shows it while the block has focus.
           highlightActiveLine(),
           cmKeymap.of([
@@ -332,6 +336,7 @@ export class CodeBlockView implements NodeView {
       {
         key: 'Mod-Enter',
         run: () => {
+          if (!this.view.editable) return false;
           if (!exitCode(this.view.state, this.view.dispatch)) return false;
           this.view.focus();
           return true;
@@ -340,7 +345,7 @@ export class CodeBlockView implements NodeView {
       {
         key: 'Backspace',
         run: (cmView: CMView) => {
-          if (cmView.composing) return false;
+          if (cmView.composing || !this.view.editable) return false;
           if (cmView.state.doc.length === 0) {
             const pos = this.getPos();
             if (typeof pos !== 'number') return false;
@@ -361,6 +366,13 @@ export class CodeBlockView implements NodeView {
 
   private bindLanguageInput(): void {
     const commitLang = () => {
+      if (!this.view.editable) {
+        // Read-only mode: put the box back to what the document says.
+        this.setLangInputValue(
+          joinInfoString(String(this.node.attrs.language ?? ''), String(this.node.attrs.meta ?? ''))
+        );
+        return;
+      }
       // The box edits the whole info string: `python {2,4-6} showLineNumbers`.
       const { language: lang, meta } = splitInfoString(this.langInput.value);
       const pos = this.getPos();
@@ -377,6 +389,9 @@ export class CodeBlockView implements NodeView {
       this.syncDiagramMode();
     };
 
+    this.langInput.addEventListener('focus', () => {
+      this.langInput.readOnly = !this.view.editable;
+    });
     this.langInput.addEventListener('input', () => this.setLangInputValue(this.langInput.value));
     this.langInput.addEventListener('change', commitLang);
     this.langInput.addEventListener('keydown', (e) => {
@@ -419,6 +434,14 @@ export class CodeBlockView implements NodeView {
     const newText = this.cm.state.doc.toString();
     const curText = this.node.textContent;
     if (newText === curText) return;
+    if (!this.view.editable) {
+      // A change that got past the filter (e.g. dispatched with `filter: false`) must not reach
+      // a read-only document: put the code back.
+      this.updatingFromPM = true;
+      this.cm.dispatch({ changes: { from: 0, to: newText.length, insert: curText } });
+      this.updatingFromPM = false;
+      return;
+    }
 
     const start = pos + 1;
     const { from, to, diff } = computeMinimalDiff(curText, newText);

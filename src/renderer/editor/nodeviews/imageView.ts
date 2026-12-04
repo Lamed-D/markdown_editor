@@ -159,7 +159,7 @@ export class ImageView implements NodeView {
 
   private applyZoom(zoom: string | null): void {
     const pos = this.getPos();
-    if (typeof pos !== 'number') return;
+    if (typeof pos !== 'number' || !this.view.editable) return;
     this.view.dispatch(
       this.view.state.tr.setNodeMarkup(pos, undefined, {
         ...this.node.attrs,
@@ -184,12 +184,15 @@ export class ImageView implements NodeView {
     this.imgEl.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // Read-only mode: no edit bar, resizing or buttons that change the document.
+      if (!this.view.editable) return;
       this.enterEdit();
     });
 
     this.resizeHandle.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (!this.view.editable) return;
       const startX = e.clientX;
       const startW = this.imgEl.getBoundingClientRect().width || 240;
       let latestW = Math.round(startW);
@@ -202,7 +205,9 @@ export class ImageView implements NodeView {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         const pos = this.getPos();
-        if (typeof pos === 'number') {
+        if (!this.view.editable) {
+          this.applyImageSizeStyles(this.node);
+        } else if (typeof pos === 'number') {
           this.view.dispatch(
             this.view.state.tr.setNodeMarkup(pos, undefined, {
               ...this.node.attrs,
@@ -220,6 +225,11 @@ export class ImageView implements NodeView {
     const commit = () => {
       const pos = this.getPos();
       if (typeof pos !== 'number') return;
+      if (!this.view.editable) {
+        this.altInput.value = String(this.node.attrs.alt ?? '');
+        this.srcInput.value = String(this.node.attrs.src ?? '');
+        return;
+      }
       const alt = this.altInput.value;
       const src = this.srcInput.value.trim();
       if (alt !== this.node.attrs.alt || src !== this.node.attrs.src) {
@@ -246,6 +256,7 @@ export class ImageView implements NodeView {
 
     this.pickBtn.addEventListener('mousedown', (e) => e.preventDefault());
     this.pickBtn.addEventListener('click', async () => {
+      if (!this.view.editable) return;
       const picked = await window.editorAPI?.pickImage();
       if (picked) {
         this.srcInput.value = picked;
@@ -257,7 +268,7 @@ export class ImageView implements NodeView {
     this.syntaxToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const pos = this.getPos();
-      if (typeof pos !== 'number') return;
+      if (typeof pos !== 'number' || !this.view.editable) return;
       const nextUseHtml = !Boolean(this.node.attrs.useHtml);
       this.view.dispatch(
         this.view.state.tr.setNodeMarkup(pos, undefined, {
@@ -272,7 +283,7 @@ export class ImageView implements NodeView {
     this.copyBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const src = String(this.node.attrs.src ?? '');
-      if (!src || !window.editorAPI?.copyImageToFolder) return;
+      if (!src || !window.editorAPI?.copyImageToFolder || !this.view.editable) return;
       const copied = await window.editorAPI.copyImageToFolder({ src });
       if (copied?.src) {
         this.srcInput.value = copied.src;
@@ -284,7 +295,7 @@ export class ImageView implements NodeView {
     this.uploadBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const src = String(this.node.attrs.src ?? '');
-      if (!src || !window.editorAPI?.uploadImage) return;
+      if (!src || !window.editorAPI?.uploadImage || !this.view.editable) return;
       const res = await window.editorAPI.uploadImage({ src });
       if (res?.url) {
         this.srcInput.value = res.url;

@@ -66,7 +66,11 @@ import { extractHeadings, TocView, type HeadingItem } from './nodeviews/tocView'
 import { createImeGuardPlugin, isImeComposing } from './plugins/imeGuardPlugin';
 import { createMarkdownInputRules, createTaskCheckboxPlugin } from './plugins/inputRules';
 import { createMarkerBoundaryKeymap, createMarkerRevealPlugin } from './plugins/markerRevealPlugin';
-import { createRawMarkEditPlugin, expandMarkSourceAtSelection } from './plugins/rawMarkEditPlugin';
+import {
+  createRawMarkEditPlugin,
+  docWithRawEditCommitted,
+  expandMarkSourceAtSelection
+} from './plugins/rawMarkEditPlugin';
 import { createImageAlignPlugin } from './plugins/imageAlignPlugin';
 import { findBlockSourceTarget, openBlockSourceEditor } from './blockSourceEditor';
 import { createSearchPlugin } from './plugins/searchPlugin';
@@ -712,7 +716,8 @@ export function createMarkdownEditor(
       const nextState = view.state.apply(tr);
       view.updateState(nextState);
       if (tr.docChanged && options?.onChange) {
-        options.onChange(serializeMarkdown(nextState.doc));
+        // With formatting open for raw editing, report the Markdown a save writes (as getMarkdown).
+        options.onChange(serializeMarkdown(docWithRawEditCommitted(nextState)));
       }
       if ((tr.docChanged || tr.selectionSet) && options?.onSelectionChange) {
         options.onSelectionChange();
@@ -869,7 +874,9 @@ export function createMarkdownEditor(
         fileName: payload.alt
       });
       if (up?.url) finalSrc = up.url;
-    } else if ((imagePolicy.action === 'copy' || frontCopyFolder) && window.editorAPI?.copyImageToFolder) {
+    } else if (imagePolicy.action === 'copy' && window.editorAPI?.copyImageToFolder) {
+      // Front matter may name the folder, but only the user's own setting turns copying on
+      // (the main process also keeps a front matter folder inside the document's folder)
       const copied = await window.editorAPI.copyImageToFolder({
         src: payload.src,
         dataUrl: payload.dataUrl,
@@ -890,7 +897,8 @@ export function createMarkdownEditor(
 
   return {
     view,
-    getMarkdown: () => serializeMarkdown(view.state.doc),
+    // Formatting open for raw editing (`**bold**` as text) is saved as the formatting it is.
+    getMarkdown: () => serializeMarkdown(docWithRawEditCommitted(view.state)),
     setMarkdown: (md: string) => {
       const nextDoc = parseMarkdown(md);
       const nextState = EditorState.create({

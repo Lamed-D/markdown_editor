@@ -326,6 +326,18 @@ function bootstrap(): void {
     return isSourceMode && sourceCm ? sourceCm.state.doc.toString() : editor.getMarkdown();
   };
 
+  /**
+   * Selected text in source mode, or the whole text with nothing selected. Read from the editor
+   * state: CodeMirror only renders the lines near the screen, so the browser's own selection
+   * misses the rest of a long selection.
+   */
+  const sourceSelectionText = (): string => {
+    if (!sourceCm) return '';
+    const { state } = sourceCm;
+    const parts = state.selection.ranges.filter((r) => !r.empty).map((r) => state.sliceDoc(r.from, r.to));
+    return parts.length ? parts.join(state.lineBreak) : state.doc.toString();
+  };
+
   /** Recomputes `tab.dirty` against its clean version (undo back to the saved text → clean). */
   const refreshDirty = (tab: EditorTab, markdown: string) => {
     tab.dirty =
@@ -824,8 +836,12 @@ function bootstrap(): void {
     if (!res) return false;
     tab.filePath = res.filePath;
     tab.title = baseNameOf(res.filePath);
-    tab.content = markdown;
+    // The text may have been edited while the file was being written: what was saved is the
+    // clean version, but the tab is clean only if it still holds that text.
+    const current = tab.id === activeTabId ? getCurrentMarkdown() : tab.content;
+    tab.content = current;
     markClean(tab, markdown);
+    if (current !== markdown) refreshDirty(tab, current);
     tab.isGuide = false;
     if (res.encodingFallback && tab.encoding) {
       notify(
@@ -1341,16 +1357,28 @@ function bootstrap(): void {
         const parsed = JSON.parse(rawDraft) as DraftSnapshot;
         if (parsed.tabs && parsed.tabs.length > 0 && draftBannerEl) {
           draftBannerEl.hidden = false;
-          document.getElementById('btn-draft-restore')?.addEventListener('click', () => {
+          document.getElementById('btn-draft-restore')?.addEventListener('click', async () => {
+            draftBannerEl.hidden = true;
             for (const d of parsed.tabs) {
+              // Re-read the file a draft belongs to: the main process then knows its encoding
+              // and what is on disk, so saving the draft keeps both checks working
+              let encoding: string | undefined;
+              if (d.filePath && window.editorAPI?.readFile) {
+                try {
+                  const onDisk = await window.editorAPI.readFile(d.filePath);
+                  if (!('error' in onDisk)) encoding = onDisk.encoding;
+                } catch {
+                  // File gone or unreadable: the draft is still restored
+                }
+              }
               openInTab({
                 title: d.title,
                 filePath: d.filePath,
                 content: d.content,
+                encoding,
                 dirty: true
               });
             }
-            draftBannerEl.hidden = true;
           });
           document.getElementById('btn-draft-dismiss')?.addEventListener('click', () => {
             localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -2523,10 +2551,10 @@ function bootstrap(): void {
         break;
       }
       case 'copyAsMarkdown':
-        await copyText(isSourceMode ? window.getSelection()?.toString() : editor.getSelectionMarkdown() || getCurrentMarkdown());
+        await copyText(isSourceMode ? sourceSelectionText() : editor.getSelectionMarkdown() || getCurrentMarkdown());
         break;
       case 'copyAsPlain':
-        await copyText(isSourceMode ? window.getSelection()?.toString() : editor.getSelectionText() || writeEl.innerText);
+        await copyText(isSourceMode ? sourceSelectionText() : editor.getSelectionText() || writeEl.innerText);
         break;
       case 'copyAsHtml': {
         ensureRenderedView();

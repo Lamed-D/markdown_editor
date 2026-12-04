@@ -12,6 +12,7 @@ import {
   type EditorState,
   type EditorView,
   type Mark,
+  type Transaction,
   Plugin,
   PluginKey,
   TextSelection
@@ -99,11 +100,8 @@ function expandHeading(view: EditorView, pos: number, heading: DocNode, head: nu
   return true;
 }
 
-/** Parses the expanded text again and re-applies the formatting. */
-export function commitRawRange(view: EditorView): boolean {
-  const state = view.state;
-  const range = getRawRange(state);
-  if (!range) return false;
+/** The transaction that parses the expanded text again and re-applies the formatting. */
+function buildCommitTransaction(state: EditorState, range: RawRange): Transaction {
   const tr = state.tr.setMeta(rawMarkEditKey, null);
 
   if (range.kind === 'heading') {
@@ -134,8 +132,25 @@ export function commitRawRange(view: EditorView): boolean {
       if (nodes.length > 0) tr.replaceWith(range.from, range.to, nodes);
     }
   }
-  view.dispatch(tr);
+  return tr;
+}
+
+/** Parses the expanded text again and re-applies the formatting. */
+export function commitRawRange(view: EditorView): boolean {
+  const range = getRawRange(view.state);
+  if (!range) return false;
+  view.dispatch(buildCommitTransaction(view.state, range));
   return true;
+}
+
+/**
+ * The document as it will be once the open raw edit is committed. Saving uses this, so the
+ * markers being edited are not written as escaped literal text (`\*\*bold\*\*`) and the
+ * caret does not have to leave the raw text.
+ */
+export function docWithRawEditCommitted(state: EditorState): DocNode {
+  const range = getRawRange(state);
+  return range ? buildCommitTransaction(state, range).doc : state.doc;
 }
 
 /** Tracks the expanded range and commits it when the cursor leaves it. */

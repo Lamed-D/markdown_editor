@@ -10,6 +10,9 @@
 import { DocNode, Fragment, Mark, Schema } from '../editor/model';
 import { displayWidth } from './textWidth';
 
+/** A letter or digit of any script (or `_`): `_` next to one is inside a word, not emphasis. */
+const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+
 const CALLOUT_TAG_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+([\s\S]*))?$/i;
 
 interface LineListItem {
@@ -20,6 +23,8 @@ interface LineListItem {
   isTask: boolean;
   checked: boolean;
   lines: string[];
+  /** Column where the item's content starts: continuation lines lose this much indent. */
+  contentIndent: number;
   /** First line as written, before a `[ ]` task marker was split off. */
   rawBody: string;
   hadBlankBetween: boolean;
@@ -161,6 +166,19 @@ export function startsInlineMarkup(text: string, index: number): boolean {
  * into an array of inline {@link DocNode}s.
  */
 let activeRefLinks: RefLinkMap | undefined;
+
+/** Keys of the link definitions a reference resolved to during the current parse. */
+let usedRefKeys: Set<string> | undefined;
+
+/**
+ * Definition lines (trimmed) that no reference uses. They stay in the text and become raw
+ * blocks written back unchanged, so saving does not delete them (`[//]: # (comment)`).
+ */
+let keptDefLines: Set<string> | undefined;
+
+function isKeptDefLine(line: string): boolean {
+  return keptDefLines !== undefined && keptDefLines.has(line.trim()) && REF_DEF_RE.test(line);
+}
 
 /**
  * When enabled, a single newline inside a paragraph is kept as a real line break character
@@ -455,6 +473,63 @@ export function parseInline(
   return nodes;
 }
 
+/**
+ * Reads `destination "title")` after the `(` of an inline link or image. The title may be
+ * written `"…"`, `'…'` or `(…)` (CommonMark), so each form can hold the other quote characters.
+ * Null when the text is not written that way; the caller then reads it leniently.
+ */
+function parseLinkTail(text: string, from: number): { href: string; title: string; end: number } | null {
+  const isSpace = (c: string | undefined): boolean => c === ' ' || c === '\t' || c === '\n';
+  let p = from;
+  while (isSpace(text[p])) p++;
+  let href: string;
+  if (text[p] === '<') {
+    const close = text.indexOf('>', p + 1);
+    if (close <= p + 1) return null;
+    href = text.slice(p + 1, close);
+    p = close + 1;
+  } else {
+    const start = p;
+    let depth = 0;
+    while (p < text.length && !isSpace(text[p])) {
+      if (text[p] === '\\') {
+        p += 2;
+        continue;
+      }
+      if (text[p] === '(') depth++;
+      else if (text[p] === ')') {
+        if (depth === 0) break;
+        depth--;
+      }
+      p++;
+    }
+    if (depth !== 0 || p === start) return null;
+    href = text.slice(start, p);
+  }
+
+  let title = '';
+  const destEnd = p;
+  while (isSpace(text[p])) p++;
+  const open = text[p];
+  if (p > destEnd && (open === '"' || open === "'" || open === '(')) {
+    const close = open === '(' ? ')' : open;
+    let q = p + 1;
+    while (q < text.length && text[q] !== close) {
+      if (text[q] === '\\') q++;
+      else if (open === '(' && text[q] === '(') return null;
+      q++;
+    }
+    if (q >= text.length) return null;
+    title = text.slice(p + 1, q);
+    // The serializer escapes `"` only in a title that holds every kind of title delimiter.
+    if (open === '"') title = title.replace(/\\"/g, '"');
+    p = q + 1;
+    while (isSpace(text[p])) p++;
+  }
+  if (text[p] !== ')') return null;
+  return { href, title, end: p + 1 };
+}
+
 function parseBracketLink(
   text: string,
   bracketStart: number,
@@ -484,6 +559,7 @@ function parseBracketLink(
       const refId = (text.slice(pos + 2, closeRef) || label).trim().toLowerCase();
       const found = refLinks.get(refId);
       if (found) {
+        usedRefKeys?.add(refId);
         return { label, href: found.href, title: found.title, end: closeRef + 1 };
       }
     }
@@ -493,11 +569,15 @@ function parseBracketLink(
     if (refLinks) {
       const found = refLinks.get(label.trim().toLowerCase());
       if (found) {
+        usedRefKeys?.add(label.trim().toLowerCase());
         return { label, href: found.href, title: found.title, end: pos + 1 };
       }
     }
     return null;
   }
+  const tail = parseLinkTail(text, pos + 2);
+  if (tail) return { label, href: tail.href, title: tail.title, end: tail.end };
+
   let p = pos + 2;
   // Parse destination until matching ')'
   let parenDepth = 1;
@@ -558,7 +638,7 @@ function matchDelimitedSpan(text: string, start: number): DelimitedSpan | null {
   // Single *, _, ^, ~
   if (ch === '*' || ch === '_' || ch === '^' || ch === '~') {
     // Underscore intraword rule: don't open emphasis inside `foo_bar_baz`
-    if (ch === '_' && start > 0 && /\w/.test(text[start - 1])) return null;
+    if (ch === '_' && start > 0 && WORD_CHAR_RE.test(text[start - 1])) return null;
 
     const markName = ch === '*' || ch === '_' ? 'em' : ch === '^' ? 'sup' : 'sub';
     const closeIdx = findClosingSingleDelimiter(text, start + 1, ch);
@@ -628,7 +708,7 @@ function findClosingSingleDelimiter(text: string, from: number, ch: string): num
         pos += 2;
         continue;
       }
-      if (ch === '_' && pos + 1 < text.length && /\w/.test(text[pos + 1])) {
+      if (ch === '_' && pos + 1 < text.length && WORD_CHAR_RE.test(text[pos + 1])) {
         pos++;
         continue;
       }
@@ -682,6 +762,7 @@ function isBlockBoundary(lines: string[], idx: number): boolean {
   if (/^\s{0,3}\[toc\]\s*$/i.test(line)) return true;
   if (/^\s{0,3}\[\^([^\]]+)\]:\s*/.test(line)) return true;
   if (/^\s{0,3}<!--/.test(line)) return true;
+  if (isKeptDefLine(line)) return true;
   if (HTML_BLOCK_START_RE.test(line)) return true;
   if (idx + 1 < lines.length && line.includes('|') && parseTableAlignments(lines[idx + 1])) return true;
   return false;
@@ -731,6 +812,15 @@ function parseBlocks(
       continue;
     }
     lastStart = i;
+
+    // Link definitions nothing refers to: kept exactly as written
+    if (isKeptDefLine(line)) {
+      let j = i + 1;
+      while (j < lines.length && isKeptDefLine(lines[j])) j++;
+      blocks.push(schema.nodes.html_block.create({ html: lines.slice(i, j).join('\n') }));
+      i = j;
+      continue;
+    }
 
     // [toc]
     if (/^\s{0,3}\[toc\]\s*$/i.test(line)) {
@@ -817,7 +907,12 @@ function parseBlocks(
       let j = i + 1;
       const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
       while (j < lines.length && !closeRe.test(lines[j])) j++;
-      const codeText = lines.slice(i + 1, j).join('\n');
+      // The fence's own indent (0-3 spaces) is not part of the code (CommonMark).
+      const fenceIndent = line.search(/\S/);
+      const codeLines = lines.slice(i + 1, j);
+      const codeText = (
+        fenceIndent > 0 ? codeLines.map((l) => l.replace(new RegExp(`^ {0,${fenceIndent}}`), '')) : codeLines
+      ).join('\n');
       blocks.push(
         schema.nodes.code_block.create(
           { language: info, meta },
@@ -1085,6 +1180,8 @@ function parseListBlock(
         isTask,
         checked,
         lines: [body],
+        // An ordered item's content starts after its number (`10. ` is 4 wide), not at 2.
+        contentIndent: m[4] ? m[1].length + m[4].length + 2 : baseIndent + 2,
         rawBody: m[6],
         hadBlankBetween: false
       });
@@ -1094,8 +1191,9 @@ function parseListBlock(
 
     // Continuation or nested block belonging to current item
     if (items.length > 0 && (/^\s+/.test(curLine) && curLine.search(/\S/) > baseIndent)) {
-      const stripLen = Math.min(curLine.search(/\S/), baseIndent + 2);
-      items[items.length - 1].lines.push(curLine.slice(stripLen));
+      const item = items[items.length - 1];
+      const stripLen = Math.min(curLine.search(/\S/), item.contentIndent);
+      item.lines.push(curLine.slice(stripLen));
       i++;
       continue;
     }
@@ -1151,15 +1249,22 @@ function ensureListItemBlocks(blocks: DocNode[], schema: Schema): DocNode[] {
 
 const REF_DEF_RE = /^ {0,3}\[([^\]^\s][^\]]*)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/;
 
-function extractRefLinkDefinitions(lines: string[]): {
+function extractRefLinkDefinitions(
+  lines: string[],
+  /** Keys whose definition lines stay in the text instead of being taken out. */
+  keep?: ReadonlySet<string>
+): {
   cleanedLines: string[];
   refLinks: RefLinkMap;
+  /** The kept definition lines, trimmed. */
+  keptLines: Set<string>;
   /** For every cleaned line, its index in the input `lines`. */
   rawIndex: number[];
 } {
   const refLinks: RefLinkMap = new Map();
   const cleanedLines: string[] = [];
   const rawIndex: number[] = [];
+  const keptLines = new Set<string>();
   let inFence = false;
   let fenceChar = '';
 
@@ -1182,6 +1287,12 @@ function extractRefLinkDefinitions(lines: string[]): {
       const refM = REF_DEF_RE.exec(line);
       if (refM) {
         const key = refM[1].trim().toLowerCase();
+        if (keep?.has(key)) {
+          keptLines.add(line.trim());
+          cleanedLines.push(line);
+          rawIndex.push(li);
+          continue;
+        }
         const href = refM[2] ?? refM[3] ?? '';
         const title = refM[4] ?? refM[5] ?? refM[6] ?? '';
         if (!refLinks.has(key)) {
@@ -1193,7 +1304,7 @@ function extractRefLinkDefinitions(lines: string[]): {
     cleanedLines.push(line);
     rawIndex.push(li);
   }
-  return { cleanedLines, refLinks, rawIndex };
+  return { cleanedLines, refLinks, rawIndex, keptLines };
 }
 
 /**
@@ -1211,11 +1322,24 @@ export function parseMarkdownWithSchema(markdown: string, schema: Schema): DocNo
 export function parseMarkdownWithLines(markdown: string, schema: Schema): { doc: DocNode; topLines: number[] } {
   const normalized = markdown.replace(/\r\n/g, '\n');
   const rawLines = normalized.split('\n');
-  const { cleanedLines, refLinks, rawIndex } = extractRefLinkDefinitions(rawLines);
-  activeRefLinks = refLinks;
+  let extracted = extractRefLinkDefinitions(rawLines);
+  activeRefLinks = extracted.refLinks;
+  const used = new Set<string>();
+  usedRefKeys = used;
   try {
-    const starts: number[] = [];
-    const blocks = parseBlocks(cleanedLines, schema, true, starts);
+    let starts: number[] = [];
+    let blocks = parseBlocks(extracted.cleanedLines, schema, true, starts);
+    // Definitions no reference used would be lost (used ones are written into their links):
+    // parse again with those lines left in place.
+    const unused = new Set([...extracted.refLinks.keys()].filter((key) => !used.has(key)));
+    if (unused.size > 0 && schema.nodes.html_block) {
+      extracted = extractRefLinkDefinitions(rawLines, unused);
+      activeRefLinks = extracted.refLinks;
+      keptDefLines = extracted.keptLines;
+      starts = [];
+      blocks = parseBlocks(extracted.cleanedLines, schema, true, starts);
+    }
+    const { rawIndex } = extracted;
     if (blocks.length === 0) {
       return { doc: schema.topNodeType.createAndFill()!, topLines: [0] };
     }
@@ -1223,5 +1347,7 @@ export function parseMarkdownWithLines(markdown: string, schema: Schema): { doc:
     return { doc: schema.topNodeType.create(null, Fragment.fromArray(blocks)), topLines };
   } finally {
     activeRefLinks = undefined;
+    usedRefKeys = undefined;
+    keptDefLines = undefined;
   }
 }

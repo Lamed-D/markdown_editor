@@ -8,15 +8,53 @@ import {
   EditorState,
   InputRule,
   inputRules,
+  Mark,
   MarkType,
   NodeType,
   Plugin,
   Schema,
   TextSelection,
+  Transaction,
   textblockTypeInputRule,
   wrappingInputRule
 } from '../../../core/editor';
 import { isImeComposing } from './imeGuardPlugin';
+
+/** Whether the character at `pos` is inline code, where Markdown markers are literal text. */
+function isInlineCodeAt(state: EditorState, pos: number): boolean {
+  const code = state.schema.marks.code;
+  let found = false;
+  state.doc.nodesBetween(pos, pos + 1, (node) => {
+    if (node.isText && code.isInSet(node.marks)) found = true;
+  });
+  return found;
+}
+
+/** Whether the opening or the closing marker of the typed range `[from, to)` is inside inline code. */
+function typedInInlineCode(state: EditorState, from: number, to: number): boolean {
+  return isInlineCodeAt(state, from) || isInlineCodeAt(state, to - 1);
+}
+
+/**
+ * Turns `open + text + close` at `[from, to)` into `text` carrying `mark`. Only the markers are
+ * removed, so the text keeps the formatting (bold, link…) it already has.
+ */
+function markTypedRange(
+  state: EditorState,
+  from: number,
+  to: number,
+  openLen: number,
+  textLen: number,
+  mark: Mark
+): Transaction | null {
+  if (typedInInlineCode(state, from, to)) return null;
+  const tr = state.tr;
+  tr.delete(from + openLen + textLen, to);
+  tr.delete(from, from + openLen);
+  tr.addMark(from, from + textLen, mark);
+  tr.removeStoredMark(mark.type);
+  return tr;
+}
 
 function markInputRule(
   regexp: RegExp,
@@ -30,10 +68,9 @@ function markInputRule(
     if (!text) return null;
     const prefixLen = hasPrefixChar && match[0].length > text.length + 2 ? 1 : 0;
     const attrs = getAttrs ? getAttrs(match) : undefined;
-    const tr = state.tr;
-    tr.replaceWith(start + prefixLen, end, state.schema.text(text, [markType.create(attrs)]));
-    tr.removeStoredMark(markType);
-    return tr;
+    const from = start + prefixLen;
+    const markerLen = (end - from - text.length) / 2;
+    return markTypedRange(state, from, end, markerLen, text.length, markType.create(attrs));
   });
 }
 
@@ -119,12 +156,14 @@ function mathBlockRule(nodeType: NodeType): InputRule {
 }
 
 function inlineMathRule(nodeType: NodeType): InputRule {
-  return new InputRule(/(?:^|[^\\])\$(?!\s)([^$\n]+?)(?!\s)\$$/, (state, match, start, end) => {
+  // No space right after the opening `$` or right before the closing one: `price $5 and $` is text.
+  return new InputRule(/(?:^|[^\\])\$(?!\s)([^$\n]+?)(?<!\s)\$$/, (state, match, start, end) => {
     if (isImeComposing(state)) return null;
     const full = match[0];
     const latex = match[1].trim();
     if (!latex) return null;
     const prefixLen = full.startsWith('$') ? 0 : 1;
+    if (typedInInlineCode(state, start + prefixLen, end)) return null;
     const tr = state.tr.replaceWith(start + prefixLen, end, nodeType.create({ latex }));
     return tr;
   });
@@ -134,6 +173,7 @@ function imageInputRule(nodeType: NodeType): InputRule {
   return new InputRule(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/, (state, match, start, end) => {
     if (isImeComposing(state)) return null;
     const [, alt, src, title] = match;
+    if (typedInInlineCode(state, start, end)) return null;
     return state.tr.replaceWith(start, end, nodeType.create({ alt, src, title: title ?? '' }));
   });
 }
@@ -145,9 +185,7 @@ function linkInputRule(markType: MarkType): InputRule {
     const [, text, href, title] = match;
     const prefixLen = full.startsWith('[') ? 0 : 1;
     const mark = markType.create({ href, title: title ?? '' });
-    const tr = state.tr.replaceWith(start + prefixLen, end, state.schema.text(text, [mark]));
-    tr.removeStoredMark(markType);
-    return tr;
+    return markTypedRange(state, start + prefixLen, end, 1, text.length, mark);
   });
 }
 
@@ -181,7 +219,7 @@ function emojiInputRule(): InputRule {
   return new InputRule(/:([a-z0-9_+-]+):$/i, (state, match, start, end) => {
     if (isImeComposing(state)) return null;
     const emoji = EMOJI_MAP[match[1].toLowerCase()];
-    if (!emoji) return null;
+    if (!emoji || typedInInlineCode(state, start, end)) return null;
     return state.tr.insertText(emoji, start, end);
   });
 }
@@ -235,6 +273,7 @@ function footnoteRefInputRule(nodeType: NodeType): InputRule {
   return new InputRule(/\[\^([^\]\s]+)\]\s$/, (state, match, start, end) => {
     if (isImeComposing(state)) return null;
     const label = match[1];
+    if (typedInInlineCode(state, start, end)) return null;
     const refNode = nodeType.create({ label });
     const space = state.schema.text(' ');
     return state.tr.replaceWith(start, end, [refNode, space]);
@@ -289,19 +328,20 @@ export function createMarkdownInputRules(schema: Schema): Plugin {
     markInputRule(/\*\*([^*\n]+)\*\*$/, schema.marks.strong),
     markInputRule(/__([^_\n]+)__$/, schema.marks.strong),
     markInputRule(/(?:^|[^*])\*([^*\n]+)\*$/, schema.marks.em, true),
-    markInputRule(/(?:^|[^_])_([^_\n]+)_$/, schema.marks.em, true),
+    // `_` opens emphasis only at a word start: `my_var_` and `파일명_버전_` stay text.
+    markInputRule(/(?:^|[^_\p{L}\p{N}])_(?!\s)([^_\n]+)(?<!\s)_$/u, schema.marks.em, true),
     markInputRule(/~~([^~\n]+)~~$/, schema.marks.strike),
     markInputRule(/==([^=\n]+)==$/, schema.marks.highlight),
-    markInputRule(/(?:^|[^~])~([^~\n]+)~$/, schema.marks.sub, true),
+    // Subscript has no spaces and does not start after a digit: `3~5일, 7~` and `10~20~` are
+    // ranges, `H~2~O` is a subscript.
+    markInputRule(/(?:^|[^~\d])~([^~\s]+)~$/, schema.marks.sub, true),
     markInputRule(/\^([^^\n]+)\^$/, schema.marks.sup),
     markInputRule(/`([^`\n]+)`$/, schema.marks.code),
     new InputRule(/<u>([^<\n]+)<\/u>$/i, (state, match, start, end) => {
       if (isImeComposing(state)) return null;
       const text = match[1];
       if (!text) return null;
-      const tr = state.tr.replaceWith(start, end, state.schema.text(text, [schema.marks.underline.create()]));
-      tr.removeStoredMark(schema.marks.underline);
-      return tr;
+      return markTypedRange(state, start, end, 3, text.length, schema.marks.underline.create());
     }),
     footnoteRefInputRule(schema.nodes.footnote_ref),
     emojiInputRule(),

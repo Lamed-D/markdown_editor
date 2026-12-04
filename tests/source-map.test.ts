@@ -102,8 +102,8 @@ describe('source map (rendered ↔ Markdown positions)', () => {
     expect(map.markdown.slice(off, off + 'const b'.length)).toBe('const b');
   });
 
-  it('records top-level block start lines, skipping reference definitions', () => {
-    const md = 'a\n\n[r]: https://x.y\n\n# h\n\n- x\n- y\n';
+  it('records top-level block start lines, skipping reference definitions that are used', () => {
+    const md = 'a [r]\n\n[r]: https://x.y\n\n# h\n\n- x\n- y\n';
     const { doc, topLines } = parseMarkdownWithLines(md);
     expect(doc.childCount).toBe(3);
     expect(topLines).toEqual([0, 4, 6]);

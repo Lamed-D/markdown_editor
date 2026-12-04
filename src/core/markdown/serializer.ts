@@ -159,6 +159,11 @@ export class MarkdownSerializerState {
   delim = '';
   closed: DocNode | null = null;
   inTightList = false;
+  /**
+   * Set while writing inline content whose block ends at a newline (table cell, heading,
+   * footnote definition): a hard break there is written as `<br>`.
+   */
+  private singleLine = false;
   readonly options: SerializeOptions;
   /**
    * When set, every block node rendered through {@link renderNode} appends `{from, to}` output
@@ -242,8 +247,11 @@ export class MarkdownSerializerState {
   }
 
   quote(str: string): string {
-    const wrap = str.includes('"') ? (str.includes("'") ? '"' : "'") : '"';
-    return wrap + str + wrap;
+    if (!str.includes('"')) return `"${str}"`;
+    if (!str.includes("'")) return `'${str}'`;
+    // Both quote characters: the parenthesized title form, or escaped double quotes.
+    if (!/[()]/.test(str)) return `(${str})`;
+    return `"${str.replace(/"/g, '\\"')}"`;
   }
 
   text(text: string, escape = true): void {
@@ -355,6 +363,14 @@ export class MarkdownSerializerState {
     progress(null, parent.content.size, parent.childCount);
   }
 
+  /** Inline content of a block that cannot span lines (see {@link singleLine}). */
+  private renderSingleLineInline(parent: DocNode): void {
+    const old = this.singleLine;
+    this.singleLine = true;
+    this.renderInline(parent);
+    this.singleLine = old;
+  }
+
   private evalMarkEdge(
     edge: string | ((state: MarkdownSerializerState, mark: Mark, parent: DocNode, index: number) => string),
     mark: Mark,
@@ -369,6 +385,7 @@ export class MarkdownSerializerState {
     cell.forEach((child, _offset, idx) => {
       if (idx > 0) parts.push('<br>');
       const sub = new MarkdownSerializerState(this.options);
+      sub.singleLine = true;
       sub.renderInline(child);
       parts.push(sub.out.replace(/\|/g, '\\|').trim());
     });
@@ -418,7 +435,7 @@ export class MarkdownSerializerState {
       }
       case 'footnote_def':
         this.write(`[^${String(node.attrs.label ?? '1')}]: `);
-        this.renderInline(node);
+        this.renderSingleLineInline(node);
         this.closeBlock(node);
         break;
       case 'code_block': {
@@ -440,7 +457,7 @@ export class MarkdownSerializerState {
         break;
       case 'heading':
         this.write(`${'#'.repeat(Number(node.attrs.level) || 1)} `);
-        this.renderInline(node);
+        this.renderSingleLineInline(node);
         this.closeBlock(node);
         break;
       case 'horizontal_rule':
@@ -569,7 +586,7 @@ export class MarkdownSerializerState {
       case 'hard_break':
         for (let i = index + 1; i < parent.childCount; i++) {
           if (parent.child(i).type !== node.type) {
-            this.write('  \n');
+            this.write(this.singleLine ? '<br>' : '  \n');
             return;
           }
         }
