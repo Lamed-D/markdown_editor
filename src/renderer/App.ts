@@ -23,6 +23,7 @@ import {
   FILE_SORT_MODES,
   flattenMarkdownFiles,
   isDocumentFile,
+  shortenPathStart,
   sortFileTree,
   type FileSortMode,
   type FileSortOptions,
@@ -72,6 +73,7 @@ import {
   getSearchSummary,
   replaceAllMatches,
   replaceCurrentMatch,
+  searchPluginKey,
   stepSearchMatch,
   updateSearchQuery
 } from './editor/plugins/searchPlugin';
@@ -1182,6 +1184,9 @@ function bootstrap(): void {
     if (replaceRowEl) replaceRowEl.hidden = !withReplace;
     searchInputEl?.focus();
     searchInputEl?.select();
+    // Closing cleared the search but the field keeps its text: search for it again so the count,
+    // the highlights and Enter work at once.
+    if (searchInputEl?.value) triggerFindUpdate();
   };
 
   const closeFindPanel = () => {
@@ -1530,13 +1535,24 @@ function bootstrap(): void {
     updateSearchCountBadge();
   };
 
+  /** Next/previous match; when the editor holds no search for the field's text (it was cleared, or
+   *  the tab changed) search for it first, landing on the first match. */
+  const stepFind = (dir: 1 | -1) => {
+    const query = searchInputEl?.value ?? '';
+    if (query && searchPluginKey.getState(editor.view.state)?.query !== query) {
+      triggerFindUpdate();
+      return;
+    }
+    stepSearchMatch(editor.view, dir);
+    updateSearchCountBadge();
+  };
+
   searchInputEl?.addEventListener('input', triggerFindUpdate);
   searchInputEl?.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') {
       e.preventDefault();
-      stepSearchMatch(editor.view, e.shiftKey ? -1 : 1);
-      updateSearchCountBadge();
+      stepFind(e.shiftKey ? -1 : 1);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       closeFindPanel();
@@ -1564,14 +1580,8 @@ function bootstrap(): void {
     (e.currentTarget as HTMLElement).classList.toggle('is-active', findRegex);
     triggerFindUpdate();
   });
-  document.getElementById('search-prev-btn')?.addEventListener('click', () => {
-    stepSearchMatch(editor.view, -1);
-    updateSearchCountBadge();
-  });
-  document.getElementById('search-next-btn')?.addEventListener('click', () => {
-    stepSearchMatch(editor.view, 1);
-    updateSearchCountBadge();
-  });
+  document.getElementById('search-prev-btn')?.addEventListener('click', () => stepFind(-1));
+  document.getElementById('search-next-btn')?.addEventListener('click', () => stepFind(1));
   document.getElementById('search-toggle-replace-btn')?.addEventListener('click', () => {
     if (replaceRowEl) replaceRowEl.hidden = !replaceRowEl.hidden;
   });
@@ -1760,7 +1770,8 @@ function bootstrap(): void {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `quick-open-item ${idx === quickOpenIdx ? 'is-active' : ''}`;
-      btn.innerHTML = `<span>${escapeHtml(item.title)}</span><span class="quick-open-sub">${escapeHtml(item.subtitle)}</span>`;
+      btn.innerHTML = `<span>${escapeHtml(item.title)}</span><span class="quick-open-sub">${escapeHtml(shortenPathStart(item.subtitle))}</span>`;
+      if (item.subtitle) btn.title = item.subtitle;
       btn.addEventListener('click', () => void activateQuickOpenItem(item));
       quickOpenList.appendChild(btn);
     });

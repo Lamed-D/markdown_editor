@@ -203,6 +203,7 @@ export const ko = {
   'link.remove': '링크 제거',
 
   // ---------------------------------------------------------------- default inserted content
+  'template.emptyDocHint': '여기에 입력하세요. # 제목, - 목록, **굵게** 같은 마크다운이 바로 적용됩니다.',
   'template.linkText': '링크 텍스트',
   'template.pastedImageAlt': '붙여넣은 이미지',
   'template.imageAlt': '이미지',
@@ -477,6 +478,7 @@ export const en: Messages<typeof ko> = {
   'link.apply': 'Apply',
   'link.remove': 'Remove Link',
 
+  'template.emptyDocHint': 'Start typing. Markdown such as # heading, - list and **bold** renders as you type.',
   'template.linkText': 'link text',
   'template.pastedImageAlt': 'pasted image',
   'template.imageAlt': 'image',

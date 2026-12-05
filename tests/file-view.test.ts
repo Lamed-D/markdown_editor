@@ -90,3 +90,16 @@ describe('isDocumentFile', () => {
     }
   });
 });
+
+describe('shortenPathStart', () => {
+  it('keeps short paths and drops leading folders of long ones at a separator', async () => {
+    const { shortenPathStart } = await import('../src/shared/fileView');
+    expect(shortenPathStart('C:\\docs\\a.md')).toBe('C:\\docs\\a.md');
+    const long = 'C:\\Users\\someone\\AppData\\Local\\Temp\\project\\scratchpad\\docs\\test.md';
+    const short = shortenPathStart(long, 30);
+    expect(short.startsWith('…\\')).toBe(true);
+    expect(long.endsWith(short.slice(1))).toBe(true);
+    expect(short.length).toBeLessThanOrEqual(30);
+    expect(shortenPathStart('/home/u/very-long-folder-name/notes/x.md', 20)).toBe('…/notes/x.md');
+  });
+});

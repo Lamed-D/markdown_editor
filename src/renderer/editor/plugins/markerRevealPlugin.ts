@@ -295,6 +295,9 @@ export function createMarkerRevealPlugin(
         const view = activeView;
         if (!view || view.isDestroyed || isImeComposing(view.state, view)) return;
         editorFocused = view.dom.contains(document.activeElement);
+        // The caret the click placed may not have reached the state yet (its selectionchange
+        // comes later when the button is released quickly): re-rendering would undo it.
+        view.readDomSelection();
         view.dispatch(view.state.tr.setMeta(markerRevealKey, 'mouseup'));
       };
       // A release outside the window is not always reported: a move with no button held ends it too.

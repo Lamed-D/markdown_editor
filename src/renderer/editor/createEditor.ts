@@ -561,6 +561,25 @@ export function findDblclickSourceElement(target: Element): Element | null {
   return findDblclickHit(target)?.nodeDom ?? null;
 }
 
+/** True for a document that is a single empty paragraph (a new tab, or everything deleted). */
+export function isEmptyDoc(doc: EditorState['doc']): boolean {
+  if (doc.childCount !== 1) return false;
+  const only = doc.firstChild!;
+  return only.type.name === 'paragraph' && only.content.size === 0;
+}
+
+/** Marks an empty document so CSS can show a hint where the first line goes (`pm-empty-doc`). */
+function createEmptyDocHintPlugin(): Plugin {
+  return new Plugin({
+    view(editorView) {
+      editorView.dom.style.setProperty('--pm-empty-hint', JSON.stringify(t('template.emptyDocHint')));
+      const sync = (view: EditorView) => view.dom.classList.toggle('pm-empty-doc', isEmptyDoc(view.state.doc));
+      sync(editorView);
+      return { update: sync };
+    }
+  });
+}
+
 export function createMarkdownEditor(
   mount: HTMLElement,
   initialMarkdown = '',
@@ -604,7 +623,8 @@ export function createMarkdownEditor(
     dropCursor(),
     gapCursor(),
     columnResizing(),
-    tableEditing()
+    tableEditing(),
+    createEmptyDocHintPlugin()
   ];
 
   if (options?.enableTableToolbar !== false) {
@@ -715,6 +735,7 @@ export function createMarkdownEditor(
     dispatchTransaction(tr) {
       const nextState = view.state.apply(tr);
       view.updateState(nextState);
+      if (tr.scrolledIntoView) view.scrollSelectionIntoView();
       if (tr.docChanged && options?.onChange) {
         // With formatting open for raw editing, report the Markdown a save writes (as getMarkdown).
         options.onChange(serializeMarkdown(docWithRawEditCommitted(nextState)));

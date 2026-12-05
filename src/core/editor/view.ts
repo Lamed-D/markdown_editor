@@ -165,6 +165,34 @@ export class EditorView {
       this.props.dispatchTransaction(tr);
     } else {
       this.updateState(this.state.apply(tr));
+      if (tr.scrolledIntoView) this.scrollSelectionIntoView();
+    }
+  }
+
+  /**
+   * Scrolls the nearest scrolling ancestor so the selection's head is visible, with some room
+   * around it. What a transaction marked with `scrollIntoView()` asks for.
+   */
+  scrollSelectionIntoView(margin = 40): void {
+    if (this.isDestroyed || this.composing) return;
+    let scroller: HTMLElement | null = null;
+    for (let node = this.dom.parentElement; node; node = node.parentElement) {
+      const { overflowY } = getComputedStyle(node);
+      if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
+        scroller = node;
+        break;
+      }
+    }
+    if (!scroller) return;
+    const box = scroller.getBoundingClientRect();
+    if (box.height === 0) return; // no layout (e.g. hidden, or jsdom)
+    const head = Math.max(0, Math.min(this.state.selection.head, this.state.doc.content.size));
+    const coords = this.coordsAtPos(head);
+    const room = Math.min(margin, box.height / 4);
+    if (coords.top < box.top + room) {
+      scroller.scrollTop -= box.top + room - coords.top;
+    } else if (coords.bottom > box.bottom - room) {
+      scroller.scrollTop += coords.bottom - (box.bottom - room);
     }
   }
 
@@ -1089,6 +1117,15 @@ export class EditorView {
       e.preventDefault();
       this.dispatch(this.state.tr.setSelection(TextSelection.create(this.state.doc, range.from, range.to)));
     });
+  }
+
+  /**
+   * Takes the DOM selection into the state now, instead of waiting for the `selectionchange`
+   * event. A handler that dispatches right after the browser moved the caret (a mouseup coming
+   * quickly after its mousedown) calls this first, or rendering would put the old caret back.
+   */
+  readDomSelection(): void {
+    this.handleDocumentSelectionChange();
   }
 
   private handleDocumentSelectionChange(): void {

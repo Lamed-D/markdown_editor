@@ -99,6 +99,18 @@ export function normalizeSlashes(rawPath: string): string {
   return replaced;
 }
 
+/**
+ * Shortens a path for display by dropping leading folders, so the part that tells two paths
+ * apart (the end) stays: `C:\a\b\c\docs\notes` → `…\c\docs\notes`. Cuts at a separator when
+ * one fits, keeping the path's own separator style.
+ */
+export function shortenPathStart(path: string, maxLength = 48): string {
+  if (path.length <= maxLength) return path;
+  const tail = path.slice(path.length - (maxLength - 1));
+  const cut = tail.search(/[\\/]/);
+  return `…${cut >= 0 && cut < tail.length - 1 ? tail.slice(cut) : tail}`;
+}
+
 /** Return true only for Markdown extensions (excludes plain `.txt` and non-markdown files). */
 export function isMarkdownFile(filePath: string): boolean {
   const normalized = normalizeSlashes(filePath);

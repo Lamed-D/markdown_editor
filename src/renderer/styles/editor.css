@@ -115,17 +115,21 @@ body {
 
 .app-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  row-gap: 6px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border-color);
   background: var(--surface-color);
   user-select: none;
 }
 
+/* In a narrow window the groups wrap onto more rows, never the letters of a label. */
 .app-toolbar-left,
 .app-toolbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -143,6 +147,7 @@ body {
   border-radius: 5px;
   background: var(--bg-color);
   font-size: 0.78rem;
+  white-space: nowrap;
   cursor: pointer;
   color: var(--text-color);
 }
@@ -341,6 +346,14 @@ body {
 /* sidebar footer */
 .sidebar {
   position: relative;
+}
+
+/* A narrow window leaves the document most of the width, whatever width the sidebar was dragged to. */
+@media (max-width: 900px) {
+  .sidebar {
+    min-width: 150px;
+    max-width: 32vw;
+  }
 }
 
 .sidebar-footer {
@@ -848,6 +861,17 @@ body {
   padding: 0 32px;
   font-family: "Open Sans", "Clear Sans", "Helvetica Neue", Helvetica, Arial, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
   line-height: 1.6;
+}
+
+/* Hint in an empty, editable document. Floated with no height so the caret stays where the
+   first character goes. */
+.ProseMirror.pm-empty-doc[contenteditable="true"] > p:first-child::before {
+  content: var(--pm-empty-hint);
+  float: left;
+  height: 0;
+  color: var(--muted-color, #94a3b8);
+  pointer-events: none;
+  user-select: none;
 }
 
 .ProseMirror {
@@ -1605,7 +1629,7 @@ pre.md-code-numbered .line::before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: 60%;
 }
 
 .quick-open-hint {
