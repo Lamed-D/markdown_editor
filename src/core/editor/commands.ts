@@ -544,7 +544,9 @@ export function splitListItem(itemType: NodeType): Command {
       const firstP = p.copy(p.content.cut(0, offset));
       const secondP = state.schema.nodes.paragraph.create(null, p.content.cut(offset));
       const firstItem = itemType.create(item.attrs, firstP);
-      const newAttrs = itemType.name === 'task_item' ? { checked: false } : item.attrs;
+      // The new item of a task starts unchecked (task_item, or a list_item with a checkbox)
+      const newAttrs =
+        itemType.name === 'task_item' || item.attrs.checked != null ? { ...item.attrs, checked: false } : item.attrs;
       const secondItem = itemType.create(newAttrs, secondP);
 
       const idx = $pos.index(listDepth);

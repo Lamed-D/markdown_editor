@@ -469,7 +469,11 @@ export class MarkdownSerializerState {
         this.closeBlock(node);
         break;
       case 'bullet_list':
-        this.renderList(node, '  ', () => '- ');
+        this.renderList(node, '  ', (i) => {
+          // A task item in a list that also has plain items (list_item with `checked` set)
+          const checked = node.child(i).attrs.checked;
+          return checked === true ? '- [x] ' : checked === false ? '- [ ] ' : '- ';
+        });
         break;
       case 'ordered_list': {
         const start = Number(node.attrs.order) || 1;

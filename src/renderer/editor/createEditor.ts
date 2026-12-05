@@ -1277,7 +1277,12 @@ export function createMarkdownEditor(
         }
       } else if (action === 'task') {
         if (isReadOnly) return null;
-        const d = findAncestor('task_item');
+        let d = findAncestor('task_item');
+        if (d === -1) {
+          // A task item in a list that also has plain items
+          const li = findAncestor('list_item');
+          if (li !== -1 && $from.node(li).attrs.checked != null) d = li;
+        }
         if (d === -1) return null;
         const item = $from.node(d);
         const mode = String(arg ?? 'toggle');

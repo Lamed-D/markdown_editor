@@ -115,6 +115,23 @@ function taskListRule(schema: Schema): InputRule {
   });
 }
 
+/** `[ ] ` / `[x] ` typed at the start of a bullet item gives that item a checkbox. */
+function listItemTaskRule(): InputRule {
+  return new InputRule(/^\[([ xX])\]\s$/, (state, match, start, end) => {
+    if (isImeComposing(state)) return null;
+    const $start = state.doc.resolve(start);
+    const d = $start.depth;
+    if ($start.parent.type.name !== 'paragraph' || d < 3) return null;
+    // (This ResolvedPos takes absolute depths only)
+    const item = $start.node(d - 1);
+    const list = $start.node(d - 2);
+    if (item.type.name !== 'list_item' || list.type.name !== 'bullet_list') return null;
+    if ($start.index(d - 1) !== 0 || item.attrs.checked != null) return null;
+    const checked = match[1].toLowerCase() === 'x';
+    return state.tr.delete(start, end).setNodeMarkup($start.before(d - 1), undefined, { ...item.attrs, checked });
+  });
+}
+
 function codeBlockRule(nodeType: NodeType): InputRule {
   return textblockTypeInputRule(/^```([a-zA-Z0-9_+-]*)\s$/, nodeType, (match) => ({
     language: match[1] || ''
@@ -307,6 +324,7 @@ export function createMarkdownInputRules(schema: Schema): Plugin {
     headingRule(schema.nodes.heading, 6),
     blockquoteRule(schema.nodes.blockquote),
     taskListRule(schema),
+    listItemTaskRule(),
     bulletListRule(schema.nodes.bullet_list),
     orderedListRule(schema.nodes.ordered_list),
     codeBlockRule(schema.nodes.code_block),
@@ -358,7 +376,8 @@ export function createTaskCheckboxPlugin(): Plugin {
     props: {
       handleClickOn(view, _pos, node, nodePos, event) {
         const target = event.target as HTMLElement | null;
-        if (node.type.name === 'task_item' && target?.classList.contains('pm-task-checkbox')) {
+        const isTask = node.type.name === 'task_item' || (node.type.name === 'list_item' && node.attrs.checked != null);
+        if (isTask && target?.classList.contains('pm-task-checkbox')) {
           const tr = view.state.tr.setNodeMarkup(nodePos, undefined, {
             ...node.attrs,
             checked: !node.attrs.checked

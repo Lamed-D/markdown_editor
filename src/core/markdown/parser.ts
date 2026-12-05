@@ -1201,12 +1201,14 @@ function parseListBlock(lines: string[], startIndex: number, schema: Schema): { 
     return { node: schema.nodes.task_list.create(taskAttrs, taskItems), nextIndex: i };
   }
 
+  // In a list that mixes task and plain items, a task item stays a list item with a checkbox
+  // (when the schema has one; otherwise its `[ ]` is kept as ordinary text)
+  const itemTasks = Boolean(schema.nodes.list_item.spec.attrs?.checked);
   const listItems = items.map((it) => {
-    // In a list that mixes task and plain items the `[ ]` is ordinary text: keep it
-    if (it.isTask) it.lines[0] = it.rawBody;
+    if (it.isTask && !itemTasks) it.lines[0] = it.rawBody;
     const childBlocks = parseBlocks(it.lines, schema, false);
     const ensured = ensureListItemBlocks(childBlocks, schema);
-    return schema.nodes.list_item.create(null, ensured);
+    return schema.nodes.list_item.create(it.isTask && itemTasks ? { checked: it.checked } : null, ensured);
   });
 
   if (isOrdered) {

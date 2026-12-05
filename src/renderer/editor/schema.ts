@@ -291,11 +291,35 @@ const nodes: Record<string, NodeSpec> = {
   },
 
   list_item: {
+    // `checked` is null for a plain item. A `[ ]` / `[x]` item in a list that also has plain
+    // items stays a list_item (a task_list holds only task items) but still gets its checkbox.
+    attrs: { checked: { default: null } },
     content: 'paragraph block*',
     defining: true,
-    parseDOM: [{ tag: 'li:not([data-task-item])' }],
-    toDOM() {
-      return ['li', { class: 'pm-list-item' }, 0];
+    parseDOM: [
+      {
+        tag: 'li:not([data-task-item])',
+        getAttrs(dom) {
+          const v = (dom as HTMLElement).getAttribute('data-list-task');
+          return { checked: v === null ? null : v === 'true' };
+        }
+      }
+    ],
+    toDOM(node) {
+      if (node.attrs.checked === null || node.attrs.checked === undefined) {
+        return ['li', { class: 'pm-list-item' }, 0];
+      }
+      const checked = Boolean(node.attrs.checked);
+      return [
+        'li',
+        { class: `pm-list-item pm-task-item ${checked ? 'is-checked' : ''}`, 'data-list-task': String(checked) },
+        [
+          'span',
+          { class: 'pm-task-checkbox-wrap', contenteditable: 'false' },
+          ['input', { type: 'checkbox', class: 'pm-task-checkbox', ...(checked ? { checked: 'checked' } : {}) }]
+        ],
+        ['div', { class: 'pm-task-content' }, 0]
+      ];
     }
   },
 

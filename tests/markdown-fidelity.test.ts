@@ -84,10 +84,13 @@ describe('list spacing', () => {
     expect(serializeMarkdownWithMap(doc).markdown).toBe(serializeMarkdown(doc));
   });
 
-  it('keeps the checkbox text of a list that mixes task and plain items', () => {
-    const { doc, again, out } = roundTrip('- a\n- [ ] mixed');
-    expect(doc.textContent).toBe('a[ ] mixed');
-    expect(again.textContent).toBe('a[ ] mixed');
+  it('gives task items in a list that mixes task and plain items a checkbox', () => {
+    const { doc, again, out } = roundTrip('- a\n- [ ] mixed\n- [x] done');
+    const list = doc.child(0);
+    expect(list.type.name).toBe('bullet_list');
+    expect([0, 1, 2].map((i) => list.child(i).attrs.checked)).toEqual([null, false, true]);
+    expect(doc.textContent).toBe('amixeddone');
+    expect(out).toBe('- a\n- [ ] mixed\n- [x] done');
     expect(serializeMarkdown(again)).toBe(out);
   });
 });

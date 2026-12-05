@@ -420,3 +420,13 @@ describe('read-only mode protects code blocks and images', () => {
     expect(editor.getMarkdown()).toContain('zoom:50%');
   });
 });
+
+describe('typing a task marker in a bullet item', () => {
+  it('gives that item a checkbox and keeps the rest plain', () => {
+    const editor = mount('- 하나\n- 둘\n');
+    caretAt(editor, '둘', 0);
+    type(editor, '[x] ');
+    expect(editor.getMarkdown()).toBe('- 하나\n- [x] 둘\n');
+    expect(editor.view.dom.querySelectorAll('li.pm-task-item input.pm-task-checkbox')).toHaveLength(1);
+  });
+});

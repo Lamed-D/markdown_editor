@@ -167,6 +167,28 @@ describe('Paragraph / Format menu actions', () => {
     expect(editor.getMarkdown()).toContain('- [x] 할 일');
   });
 
+  it('task items in a list mixed with plain items: checkbox, status and Enter', () => {
+    const editor = makeEditor('- 항목\n- [ ] 할 일\n');
+    const box = editor.view.dom.querySelector('li.pm-task-item input.pm-task-checkbox');
+    expect(box).not.toBeNull();
+    expect(editor.view.dom.querySelectorAll('li.pm-task-item')).toHaveLength(1);
+    placeCursor(editor, '할 일', 1);
+    editor.runAction('task', 'toggle');
+    expect(editor.getMarkdown()).toBe('- 항목\n- [x] 할 일\n');
+    // Enter at the end of a checked item starts an unchecked one
+    placeCursor(editor, '할 일', 3);
+    const { state } = editor.view;
+    const pos = state.selection.from;
+    editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    editor.view.dispatch(editor.view.state.tr.insertText('다음'));
+    expect(editor.getMarkdown()).toBe('- 항목\n- [x] 할 일\n- [ ] 다음\n');
+    // A plain item stays plain
+    placeCursor(editor, '항목', 1);
+    expect(editor.runAction('task', 'toggle')).toBeNull();
+    expect(editor.getMarkdown().startsWith('- 항목\n')).toBe(true);
+  });
+
   it('inserts paragraphs before/after, footnotes and comments', () => {
     const editor = makeEditor('본문');
     placeCursor(editor, '본문', 1);
