@@ -101,7 +101,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   imageUploadCommand: '',
   pandocPath: '',
   insertFinalNewline: false,
-  preserveSingleLineBreak: false,
+  preserveSingleLineBreak: true,
   indentFirstLine: false,
   visibleBr: false,
   autoSave: false,

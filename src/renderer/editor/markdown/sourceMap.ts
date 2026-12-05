@@ -14,7 +14,9 @@ import type { DocNode } from '../../../core/editor';
 import {
   parseMarkdownWithLines as parseWithLines,
   serializeMarkdownDocWithMap,
-  type SerializedBlock
+  serializeMarkdownPreservingWithMap,
+  type SerializedBlock,
+  type SourceSnapshot
 } from '../../../core/markdown';
 import { editorSchema } from '../schema';
 
@@ -28,6 +30,11 @@ export interface SourceMap {
 
 export function serializeMarkdownWithMap(doc: DocNode): SourceMap {
   return serializeMarkdownDocWithMap(doc);
+}
+
+/** The text a save would write (unedited blocks keep their source), with its block map. */
+export function serializeDocumentWithMap(doc: DocNode, snapshot?: SourceSnapshot): SourceMap {
+  return serializeMarkdownPreservingWithMap(doc, snapshot);
 }
 
 export function parseMarkdownWithLines(markdown: string): { doc: DocNode; topLines: number[] } {

@@ -47,8 +47,8 @@ import {
 } from '../../core/editor';
 import { extractFrontMatterProperty } from '../../shared/htmlSanitize';
 import type { AppSettings, TextReplacementRule } from '../../shared/settings';
-import { parseMarkdown } from './markdown/parser';
-import { serializeMarkdown } from './markdown/serializer';
+import { parseDocument, parseMarkdown } from './markdown/parser';
+import { serializeDocument, serializeMarkdown } from './markdown/serializer';
 import { setPreserveSingleLineBreak } from '../../core/markdown';
 import { clearMathCache, resetMathNumbers, setMathAutoNumbering } from './math/mathjaxEngine';
 import {
@@ -72,6 +72,7 @@ import {
   expandMarkSourceAtSelection
 } from './plugins/rawMarkEditPlugin';
 import { createImageAlignPlugin } from './plugins/imageAlignPlugin';
+import { createSourceSnapshotPlugin, getSourceSnapshot } from './plugins/sourceSnapshotPlugin';
 import { findBlockSourceTarget, openBlockSourceEditor } from './blockSourceEditor';
 import { createSearchPlugin } from './plugins/searchPlugin';
 import { editorSchema } from './schema';
@@ -591,7 +592,7 @@ export function createMarkdownEditor(
     getActiveFilePath?: () => string | null;
   }
 ): MarkdownEditorController {
-  const doc = parseMarkdown(initialMarkdown);
+  const doc = parseDocument(initialMarkdown);
   let isReadOnly = false;
   let typewriterMode = false;
   let substitutionCfg = {
@@ -610,6 +611,7 @@ export function createMarkdownEditor(
     createImeGuardPlugin(),
     createMarkerRevealPlugin(openLinkEditorPopover, (v, mark) => expandMarkSourceAtSelection(v, mark)),
     createRawMarkEditPlugin(),
+    createSourceSnapshotPlugin(),
     createImageAlignPlugin(),
     createSearchPlugin(),
     createSubstitutionsPlugin(() => substitutionCfg),
@@ -738,7 +740,7 @@ export function createMarkdownEditor(
       if (tr.scrolledIntoView) view.scrollSelectionIntoView();
       if (tr.docChanged && options?.onChange) {
         // With formatting open for raw editing, report the Markdown a save writes (as getMarkdown).
-        options.onChange(serializeMarkdown(docWithRawEditCommitted(nextState)));
+        options.onChange(serializeDocument(docWithRawEditCommitted(nextState), getSourceSnapshot(nextState)));
       }
       if ((tr.docChanged || tr.selectionSet) && options?.onSelectionChange) {
         options.onSelectionChange();
@@ -919,9 +921,10 @@ export function createMarkdownEditor(
   return {
     view,
     // Formatting open for raw editing (`**bold**` as text) is saved as the formatting it is.
-    getMarkdown: () => serializeMarkdown(docWithRawEditCommitted(view.state)),
+    // Blocks not edited since the document was opened keep their original source.
+    getMarkdown: () => serializeDocument(docWithRawEditCommitted(view.state), getSourceSnapshot(view.state)),
     setMarkdown: (md: string) => {
-      const nextDoc = parseMarkdown(md);
+      const nextDoc = parseDocument(md);
       const nextState = EditorState.create({
         schema: editorSchema,
         doc: nextDoc,

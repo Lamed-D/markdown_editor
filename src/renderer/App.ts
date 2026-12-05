@@ -50,7 +50,7 @@ import { closeBlockSourceEditor, isBlockSourceEditorOpen } from './editor/blockS
 import {
   docPosToSourceOffset,
   parseMarkdownWithLines,
-  serializeMarkdownWithMap,
+  serializeDocumentWithMap,
   sourceOffsetToDocPos,
   sourceOffsetToParsedDocPos,
   type SourceMap
@@ -77,6 +77,7 @@ import {
   stepSearchMatch,
   updateSearchQuery
 } from './editor/plugins/searchPlugin';
+import { getSourceSnapshot } from './editor/plugins/sourceSnapshotPlugin';
 import { editorSchema } from './editor/schema';
 
 interface EditorTab {
@@ -604,7 +605,8 @@ function bootstrap(): void {
       // Remember what is on screen and where the cursor is, in rendered terms.
       const anchor = editor.getViewportAnchor();
       const entryState = editor.getState();
-      const map = serializeMarkdownWithMap(entryState.doc);
+      // The text a save writes: unedited blocks as they were read, not the normalized form.
+      const map = serializeDocumentWithMap(entryState.doc, getSourceSnapshot(entryState));
       const md = map.markdown;
       sourceEntry = { state: entryState, map };
       const cursorOffset = docPosToSourceOffset(map, entryState.selection.head);

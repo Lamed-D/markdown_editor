@@ -1318,8 +1318,13 @@ export function parseMarkdownWithSchema(markdown: string, schema: Schema): DocNo
  * Like {@link parseMarkdownWithSchema}, and also returns the 0-based source line (in the
  * CRLF-normalized input) where each top-level block of the document starts.
  * `topLines.length === doc.childCount` (an empty input yields one filler block at line 0).
+ * `extractedLines` are the source lines of link reference definitions that were taken out of
+ * the text (their targets were written into the links that use them).
  */
-export function parseMarkdownWithLines(markdown: string, schema: Schema): { doc: DocNode; topLines: number[] } {
+export function parseMarkdownWithLines(
+  markdown: string,
+  schema: Schema
+): { doc: DocNode; topLines: number[]; extractedLines: Set<number> } {
   const normalized = markdown.replace(/\r\n/g, '\n');
   const rawLines = normalized.split('\n');
   let extracted = extractRefLinkDefinitions(rawLines);
@@ -1340,11 +1345,14 @@ export function parseMarkdownWithLines(markdown: string, schema: Schema): { doc:
       blocks = parseBlocks(extracted.cleanedLines, schema, true, starts);
     }
     const { rawIndex } = extracted;
+    const kept = new Set(rawIndex);
+    const extractedLines = new Set<number>();
+    for (let li = 0; li < rawLines.length; li++) if (!kept.has(li)) extractedLines.add(li);
     if (blocks.length === 0) {
-      return { doc: schema.topNodeType.createAndFill()!, topLines: [0] };
+      return { doc: schema.topNodeType.createAndFill()!, topLines: [0], extractedLines };
     }
     const topLines = starts.map((s) => rawIndex[s] ?? s);
-    return { doc: schema.topNodeType.create(null, Fragment.fromArray(blocks)), topLines };
+    return { doc: schema.topNodeType.create(null, Fragment.fromArray(blocks)), topLines, extractedLines };
   } finally {
     activeRefLinks = undefined;
     usedRefKeys = undefined;

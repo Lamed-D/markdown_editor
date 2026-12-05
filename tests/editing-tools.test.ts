@@ -22,12 +22,17 @@ afterEach(() => {
 });
 
 describe('공백 및 줄바꿈', () => {
-  it('folds single line breaks by default and keeps them when "단일 줄바꿈 유지" is on', () => {
+  it('folds single line breaks on screen when "단일 줄바꿈 유지" is off, keeps them when on', () => {
     const md = '첫 줄\n둘째 줄\n';
-    expect(make(md).ed.getMarkdown().trim()).toBe('첫 줄 둘째 줄');
+    const folded = make(md).ed;
+    expect(folded.view.state.doc.textContent).toBe('첫 줄 둘째 줄');
+    // Opening and saving never rewrites the file, whatever the setting.
+    expect(folded.getMarkdown()).toBe(md);
 
     setPreserveSingleLineBreak(true);
-    expect(make(md).ed.getMarkdown().trim()).toBe('첫 줄\n둘째 줄');
+    const kept = make(md).ed;
+    expect(kept.view.state.doc.textContent).toBe('첫 줄\n둘째 줄');
+    expect(kept.getMarkdown()).toBe(md);
   });
 
   it('shows <br/> markers and first-line indent only when enabled', () => {

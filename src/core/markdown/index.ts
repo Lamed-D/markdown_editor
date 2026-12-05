@@ -10,6 +10,13 @@ export {
   setPreserveSingleLineBreak
 } from './parser';
 export {
+  parseMarkdownPreserving,
+  serializeMarkdownPreserving,
+  serializeMarkdownPreservingWithMap,
+  sourceSnapshotOf,
+  type SourceSnapshot
+} from './preserve';
+export {
   MarkdownSerializerState,
   serializeMarkdownDoc,
   serializeMarkdownDocWithMap,
