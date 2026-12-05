@@ -148,6 +148,8 @@ export interface EditorAPI {
   nativeEdit: (cmd: 'cut' | 'copy' | 'paste' | 'delete' | 'selectAll') => Promise<void>;
   replaceMisspelling: (word: string) => Promise<void>;
   addWordToDictionary: (word: string) => Promise<void>;
+  /** Spellcheck dictionaries offered by the platform and in use (`osManaged` on macOS). */
+  getSpellcheckLanguages: () => Promise<{ available: string[]; active: string[]; osManaged: boolean }>;
   copyImageAt: (x: number, y: number) => Promise<void>;
   trashPath: (targetPath: string) => Promise<{ ok?: boolean; cancelled?: boolean; error?: string }>;
   createFolder: (parentPath: string, name: string) => Promise<{ dirPath?: string; error?: string }>;
@@ -305,6 +307,7 @@ const api: EditorAPI = {
   nativeEdit: (cmd) => ipcRenderer.invoke('edit:native', cmd),
   replaceMisspelling: (word) => ipcRenderer.invoke('spell:replace', word),
   addWordToDictionary: (word) => ipcRenderer.invoke('spell:addWord', word),
+  getSpellcheckLanguages: () => ipcRenderer.invoke('spell:languages'),
   copyImageAt: (x, y) => ipcRenderer.invoke('image:copyAt', { x, y }),
   trashPath: (targetPath) => ipcRenderer.invoke('fs:trash', targetPath),
   createFolder: (parentPath, name) => ipcRenderer.invoke('folder:createDir', { parentPath, name }),

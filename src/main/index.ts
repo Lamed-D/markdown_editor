@@ -45,6 +45,7 @@ import {
   DEFAULT_SETTINGS,
   isSafeThemeName,
   mergeAppSettings,
+  pickSpellcheckLanguages,
   pushRecentPath,
   THEME_LABELS,
   themeLabel,
@@ -329,8 +330,12 @@ function notifyLocaleChanged(prevAppTitle: string): void {
 
 function applySpellcheckerState(win: BrowserWindow): void {
   try {
-    win.webContents.session.setSpellCheckerEnabled(cachedSettings.spellcheckEnabled);
-    win.webContents.session.setSpellCheckerLanguages(['ko', 'en-US']);
+    const ses = win.webContents.session;
+    ses.setSpellCheckerEnabled(cachedSettings.spellcheckEnabled);
+    // macOS always uses the OS spellchecker, which picks languages by itself.
+    if (process.platform === 'darwin') return;
+    const languages = pickSpellcheckLanguages(cachedSettings.spellcheckLanguages, ses.availableSpellCheckerLanguages);
+    if (languages.length > 0) ses.setSpellCheckerLanguages(languages);
   } catch {
     // Ignore if dictionary unavailable in test/headless environment
   }
@@ -2693,6 +2698,16 @@ handleIpc('spell:replace', async (evt, word: string) => {
 
 handleIpc('spell:addWord', async (evt, word: string) => {
   if (typeof word === 'string' && word) evt.sender.session.addWordToSpellCheckerDictionary(word);
+});
+
+/** Dictionaries the settings page can offer, and the ones in use. */
+handleIpc('spell:languages', async (evt) => {
+  const ses = evt.sender.session;
+  return {
+    available: process.platform === 'darwin' ? [] : [...ses.availableSpellCheckerLanguages],
+    active: process.platform === 'darwin' ? [] : ses.getSpellCheckerLanguages(),
+    osManaged: process.platform === 'darwin'
+  };
 });
 
 handleIpc('image:copyAt', async (evt, payload: { x: number; y: number }) => {

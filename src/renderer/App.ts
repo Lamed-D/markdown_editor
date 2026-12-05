@@ -36,6 +36,7 @@ import {
   DEFAULT_SETTINGS,
   detectLineEnding,
   mergeAppSettings,
+  normalizeSpellcheckLanguages,
   normalizeThemeId,
   pushRecentPath,
   themeLabel,
@@ -1882,6 +1883,28 @@ function bootstrap(): void {
   const shortcutController = createShortcutController(window.editorAPI);
   void shortcutController.refresh();
 
+  /** Lists the dictionaries this platform offers under the spellcheck language field. */
+  const fillSpellLanguageHint = async () => {
+    const hint = document.getElementById('spell-languages-hint');
+    const options = document.getElementById('spell-language-options');
+    const field = document.getElementById('set-spell-languages') as HTMLInputElement | null;
+    const info = await window.editorAPI?.getSpellcheckLanguages?.().catch(() => null);
+    if (!info || !hint || !options) return;
+    if (info.osManaged) {
+      hint.textContent = t('settings.spellLanguagesOs');
+      if (field) field.disabled = true;
+      return;
+    }
+    options.replaceChildren(
+      ...info.available.map((code) => {
+        const opt = document.createElement('option');
+        opt.value = code;
+        return opt;
+      })
+    );
+    hint.textContent = info.available.length ? t('settings.spellLanguagesHint', { list: info.available.join(', ') }) : '';
+  };
+
   // Settings GUI Modal
   const openSettingsModal = async () => {
     if (!settingsModal) return;
@@ -1902,6 +1925,8 @@ function bootstrap(): void {
     setVal('set-font-size', String(currentSettings.fontSize));
     setChecked('set-final-newline', currentSettings.insertFinalNewline);
     setChecked('set-spellcheck', currentSettings.spellcheckEnabled);
+    setVal('set-spell-languages', currentSettings.spellcheckLanguages.join(', '));
+    void fillSpellLanguageHint();
     setChecked('set-smart-quotes', currentSettings.smartQuotes);
     setChecked('set-smart-dashes', currentSettings.smartDashes);
     setVal('set-image-action', currentSettings.imageInsertAction);
@@ -1985,6 +2010,7 @@ function bootstrap(): void {
       fontSize: Number(getVal('set-font-size')) || 16,
       insertFinalNewline: getChecked('set-final-newline'),
       spellcheckEnabled: getChecked('set-spellcheck'),
+      spellcheckLanguages: normalizeSpellcheckLanguages(getVal('set-spell-languages')),
       smartQuotes: getChecked('set-smart-quotes'),
       smartDashes: getChecked('set-smart-dashes'),
       imageInsertAction: getVal('set-image-action') as AppSettings['imageInsertAction'],

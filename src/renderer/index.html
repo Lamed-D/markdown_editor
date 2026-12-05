@@ -304,6 +304,12 @@
                   <input id="set-spellcheck" type="checkbox" />
                   <span data-i18n="settings.spellcheck">입력하는 동안 맞춤법 검사 (Hunspell)</span>
                 </label>
+                <label class="settings-row">
+                  <span data-i18n="settings.spellLanguages">맞춤법 검사 언어 (쉼표로 구분)</span>
+                  <input id="set-spell-languages" type="text" placeholder="ko, en-US" list="spell-language-options" spellcheck="false" />
+                </label>
+                <datalist id="spell-language-options"></datalist>
+                <p id="spell-languages-hint" class="settings-muted"></p>
                 <label class="settings-check">
                   <input id="set-smart-quotes" type="checkbox" />
                   <span data-i18n="settings.smartQuotes">스마트 인용 ("..." → “...”, '...' → ‘...’)</span>

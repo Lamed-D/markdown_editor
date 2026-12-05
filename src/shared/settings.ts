@@ -36,6 +36,11 @@ export interface AppSettings {
    */
   codeLineNumbers: CodeLineNumberMode;
   spellcheckEnabled: boolean;
+  /**
+   * Spellchecker dictionaries (BCP-47 codes such as `ko`, `en-US`). Codes the platform does not
+   * offer are skipped when applied; macOS always uses the OS checker and ignores this.
+   */
+  spellcheckLanguages: string[];
   smartQuotes: boolean;
   smartDashes: boolean;
   textReplacements: TextReplacementRule[];
@@ -88,6 +93,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoNumberMath: false,
   codeLineNumbers: 'code',
   spellcheckEnabled: false,
+  spellcheckLanguages: ['ko', 'en-US'],
   smartQuotes: false,
   smartDashes: false,
   textReplacements: [
@@ -152,9 +158,47 @@ export function pushRecentPath(list: readonly string[], filePath: string, max = 
   return [filePath, ...list.filter((p) => norm(p) !== key)].slice(0, max);
 }
 
+const SPELLCHECK_LANGUAGE_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+
+/**
+ * Cleans a spellcheck language list (an array, or text such as "ko, en-US"): keeps well-formed
+ * BCP-47 codes, drops duplicates (ignoring case) and falls back to the default when nothing
+ * usable is left.
+ */
+export function normalizeSpellcheckLanguages(raw: unknown): string[] {
+  const items: unknown[] = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,;]+/) : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    const code = item.trim();
+    if (!SPELLCHECK_LANGUAGE_RE.test(code) || seen.has(code.toLowerCase())) continue;
+    seen.add(code.toLowerCase());
+    out.push(code);
+  }
+  return out.length ? out.slice(0, 8) : [...DEFAULT_SETTINGS.spellcheckLanguages];
+}
+
+/**
+ * The configured spellcheck languages the platform has dictionaries for (matched ignoring case,
+ * returned in the platform's spelling). Falls back to `en-US` when it is offered.
+ */
+export function pickSpellcheckLanguages(wanted: readonly string[], available: readonly string[]): string[] {
+  const byLower = new Map(available.map((code) => [code.toLowerCase(), code]));
+  const picked = wanted.map((code) => byLower.get(code.toLowerCase())).filter((code): code is string => Boolean(code));
+  if (picked.length > 0) return [...new Set(picked)];
+  const fallback = byLower.get('en-us');
+  return fallback ? [fallback] : [];
+}
+
 export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_SETTINGS, keyBinding: {}, textReplacements: [...DEFAULT_SETTINGS.textReplacements] };
+    return {
+      ...DEFAULT_SETTINGS,
+      keyBinding: {},
+      textReplacements: [...DEFAULT_SETTINGS.textReplacements],
+      spellcheckLanguages: [...DEFAULT_SETTINGS.spellcheckLanguages]
+    };
   }
   return {
     language: raw.language === 'ko' || raw.language === 'en' ? raw.language : 'auto',
@@ -179,6 +223,7 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
       : DEFAULT_SETTINGS.codeLineNumbers,
     spellcheckEnabled:
       typeof raw.spellcheckEnabled === 'boolean' ? raw.spellcheckEnabled : DEFAULT_SETTINGS.spellcheckEnabled,
+    spellcheckLanguages: normalizeSpellcheckLanguages(raw.spellcheckLanguages),
     smartQuotes: typeof raw.smartQuotes === 'boolean' ? raw.smartQuotes : DEFAULT_SETTINGS.smartQuotes,
     smartDashes: typeof raw.smartDashes === 'boolean' ? raw.smartDashes : DEFAULT_SETTINGS.smartDashes,
     textReplacements: Array.isArray(raw.textReplacements)
