@@ -18,10 +18,7 @@ import {
 } from '../src/renderer/editor/diagrams/diagramRenderer';
 import { parseMarkdown } from '../src/renderer/editor/markdown/parser';
 import { serializeMarkdown } from '../src/renderer/editor/markdown/serializer';
-import {
-  renderMathToSvgHtml,
-  setMathAutoNumbering
-} from '../src/renderer/editor/math/mathjaxEngine';
+import { renderMathToSvgHtml, setMathAutoNumbering } from '../src/renderer/editor/math/mathjaxEngine';
 import { editorSchema } from '../src/renderer/editor/schema';
 import { sanitizeRichHtml } from '../src/shared/htmlSanitize';
 import { mergeAppSettings, normalizeThemeId } from '../src/shared/settings';
@@ -55,7 +52,8 @@ describe('Extended syntax & editor features', () => {
     expect(serialized).toContain('<video controls>');
     expect(serialized).toContain('<!-- 숨김 주석 -->');
 
-    const unsafe = '<div onclick="alert(1)"><script>bad()</script><a href="javascript:evil()">x</a><video controls></video></div>';
+    const unsafe =
+      '<div onclick="alert(1)"><script>bad()</script><a href="javascript:evil()">x</a><video controls></video></div>';
     const sanitized = sanitizeRichHtml(unsafe);
     expect(sanitized).not.toContain('<script');
     expect(sanitized).not.toContain('onclick');
@@ -70,7 +68,9 @@ describe('Extended syntax & editor features', () => {
     expect(isDiagramLanguage('flow')).toBe(true);
     expect(isDiagramLanguage('typescript')).toBe(false);
 
-    const seqSvg = renderSequenceDiagramSvg('Title: 인사\nAlice->Bob: 안녕\nNote right of Bob: 생각\nBob-->Alice: 반가워');
+    const seqSvg = renderSequenceDiagramSvg(
+      'Title: 인사\nAlice->Bob: 안녕\nNote right of Bob: 생각\nBob-->Alice: 반가워'
+    );
     expect(seqSvg).toContain('<svg');
     expect(seqSvg).toContain('Alice');
     expect(seqSvg).toContain('Bob');
@@ -85,7 +85,10 @@ describe('Extended syntax & editor features', () => {
   });
 
   it('supports MathJax \\xymatrix commutative diagrams and AMS auto-numbering', async () => {
-    const xyRes = await renderMathToSvgHtml('\\xymatrix{ A \\ar[r]^f \\ar[d]_g & B \\ar[d]^h \\\\ C \\ar[r]_k & D }', true);
+    const xyRes = await renderMathToSvgHtml(
+      '\\xymatrix{ A \\ar[r]^f \\ar[d]_g & B \\ar[d]^h \\\\ C \\ar[r]_k & D }',
+      true
+    );
     expect(xyRes.error).toBeUndefined();
     expect(xyRes.html).toContain('<svg');
     expect(xyRes.html).toContain('pm-xymatrix-svg');

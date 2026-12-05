@@ -56,13 +56,17 @@ describe('sanitizeRichHtml blocks script execution', () => {
   });
 
   it('removes frames that carry inline content instead of a web address', () => {
-    const host = mount('<p>before</p><iframe srcdoc="&lt;script&gt;parent.editorAPI.saveFile()&lt;/script&gt;"></iframe>');
+    const host = mount(
+      '<p>before</p><iframe srcdoc="&lt;script&gt;parent.editorAPI.saveFile()&lt;/script&gt;"></iframe>'
+    );
     expect(host.querySelector('iframe')).toBeNull();
     expect(host.querySelector('p')?.textContent).toBe('before');
   });
 
   it('sandboxes embedded iframes so they cannot reach the app origin', () => {
-    const host = mount('<iframe src="https://www.youtube.com/embed/abc" sandbox="allow-same-origin allow-top-navigation"></iframe>');
+    const host = mount(
+      '<iframe src="https://www.youtube.com/embed/abc" sandbox="allow-same-origin allow-top-navigation"></iframe>'
+    );
     const frame = host.querySelector('iframe');
     expect(frame).not.toBeNull();
     const tokens = (frame?.getAttribute('sandbox') ?? '').split(/\s+/);
@@ -129,12 +133,16 @@ describe('safeLinkHref', () => {
     expect(safeLinkHref(href)).toBe(href);
   });
 
-  it.each(['javascript:alert(1)', 'JaVaScRiPt:alert(1)', ' javascript:alert(1)', 'java	script:alert(1)', 'vbscript:x', 'data:text/html,<script>1</script>'])(
-    'drops %s',
-    (href) => {
-      expect(safeLinkHref(href)).toBeNull();
-    }
-  );
+  it.each([
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    ' javascript:alert(1)',
+    'java	script:alert(1)',
+    'vbscript:x',
+    'data:text/html,<script>1</script>'
+  ])('drops %s', (href) => {
+    expect(safeLinkHref(href)).toBeNull();
+  });
 
   it('returns null for empty or non-string values', () => {
     expect(safeLinkHref('')).toBeNull();

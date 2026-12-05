@@ -149,9 +149,7 @@ export function createSearchPlugin(): Plugin<SearchPluginState> {
 }
 
 function selectMatch(view: EditorView, match: SearchMatch): void {
-  const tr = view.state.tr
-    .setSelection(TextSelection.create(view.state.doc, match.from, match.to))
-    .scrollIntoView();
+  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, match.from, match.to)).scrollIntoView();
   view.dispatch(tr);
 }
 
@@ -165,11 +163,7 @@ export function updateSearchQuery(view: EditorView, opts: Partial<SearchOptions>
   };
   const matches = findMatchesInDoc(view.state.doc, merged);
   const activeIndex = matches.length > 0 ? 0 : -1;
-  view.dispatch(
-    view.state.tr
-      .setMeta(SEARCH_META, { ...merged, activeIndex })
-      .setMeta('addToHistory', false)
-  );
+  view.dispatch(view.state.tr.setMeta(SEARCH_META, { ...merged, activeIndex }).setMeta('addToHistory', false));
   if (jumpToFirst && matches.length > 0) {
     selectMatch(view, matches[0]);
   }
@@ -180,11 +174,7 @@ export function stepSearchMatch(view: EditorView, dir: 1 | -1): void {
   if (!st || st.matches.length === 0) return;
   const total = st.matches.length;
   const nextIndex = ((st.activeIndex < 0 ? 0 : st.activeIndex) + dir + total) % total;
-  view.dispatch(
-    view.state.tr
-      .setMeta(SEARCH_META, { activeIndex: nextIndex })
-      .setMeta('addToHistory', false)
-  );
+  view.dispatch(view.state.tr.setMeta(SEARCH_META, { activeIndex: nextIndex }).setMeta('addToHistory', false));
   selectMatch(view, st.matches[nextIndex]);
 }
 
@@ -201,11 +191,7 @@ export function replaceCurrentMatch(view: EditorView, replacement: string): bool
   const nextSt = searchPluginKey.getState(view.state);
   if (nextSt && nextSt.matches.length > 0) {
     const nextIdx = Math.min(idx, nextSt.matches.length - 1);
-    view.dispatch(
-      view.state.tr
-        .setMeta(SEARCH_META, { activeIndex: nextIdx })
-        .setMeta('addToHistory', false)
-    );
+    view.dispatch(view.state.tr.setMeta(SEARCH_META, { activeIndex: nextIdx }).setMeta('addToHistory', false));
     selectMatch(view, nextSt.matches[nextIdx]);
   }
   return true;
@@ -225,11 +211,7 @@ export function replaceAllMatches(view: EditorView, replacement: string): number
 }
 
 export function clearSearch(view: EditorView): void {
-  view.dispatch(
-    view.state.tr
-      .setMeta(SEARCH_META, { query: '', activeIndex: -1 })
-      .setMeta('addToHistory', false)
-  );
+  view.dispatch(view.state.tr.setMeta(SEARCH_META, { query: '', activeIndex: -1 }).setMeta('addToHistory', false));
 }
 
 export function getSearchSummary(state: EditorState): { total: number; current: number } {

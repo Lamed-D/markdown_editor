@@ -450,10 +450,7 @@ function buildEditorKeymap(): Plugin {
       }
       return true;
     }),
-    Enter: chainCommands(
-      splitListItem(editorSchema.nodes.task_item),
-      splitListItem(editorSchema.nodes.list_item)
-    ),
+    Enter: chainCommands(splitListItem(editorSchema.nodes.task_item), splitListItem(editorSchema.nodes.list_item)),
     Tab: chainCommands(
       goToNextCell(1),
       sinkListItem(editorSchema.nodes.task_item),
@@ -473,11 +470,13 @@ function buildEditorKeymap(): Plugin {
   });
 }
 
-function createSubstitutionsPlugin(getCfg: () => {
-  smartQuotes: boolean;
-  smartDashes: boolean;
-  textReplacements: TextReplacementRule[];
-}): Plugin {
+function createSubstitutionsPlugin(
+  getCfg: () => {
+    smartQuotes: boolean;
+    smartDashes: boolean;
+    textReplacements: TextReplacementRule[];
+  }
+): Plugin {
   return new Plugin({
     props: {
       handleTextInput(view, from, to, text) {
@@ -493,8 +492,7 @@ function createSubstitutionsPlugin(getCfg: () => {
         if (cfg.smartQuotes && (text === '"' || text === "'")) {
           const prevChar = beforeText.slice(-1);
           const isOpen = !prevChar || /[\s([{<\u2014\u2013]/.test(prevChar);
-          const replacement =
-            text === '"' ? (isOpen ? '“' : '”') : isOpen ? '‘' : '’';
+          const replacement = text === '"' ? (isOpen ? '“' : '”') : isOpen ? '‘' : '’';
           view.dispatch(view.state.tr.insertText(replacement, from, to).scrollIntoView());
           return true;
         }
@@ -753,9 +751,7 @@ export function createMarkdownEditor(
 
   const scrollToPos = (pos: number) => {
     const clamped = Math.max(0, Math.min(pos + 1, view.state.doc.content.size));
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(clamped))).scrollIntoView()
-    );
+    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(clamped))).scrollIntoView());
     const dom = view.nodeDOM(pos);
     if (dom instanceof HTMLElement && typeof dom.scrollIntoView === 'function') {
       dom.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -763,8 +759,7 @@ export function createMarkdownEditor(
     view.focus();
   };
 
-  const blockSourceContainer = (): HTMLElement =>
-    options?.scrollContainer ?? mount.parentElement ?? mount;
+  const blockSourceContainer = (): HTMLElement => options?.scrollContainer ?? mount.parentElement ?? mount;
 
   // Double-click opens the Markdown source of elements a single click cannot edit. Text (where a
   // double-click selects a word) and elements with their own click-to-edit UI are left alone.
@@ -884,10 +879,7 @@ export function createMarkdownEditor(
 
   const insertImageFromSource = async (payload: { src?: string; dataUrl?: string; alt?: string }) => {
     let finalSrc = payload.src ?? payload.dataUrl ?? '';
-    const frontCopyFolder = extractFrontMatterProperty(
-      serializeMarkdown(view.state.doc),
-      'copy-images-to'
-    );
+    const frontCopyFolder = extractFrontMatterProperty(serializeMarkdown(view.state.doc), 'copy-images-to');
     const targetFolder = frontCopyFolder || imagePolicy.copyFolder;
 
     if (imagePolicy.action === 'upload' && window.editorAPI?.uploadImage) {
@@ -1112,14 +1104,21 @@ export function createMarkdownEditor(
         for (let d = $from.depth; d > 0; d--) {
           const node = $from.node(d);
           if (node.type.name === 'table') {
-            view.dispatch(view.state.tr.setNodeMarkup($from.before(d), undefined, { ...node.attrs, pretty: !node.attrs.pretty }));
+            view.dispatch(
+              view.state.tr.setNodeMarkup($from.before(d), undefined, { ...node.attrs, pretty: !node.attrs.pretty })
+            );
             break;
           }
         }
       } else if (command === 'horizontal_rule') {
         const hr = editorSchema.nodes.horizontal_rule.create();
         const p = editorSchema.nodes.paragraph.create();
-        view.dispatch(view.state.tr.replaceSelectionWith(hr).insert(view.state.selection.from + 1, p).scrollIntoView());
+        view.dispatch(
+          view.state.tr
+            .replaceSelectionWith(hr)
+            .insert(view.state.selection.from + 1, p)
+            .scrollIntoView()
+        );
       } else if (command === 'toc') {
         const toc = editorSchema.nodes.toc.create();
         view.dispatch(view.state.tr.replaceSelectionWith(toc).scrollIntoView());
@@ -1306,7 +1305,9 @@ export function createMarkdownEditor(
         view.dispatch(tr.scrollIntoView());
       } else if (action === 'insertComment') {
         if (isReadOnly) return null;
-        const inner = state.selection.empty ? ` ${t('template.comment')} ` : ` ${state.doc.textBetween(from, to, ' ')} `;
+        const inner = state.selection.empty
+          ? ` ${t('template.comment')} `
+          : ` ${state.doc.textBetween(from, to, ' ')} `;
         const node = editorSchema.nodes.html_inline.create({ html: `<!--${inner}-->` });
         view.dispatch(state.tr.replaceSelectionWith(node).scrollIntoView());
       } else if (action === 'copyCodeContent') {
@@ -1359,7 +1360,9 @@ export function createMarkdownEditor(
       };
 
       // Node views (code / math / html / image / toc) own their DOM, so map the clicked element back
-      const blockHit = findNodeForDom(target?.closest('.pm-fences, .pm-math-block, .pm-html-block, .pm-toc-box') ?? null);
+      const blockHit = findNodeForDom(
+        target?.closest('.pm-fences, .pm-math-block, .pm-html-block, .pm-toc-box') ?? null
+      );
       const imageHit = findNodeForDom(target?.closest('.pm-image') ?? null);
 
       const ancestors: { name: string; pos: number }[] = [];

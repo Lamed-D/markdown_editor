@@ -83,18 +83,58 @@ export function createTableToolbarPlugin(onEditSource?: (view: EditorView) => vo
 
     const buttons: Array<{ label: string; title: string; run: (v: EditorView) => void; keepFocus?: boolean }> = [
       { label: t('table.btn.moveRowUp'), title: t('table.moveRowUp'), run: (v) => moveRowUp(v.state, v.dispatch) },
-      { label: t('table.btn.moveRowDown'), title: t('table.moveRowDown'), run: (v) => moveRowDown(v.state, v.dispatch) },
-      { label: t('table.btn.moveColLeft'), title: t('table.moveColLeft'), run: (v) => moveColumnLeft(v.state, v.dispatch) },
-      { label: t('table.btn.moveColRight'), title: t('table.moveColRight'), run: (v) => moveColumnRight(v.state, v.dispatch) },
-      { label: t('table.btn.addRowBefore'), title: t('table.addRowBefore'), run: (v) => addRowBefore(v.state, v.dispatch) },
-      { label: t('table.btn.addRowAfter'), title: t('table.addRowAfter'), run: (v) => addRowAfter(v.state, v.dispatch) },
+      {
+        label: t('table.btn.moveRowDown'),
+        title: t('table.moveRowDown'),
+        run: (v) => moveRowDown(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.moveColLeft'),
+        title: t('table.moveColLeft'),
+        run: (v) => moveColumnLeft(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.moveColRight'),
+        title: t('table.moveColRight'),
+        run: (v) => moveColumnRight(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.addRowBefore'),
+        title: t('table.addRowBefore'),
+        run: (v) => addRowBefore(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.addRowAfter'),
+        title: t('table.addRowAfter'),
+        run: (v) => addRowAfter(v.state, v.dispatch)
+      },
       { label: t('table.btn.deleteRow'), title: t('table.deleteRow'), run: (v) => deleteRow(v.state, v.dispatch) },
-      { label: t('table.btn.addColBefore'), title: t('table.addColBefore'), run: (v) => addColumnBefore(v.state, v.dispatch) },
-      { label: t('table.btn.addColAfter'), title: t('table.addColAfter'), run: (v) => addColumnAfter(v.state, v.dispatch) },
+      {
+        label: t('table.btn.addColBefore'),
+        title: t('table.addColBefore'),
+        run: (v) => addColumnBefore(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.addColAfter'),
+        title: t('table.addColAfter'),
+        run: (v) => addColumnAfter(v.state, v.dispatch)
+      },
       { label: t('table.btn.deleteCol'), title: t('table.deleteCol'), run: (v) => deleteColumn(v.state, v.dispatch) },
-      { label: t('table.btn.alignLeft'), title: t('table.alignLeft'), run: (v) => setColumnAlign('left')(v.state, v.dispatch) },
-      { label: t('table.btn.alignCenter'), title: t('table.alignCenter'), run: (v) => setColumnAlign('center')(v.state, v.dispatch) },
-      { label: t('table.btn.alignRight'), title: t('table.alignRight'), run: (v) => setColumnAlign('right')(v.state, v.dispatch) },
+      {
+        label: t('table.btn.alignLeft'),
+        title: t('table.alignLeft'),
+        run: (v) => setColumnAlign('left')(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.alignCenter'),
+        title: t('table.alignCenter'),
+        run: (v) => setColumnAlign('center')(v.state, v.dispatch)
+      },
+      {
+        label: t('table.btn.alignRight'),
+        title: t('table.alignRight'),
+        run: (v) => setColumnAlign('right')(v.state, v.dispatch)
+      },
       ...(onEditSource
         ? [{ label: t('table.editSource'), title: t('table.editSourceTip'), run: onEditSource, keepFocus: true }]
         : []),
@@ -170,10 +210,7 @@ export function createTableToolbarPlugin(onEditSource?: (view: EditorView) => vo
           return;
         }
         const shape = getActiveTableShape(view);
-        (toolbar as HTMLElement & { _syncShape?: (r: number, c: number) => void })._syncShape?.(
-          shape.rows,
-          shape.cols
-        );
+        (toolbar as HTMLElement & { _syncShape?: (r: number, c: number) => void })._syncShape?.(shape.rows, shape.cols);
         const bounds = visibleBounds(view.dom);
         const rect = tableDom.getBoundingClientRect();
         // The table scrolled out of the editor's visible area: nothing to point at.

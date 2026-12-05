@@ -130,9 +130,7 @@ describe('codeLineNumbers setting', () => {
     expect(mergeAppSettings(null).codeLineNumbers).toBe('code');
     expect(mergeAppSettings({ codeLineNumbers: 'all' }).codeLineNumbers).toBe('all');
     expect(mergeAppSettings({ codeLineNumbers: 'off' }).codeLineNumbers).toBe('off');
-    expect(
-      mergeAppSettings({ codeLineNumbers: 'bogus' as unknown as 'off' }).codeLineNumbers
-    ).toBe('code');
+    expect(mergeAppSettings({ codeLineNumbers: 'bogus' as unknown as 'off' }).codeLineNumbers).toBe('code');
   });
 });
 

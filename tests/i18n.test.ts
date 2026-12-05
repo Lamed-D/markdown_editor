@@ -1,13 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  getLocale,
-  localeFromTag,
-  menuLabel,
-  messageKeys,
-  resolveLocale,
-  setLocale,
-  t
-} from '../src/shared/i18n';
+import { getLocale, localeFromTag, menuLabel, messageKeys, resolveLocale, setLocale, t } from '../src/shared/i18n';
 import { MENU_LABELS_EN } from '../src/shared/i18n/menuLabels';
 import { getHelpGuide, getSampleDoc, helpGuideCommandId, HELP_GUIDE_ORDER } from '../src/shared/helpGuides';
 import { mergeAppSettings } from '../src/shared/settings';

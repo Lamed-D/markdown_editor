@@ -153,12 +153,7 @@ function posInBlock(block: SerializedBlock, markdown: string, offset: number): n
  * Offset in an (edited) Markdown text → position in the document parsed from it.
  * `topLines` are the start lines of the document's top-level blocks.
  */
-export function sourceOffsetToParsedDocPos(
-  doc: DocNode,
-  topLines: number[],
-  markdown: string,
-  offset: number
-): number {
+export function sourceOffsetToParsedDocPos(doc: DocNode, topLines: number[], markdown: string, offset: number): number {
   if (doc.childCount === 0) return 0;
   const lineStarts: number[] = [0];
   for (let i = 0; i < markdown.length; i++) if (markdown[i] === '\n') lineStarts.push(i + 1);

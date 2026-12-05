@@ -7,3 +7,5 @@ package-lock.json
 # Hand-written help guides and docs keep their own line breaks
 src/shared/docs/
 *.md
+# Markup with whitespace-sensitive inline text; kept as written
+src/renderer/index.html

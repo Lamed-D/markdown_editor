@@ -105,9 +105,7 @@ export class RemoveMarkStep implements Step {
     return mapInlineMarksInRange(doc, this.from, this.to, (node) => {
       if (!node.isInline) return node;
       const nextMarks =
-        this.mark instanceof MarkType
-          ? this.mark.removeFromSet(node.marks)
-          : this.mark.removeFromSet(node.marks);
+        this.mark instanceof MarkType ? this.mark.removeFromSet(node.marks) : this.mark.removeFromSet(node.marks);
       return node.mark(nextMarks);
     });
   }
@@ -202,9 +200,7 @@ function replaceInsideSameParent(doc: DocNode, from: number, to: number, slice: 
   const localFrom = from - $from.start();
   const localTo = to - $from.start();
 
-  const updatedBlock = block.copy(
-    block.content.cut(0, localFrom).append(slice).append(block.content.cut(localTo))
-  );
+  const updatedBlock = block.copy(block.content.cut(0, localFrom).append(slice).append(block.content.cut(localTo)));
   return replaceNodeAtDepth(doc, $from, $from.depth, blockPos, updatedBlock);
 }
 
@@ -228,9 +224,7 @@ function replaceAcrossBlocks(doc: DocNode, from: number, to: number, slice: Frag
 
   // Fast path: replacing whole top-level or nested sibling nodes at identical parent
   if ($from.parent === $to.parent && $from.depth === 0) {
-    return doc.copy(
-      doc.content.cut(0, from).append(slice).append(doc.content.cut(to))
-    );
+    return doc.copy(doc.content.cut(0, from).append(slice).append(doc.content.cut(to)));
   }
 
   // Replacing inside a container where `from` and `to` span two textblocks in the same container
@@ -333,16 +327,11 @@ function joinTextblocksAcrossDepths(
   }
 
   let node = $from.parent.copy(
-    $from.parent.content
-      .cut(0, $from.parentOffset)
-      .append(slice)
-      .append($to.parent.content.cut($to.parentOffset))
+    $from.parent.content.cut(0, $from.parentOffset).append(slice).append($to.parent.content.cut($to.parentOffset))
   );
   for (let d = $from.depth - 1; d > depth; d--) {
     const left = $from.node(d);
-    node = left.copy(
-      Fragment.fromArray([...left.content.content.slice(0, $from.index(d)), node, ...(extra[d] ?? [])])
-    );
+    node = left.copy(Fragment.fromArray([...left.content.content.slice(0, $from.index(d)), node, ...(extra[d] ?? [])]));
   }
 
   const siblings = $from.node(depth).content.content;
@@ -429,12 +418,7 @@ function mapInlineMarksInRange(
   return changed ? node.copy(Fragment.fromArray(nextChildren)) : node;
 }
 
-function updateNodeAtPos(
-  node: DocNode,
-  targetPos: number,
-  fn: (n: DocNode) => DocNode,
-  curPos = -1
-): DocNode {
+function updateNodeAtPos(node: DocNode, targetPos: number, fn: (n: DocNode) => DocNode, curPos = -1): DocNode {
   if (curPos === targetPos) {
     return fn(node);
   }
@@ -524,10 +508,7 @@ export class Transaction {
 
   removeStoredMark(markOrType: Mark | MarkType): this {
     const current = this.storedMarks ?? this.selection.$from.marks();
-    const next =
-      markOrType instanceof MarkType
-        ? markOrType.removeFromSet(current)
-        : markOrType.removeFromSet(current);
+    const next = markOrType instanceof MarkType ? markOrType.removeFromSet(current) : markOrType.removeFromSet(current);
     this.storedMarks = next;
     return this;
   }
@@ -613,7 +594,7 @@ export class Transaction {
   replaceSelectionWith(node: DocNode, inheritMarks = true): this {
     const { from, to } = this.selection;
     if (node.isInline) {
-      const marks = inheritMarks ? this.storedMarks ?? this.selection.$from.marks() : node.marks;
+      const marks = inheritMarks ? (this.storedMarks ?? this.selection.$from.marks()) : node.marks;
       const sizedNode = node.isText ? node.mark(marks) : node;
       this.step(new ReplaceStep(from, to, Fragment.from(sizedNode)));
       const nextCaret = Math.min(from + sizedNode.nodeSize, this.doc.content.size);

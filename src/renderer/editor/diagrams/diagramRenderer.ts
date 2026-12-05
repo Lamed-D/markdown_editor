@@ -41,11 +41,7 @@ export function clearDiagramCache(): void {
 }
 
 function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 // ---------------------------------------------------------------------------
@@ -228,9 +224,10 @@ export function renderFlowchartSvg(code: string): string {
     const line = rawLine.trim();
     if (!line || line.startsWith('#') || line.startsWith('//')) continue;
 
-    const defMatch = /^([a-zA-Z0-9_-]+)\s*=>\s*(start|end|operation|subroutine|condition|inputoutput|parallel)\s*:\s*(.*)$/i.exec(
-      line
-    );
+    const defMatch =
+      /^([a-zA-Z0-9_-]+)\s*=>\s*(start|end|operation|subroutine|condition|inputoutput|parallel)\s*:\s*(.*)$/i.exec(
+        line
+      );
     if (defMatch) {
       const id = defMatch[1];
       const kind = defMatch[2].toLowerCase() as FlowNodeDef['kind'];
@@ -240,7 +237,10 @@ export function renderFlowchartSvg(code: string): string {
     }
 
     if (line.includes('->')) {
-      const segments = line.split('->').map((s) => s.trim()).filter(Boolean);
+      const segments = line
+        .split('->')
+        .map((s) => s.trim())
+        .filter(Boolean);
       for (let i = 0; i < segments.length - 1; i++) {
         const fromRaw = segments[i];
         const toRaw = segments[i + 1];

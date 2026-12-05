@@ -9,8 +9,21 @@ import {
   type EditorMenuContext
 } from '../src/renderer/contextMenus/editorMenu';
 import { buildOutlineMenu, buildSidebarMenu, buildTabMenu } from '../src/renderer/contextMenus/workspaceMenus';
-import { createMarkdownEditor, type EditorContextInfo, type MarkdownEditorController } from '../src/renderer/editor/createEditor';
-import { closeMenu, isMenuOpen, normalizeEntries, openMenu, item, sep, submenu, type MenuEntry } from '../src/renderer/ui/menu';
+import {
+  createMarkdownEditor,
+  type EditorContextInfo,
+  type MarkdownEditorController
+} from '../src/renderer/editor/createEditor';
+import {
+  closeMenu,
+  isMenuOpen,
+  normalizeEntries,
+  openMenu,
+  item,
+  sep,
+  submenu,
+  type MenuEntry
+} from '../src/renderer/ui/menu';
 
 const editors: MarkdownEditorController[] = [];
 
@@ -89,7 +102,10 @@ function makeActions(): EditorMenuActions {
   };
 }
 
-function ctx(info: Partial<EditorContextInfo> = {}, payload: Partial<EditorMenuContext['payload']> = {}): EditorMenuContext {
+function ctx(
+  info: Partial<EditorContextInfo> = {},
+  payload: Partial<EditorMenuContext['payload']> = {}
+): EditorMenuContext {
   return {
     info: baseInfo(info),
     payload: { selectionText: '', misspelledWord: '', dictionarySuggestions: [], linkURL: '', ...payload },
@@ -124,7 +140,18 @@ describe('editor context menu definition', () => {
   it('never offers Inspect Element and shows the core edit layout', () => {
     const l = labels(buildEditorMenu(ctx()));
     expect(l.some((x) => x.includes('요소 검사') || x.includes('Inspect'))).toBe(false);
-    expect(l).toEqual(expect.arrayContaining(['[잘라내기]', '[복사]', '[붙여넣기]', '[굵게]', '[작업 목록]', '문단 ▸', '삽입 ▸', '다음으로 복사/붙여넣기 ▸']));
+    expect(l).toEqual(
+      expect.arrayContaining([
+        '[잘라내기]',
+        '[복사]',
+        '[붙여넣기]',
+        '[굵게]',
+        '[작업 목록]',
+        '문단 ▸',
+        '삽입 ▸',
+        '다음으로 복사/붙여넣기 ▸'
+      ])
+    );
     expect(l).not.toContain('표 ▸');
   });
 
@@ -133,7 +160,11 @@ describe('editor context menu definition', () => {
       const e = buildEditorMenu(ctx({ hasSelection: sel })).find((x) => x.type === 'icons');
       return e && e.type === 'icons' ? e.buttons : [];
     };
-    expect(row(false).filter((b) => b.disabled).map((b) => b.label)).toEqual(['잘라내기', '복사', '선택 영역 삭제']);
+    expect(
+      row(false)
+        .filter((b) => b.disabled)
+        .map((b) => b.label)
+    ).toEqual(['잘라내기', '복사', '선택 영역 삭제']);
     expect(row(true).every((b) => !b.disabled)).toBe(true);
   });
 
@@ -147,11 +178,17 @@ describe('editor context menu definition', () => {
   });
 
   it('adds table, code, list and delete-block items by context', () => {
-    expect(labels(buildEditorMenu(ctx({ inTable: true })))).toEqual(expect.arrayContaining(['표 ▸', '아래에 행 삽입', '가운데 정렬', '표 삭제']));
-    const code = labels(buildEditorMenu(ctx({ inCodeBlock: true, outerBlock: { name: 'code_block', label: '코드 블록', pos: 0 } })));
+    expect(labels(buildEditorMenu(ctx({ inTable: true })))).toEqual(
+      expect.arrayContaining(['표 ▸', '아래에 행 삽입', '가운데 정렬', '표 삭제'])
+    );
+    const code = labels(
+      buildEditorMenu(ctx({ inCodeBlock: true, outerBlock: { name: 'code_block', label: '코드 블록', pos: 0 } }))
+    );
     expect(code).toEqual(expect.arrayContaining(['코드 내용 복사', '전체 코드 자동 들여쓰기', '코드 블록 삭제']));
     expect(code).not.toContain('[굵게]');
-    expect(labels(buildEditorMenu(ctx({ inList: true, listType: 'bullet_list' })))).toEqual(expect.arrayContaining(['[내어쓰기]', '[들여쓰기]']));
+    expect(labels(buildEditorMenu(ctx({ inList: true, listType: 'bullet_list' })))).toEqual(
+      expect.arrayContaining(['[내어쓰기]', '[들여쓰기]'])
+    );
   });
 
   it('puts spelling suggestions, link and image groups first', () => {
@@ -164,8 +201,12 @@ describe('editor context menu definition', () => {
 
     expect(labels(buildEditorMenu(ctx({ linkHref: 'https://example.com' })))[0]).toBe('링크 열기');
 
-    const img = labels(buildEditorMenu(ctx({ image: { pos: 3, src: 'a.png', zoom: '50%', useHtml: true, align: null } })));
-    expect(img).toEqual(expect.arrayContaining(['이미지 위치 열기', '이미지 확대/축소 ▸', '50%', '이미지 구문 전환 ▸', '이미지 삭제']));
+    const img = labels(
+      buildEditorMenu(ctx({ image: { pos: 3, src: 'a.png', zoom: '50%', useHtml: true, align: null } }))
+    );
+    expect(img).toEqual(
+      expect.arrayContaining(['이미지 위치 열기', '이미지 확대/축소 ▸', '50%', '이미지 구문 전환 ▸', '이미지 삭제'])
+    );
   });
 
   it('hides editing entries in read-only mode', () => {
@@ -176,7 +217,9 @@ describe('editor context menu definition', () => {
 
   it('offers a web search only with selected text', () => {
     expect(labels(buildEditorMenu(ctx())).some((x) => x.startsWith('Google'))).toBe(false);
-    expect(labels(buildEditorMenu(ctx({ hasSelection: true }, { selectionText: '마크다운' })))).toContain('Google에서 "마크다운" 검색');
+    expect(labels(buildEditorMenu(ctx({ hasSelection: true }, { selectionText: '마크다운' })))).toContain(
+      'Google에서 "마크다운" 검색'
+    );
   });
 
   it('decodes app-local image URLs to file paths', () => {
@@ -190,11 +233,26 @@ describe('editor context menu definition', () => {
         hasSelection: false,
         readOnly: false,
         payload: { selectionText: '', misspelledWord: '', dictionarySuggestions: [] },
-        actions: { native: vi.fn(), action: vi.fn(), replaceMisspelling: vi.fn(), addWord: vi.fn(), searchWeb: vi.fn(), exitSource: vi.fn() },
+        actions: {
+          native: vi.fn(),
+          action: vi.fn(),
+          replaceMisspelling: vi.fn(),
+          addWord: vi.fn(),
+          searchWeb: vi.fn(),
+          exitSource: vi.fn()
+        },
         shortcut: () => undefined
       })
     );
-    expect(l).toEqual(['[잘라내기]', '[복사]', '[붙여넣기]', '[선택 영역 삭제]', '일반 텍스트로 붙여넣기', '전체 선택', '소스 코드 모드 종료']);
+    expect(l).toEqual([
+      '[잘라내기]',
+      '[복사]',
+      '[붙여넣기]',
+      '[선택 영역 삭제]',
+      '일반 텍스트로 붙여넣기',
+      '전체 선택',
+      '소스 코드 모드 종료'
+    ]);
   });
 });
 
@@ -218,13 +276,30 @@ describe('workspace context menus', () => {
 
   it('sidebar: file, folder and blank-area variants', () => {
     const actions = sidebarActions();
-    const file = buildSidebarMenu({ target: { kind: 'file', path: 'C:\\a\\b.md' }, folderRoot: 'C:\\a', viewMode: 'list', actions });
-    expect(labels(file)).toEqual(expect.arrayContaining(['열기', '새 창에서 열기', '이름 바꾸기...', '복제', '삭제', '파일 경로 복사', '파일 위치 열기']));
+    const file = buildSidebarMenu({
+      target: { kind: 'file', path: 'C:\\a\\b.md' },
+      folderRoot: 'C:\\a',
+      viewMode: 'list',
+      actions
+    });
+    expect(labels(file)).toEqual(
+      expect.arrayContaining([
+        '열기',
+        '새 창에서 열기',
+        '이름 바꾸기...',
+        '복제',
+        '삭제',
+        '파일 경로 복사',
+        '파일 위치 열기'
+      ])
+    );
     const del = findItem(file, '삭제');
     if (del?.type === 'item') del.run();
     expect(actions.trash).toHaveBeenCalledWith('C:\\a\\b.md');
 
-    const dir = labels(buildSidebarMenu({ target: { kind: 'dir', path: 'C:\\a\\sub' }, folderRoot: 'C:\\a', viewMode: 'tree', actions }));
+    const dir = labels(
+      buildSidebarMenu({ target: { kind: 'dir', path: 'C:\\a\\sub' }, folderRoot: 'C:\\a', viewMode: 'tree', actions })
+    );
     expect(dir).toEqual(expect.arrayContaining(['새 파일...', '새 폴더...', '탐색기에서 열기']));
     expect(dir).not.toContain('복제');
 
@@ -233,7 +308,9 @@ describe('workspace context menus', () => {
     expect(listView?.type === 'item' && listView.checked).toBe(true);
     expect(labels(blank)).toEqual(expect.arrayContaining(['새 파일...', '새 폴더...', '검색', '폴더 새로고침']));
 
-    expect(labels(buildSidebarMenu({ target: { kind: 'blank' }, folderRoot: null, viewMode: 'list', actions }))[0]).toBe('폴더 열기...');
+    expect(
+      labels(buildSidebarMenu({ target: { kind: 'blank' }, folderRoot: null, viewMode: 'list', actions }))[0]
+    ).toBe('폴더 열기...');
   });
 
   it('outline and tab menus', () => {
@@ -242,7 +319,14 @@ describe('workspace context menus', () => {
         heading: { pos: 5, text: '소개' },
         hasHeadings: true,
         readOnly: false,
-        actions: { jump: vi.fn(), copyText: vi.fn(), copyOutline: vi.fn(), insertToc: vi.fn(), showFiles: vi.fn(), togglePopover: vi.fn() }
+        actions: {
+          jump: vi.fn(),
+          copyText: vi.fn(),
+          copyOutline: vi.fn(),
+          insertToc: vi.fn(),
+          showFiles: vi.fn(),
+          togglePopover: vi.fn()
+        }
       })
     );
     expect(outline[0]).toBe('이 제목으로 이동');
@@ -258,24 +342,48 @@ describe('workspace context menus', () => {
       newTab: vi.fn(),
       reopenClosed: vi.fn()
     };
-    const single = buildTabMenu({ tab: { id: 't1', filePath: null, title: 'x' }, tabCount: 1, canReopenClosed: false, actions: tabActions });
+    const single = buildTabMenu({
+      tab: { id: 't1', filePath: null, title: 'x' },
+      tabCount: 1,
+      canReopenClosed: false,
+      actions: tabActions
+    });
     const close = findItem(single, '탭 닫기');
     expect(close?.type === 'item' && close.disabled).toBe(true);
     expect(labels(single)).not.toContain('파일 경로 복사');
-    const withFile = labels(buildTabMenu({ tab: { id: 't1', filePath: 'C:\\a.md', title: 'a.md' }, tabCount: 2, canReopenClosed: true, actions: tabActions }));
+    const withFile = labels(
+      buildTabMenu({
+        tab: { id: 't1', filePath: 'C:\\a.md', title: 'a.md' },
+        tabCount: 2,
+        canReopenClosed: true,
+        actions: tabActions
+      })
+    );
     expect(withFile).toContain('파일 경로 복사');
   });
 });
 
 describe('menu component', () => {
   it('normalizes separators and drops empty submenus', () => {
-    const out = normalizeEntries([sep(), item('a', () => undefined), sep(), sep(), submenu('empty', [sep()]), item('b', () => undefined), sep()]);
+    const out = normalizeEntries([
+      sep(),
+      item('a', () => undefined),
+      sep(),
+      sep(),
+      submenu('empty', [sep()]),
+      item('b', () => undefined),
+      sep()
+    ]);
     expect(out.map((e) => (e.type === 'item' ? e.label : e.type))).toEqual(['a', 'separator', 'b']);
   });
 
   it('renders, runs an item, and closes on outside mousedown / Escape', async () => {
     const run = vi.fn();
-    const el = openMenu([item('실행', run, { shortcut: 'Ctrl+R' }), item('비활성', vi.fn(), { disabled: true })], 10, 10);
+    const el = openMenu(
+      [item('실행', run, { shortcut: 'Ctrl+R' }), item('비활성', vi.fn(), { disabled: true })],
+      10,
+      10
+    );
     expect(el).not.toBeNull();
     expect(isMenuOpen()).toBe(true);
     const rows = el!.querySelectorAll('.ctx-item');
@@ -326,7 +434,11 @@ describe('editor context info and block operations', () => {
     expect(editor.getContextInfo().marks).toContain('strong');
 
     placeCursor(editor, '항목', 1);
-    expect(editor.getContextInfo()).toMatchObject({ inList: true, listType: 'bullet_list', outerBlock: { name: 'bullet_list' } });
+    expect(editor.getContextInfo()).toMatchObject({
+      inList: true,
+      listType: 'bullet_list',
+      outerBlock: { name: 'bullet_list' }
+    });
 
     placeCursor(editor, '1');
     const info = editor.getContextInfo();
@@ -378,9 +490,20 @@ describe('0.1.3: table source alignment, image and graphic actions', () => {
   });
 
   it('offers image file actions and table alignment in the menu', () => {
-    const img = labels(buildEditorMenu(ctx({ image: { pos: 1, src: 'img/a.png', zoom: null, useHtml: false, align: null } })));
-    expect(img).toEqual(expect.arrayContaining(['다른 이름으로 이미지 저장...', '이미지 폴더로 복사', '이미지 이동 / 이름 바꾸기...', '이미지 업로드']));
-    const web = buildEditorMenu(ctx({ image: { pos: 1, src: 'https://x/a.png', zoom: null, useHtml: false, align: null } }));
+    const img = labels(
+      buildEditorMenu(ctx({ image: { pos: 1, src: 'img/a.png', zoom: null, useHtml: false, align: null } }))
+    );
+    expect(img).toEqual(
+      expect.arrayContaining([
+        '다른 이름으로 이미지 저장...',
+        '이미지 폴더로 복사',
+        '이미지 이동 / 이름 바꾸기...',
+        '이미지 업로드'
+      ])
+    );
+    const web = buildEditorMenu(
+      ctx({ image: { pos: 1, src: 'https://x/a.png', zoom: null, useHtml: false, align: null } })
+    );
     const move = findItem(web, '이미지 이동 / 이름 바꾸기...');
     expect(move?.type === 'item' && move.disabled).toBe(true);
 
@@ -392,7 +515,10 @@ describe('0.1.3: table source alignment, image and graphic actions', () => {
     const c = ctx();
     c.graphic = 'diagram';
     const entries = buildEditorMenu(c);
-    expect(labels(entries).slice(0, 2)).toEqual(['다이어그램을 이미지로 복사', '다른 이름으로 다이어그램 저장 (PNG / SVG)...']);
+    expect(labels(entries).slice(0, 2)).toEqual([
+      '다이어그램을 이미지로 복사',
+      '다른 이름으로 다이어그램 저장 (PNG / SVG)...'
+    ]);
     const first = entries[0];
     if (first.type === 'item') first.run();
     expect(c.actions.copyGraphic).toHaveBeenCalled();
@@ -406,7 +532,17 @@ describe('0.1.3: table source alignment, image and graphic actions', () => {
     host.innerHTML = '<svg viewBox="0 0 10 10"><path fill="currentColor" d="M0 0h10v10z"/></svg>';
     document.body.appendChild(host);
     const svg = host.querySelector('svg') as SVGSVGElement;
-    svg.getBoundingClientRect = () => ({ width: 40, height: 20, top: 0, left: 0, right: 40, bottom: 20, x: 0, y: 0, toJSON: () => ({}) });
+    svg.getBoundingClientRect = () => ({
+      width: 40,
+      height: 20,
+      top: 0,
+      left: 0,
+      right: 40,
+      bottom: 20,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    });
     expect(findGraphic(svg.querySelector('path'))?.kind).toBe('math');
     const out = toStandaloneSvg(svg);
     expect(out.width).toBe(40);
@@ -423,7 +559,13 @@ describe('view menu (show / hide UI)', () => {
       l === '깔끔하게 보기' ? 'Ctrl+Alt+H' : undefined
     );
     const items = entries.filter((e) => e.type === 'item') as Extract<MenuEntry, { type: 'item' }>[];
-    expect(items.map((i) => i.label)).toEqual(['깔끔하게 보기 (UI 숨기기)', '도구 모음', '탭 막대', '상태 표시줄', '사이드바']);
+    expect(items.map((i) => i.label)).toEqual([
+      '깔끔하게 보기 (UI 숨기기)',
+      '도구 모음',
+      '탭 막대',
+      '상태 표시줄',
+      '사이드바'
+    ]);
     expect(items[0].shortcut).toBe('Ctrl+Alt+H');
     expect(items.map((i) => !!i.checked)).toEqual([false, true, false, true, false]);
   });
@@ -449,7 +591,10 @@ describe('view menu (show / hide UI)', () => {
   });
 
   it('is appended to the editor menu as a View submenu', () => {
-    const withView = buildEditorMenu({ ...ctx(), view: { state, actions: { toggleClean: vi.fn(), setPart: vi.fn() } } });
+    const withView = buildEditorMenu({
+      ...ctx(),
+      view: { state, actions: { toggleClean: vi.fn(), setPart: vi.fn() } }
+    });
     expect(labels(withView)).toContain('보기 ▸');
     expect(labels(buildEditorMenu(ctx()))).not.toContain('보기 ▸');
   });

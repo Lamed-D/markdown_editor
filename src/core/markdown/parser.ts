@@ -277,8 +277,8 @@ export function parseInline(
         const attrs = parseHtmlTagAttrs(imgMatch[1]);
         if (attrs.src) {
           flushPlain();
-          const styleZoom = attrs.style ? /zoom\s*:\s*([^;]+)/i.exec(attrs.style)?.[1]?.trim() ?? null : null;
-          const styleWidth = attrs.style ? /width\s*:\s*([^;]+)/i.exec(attrs.style)?.[1]?.trim() ?? null : null;
+          const styleZoom = attrs.style ? (/zoom\s*:\s*([^;]+)/i.exec(attrs.style)?.[1]?.trim() ?? null) : null;
+          const styleWidth = attrs.style ? (/width\s*:\s*([^;]+)/i.exec(attrs.style)?.[1]?.trim() ?? null) : null;
           nodes.push(
             schema.nodes.image.create({
               src: attrs.src,
@@ -425,9 +425,7 @@ export function parseInline(
       const parsed = parseBracketLink(text, i, refLinks);
       if (parsed) {
         flushPlain();
-        const linkMark = schema.marks.link
-          .create({ href: parsed.href, title: parsed.title })
-          .addToSet(activeMarks);
+        const linkMark = schema.marks.link.create({ href: parsed.href, title: parsed.title }).addToSet(activeMarks);
         nodes.push(...parseInline(parsed.label, schema, linkMark, refLinks));
         i = parsed.end;
         continue;
@@ -774,12 +772,7 @@ function imageAlign(value: string | undefined): 'left' | 'center' | 'right' | nu
   return v === 'left' || v === 'center' || v === 'right' ? v : null;
 }
 
-function parseBlocks(
-  lines: string[],
-  schema: Schema,
-  allowFrontMatter: boolean,
-  lineStarts?: number[]
-): DocNode[] {
+function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean, lineStarts?: number[]): DocNode[] {
   const blocks: DocNode[] = [];
   let i = 0;
   // Start line of the block(s) pushed during the current loop iteration (see `lineStarts`).
@@ -863,8 +856,7 @@ function parseBlocks(
       const isSelfClosing = /\/>\s*$/.test(line.trim());
       if (!isSelfClosing && !closeRe.test(line)) {
         let depth =
-          (line.match(openRe) ?? []).length -
-          (line.match(new RegExp(`</${tagName}\\s*>`, 'gi')) ?? []).length;
+          (line.match(openRe) ?? []).length - (line.match(new RegExp(`</${tagName}\\s*>`, 'gi')) ?? []).length;
         while (j < lines.length && depth > 0) {
           const cur = lines[j];
           htmlLines.push(cur);
@@ -889,7 +881,10 @@ function parseBlocks(
     if (/^\s{0,3}\$\$\s*$/.test(line)) {
       let j = i + 1;
       while (j < lines.length && lines[j].trim() !== '$$') j++;
-      const latex = lines.slice(i + 1, j).join('\n').trimEnd();
+      const latex = lines
+        .slice(i + 1, j)
+        .join('\n')
+        .trimEnd();
       blocks.push(schema.nodes.math_block.create({ latex }));
       i = j < lines.length ? j + 1 : j;
       continue;
@@ -914,10 +909,7 @@ function parseBlocks(
         fenceIndent > 0 ? codeLines.map((l) => l.replace(new RegExp(`^ {0,${fenceIndent}}`), '')) : codeLines
       ).join('\n');
       blocks.push(
-        schema.nodes.code_block.create(
-          { language: info, meta },
-          codeText ? schema.text(codeText) : undefined
-        )
+        schema.nodes.code_block.create({ language: info, meta }, codeText ? schema.text(codeText) : undefined)
       );
       i = j < lines.length ? j + 1 : j;
       continue;
@@ -953,9 +945,7 @@ function parseBlocks(
         parts.push(lines[j].trim());
         j++;
       }
-      blocks.push(
-        schema.nodes.footnote_def.create({ label }, parseInline(parts.join(' ').trim(), schema))
-      );
+      blocks.push(schema.nodes.footnote_def.create({ label }, parseInline(parts.join(' ').trim(), schema)));
       i = j;
       continue;
     }
@@ -969,7 +959,12 @@ function parseBlocks(
         if (/^ {0,3}>/.test(cur)) {
           quoteLines.push(cur.replace(/^ {0,3}>\s?/, ''));
           j++;
-        } else if (cur.trim() && !isBlockBoundary(lines, j) && quoteLines.length > 0 && quoteLines[quoteLines.length - 1].trim()) {
+        } else if (
+          cur.trim() &&
+          !isBlockBoundary(lines, j) &&
+          quoteLines.length > 0 &&
+          quoteLines[quoteLines.length - 1].trim()
+        ) {
           // Lazy continuation
           quoteLines.push(cur);
           j++;
@@ -1000,10 +995,7 @@ function parseBlocks(
       } else {
         const innerBlocks = parseBlocks(quoteLines, schema, false);
         blocks.push(
-          schema.nodes.blockquote.create(
-            null,
-            innerBlocks.length > 0 ? innerBlocks : [schema.nodes.paragraph.create()]
-          )
+          schema.nodes.blockquote.create(null, innerBlocks.length > 0 ? innerBlocks : [schema.nodes.paragraph.create()])
         );
       }
       i = j;
@@ -1101,9 +1093,7 @@ function parseBlocks(
     }
 
     if (setextLevel !== null) {
-      blocks.push(
-        schema.nodes.heading.create({ level: setextLevel }, parseInline(paraLines[0].trim(), schema))
-      );
+      blocks.push(schema.nodes.heading.create({ level: setextLevel }, parseInline(paraLines[0].trim(), schema)));
     } else {
       blocks.push(schema.nodes.paragraph.create(null, parseInline(paraLines.join('\n').trim(), schema)));
     }
@@ -1114,11 +1104,7 @@ function parseBlocks(
   return blocks;
 }
 
-function parseListBlock(
-  lines: string[],
-  startIndex: number,
-  schema: Schema
-): { node: DocNode; nextIndex: number } {
+function parseListBlock(lines: string[], startIndex: number, schema: Schema): { node: DocNode; nextIndex: number } {
   const firstMatch = /^(\s*)(([-+*])|(\d+)([.)]))\s+(.*)$/.exec(lines[startIndex])!;
   const baseIndent = firstMatch[1].length;
   const isOrdered = Boolean(firstMatch[4]);
@@ -1141,11 +1127,7 @@ function parseListBlock(
     if (blankCount > 0) {
       const afterBlank = lines[i + blankCount];
       const nextItemMatch = /^(\s*)(([-+*])|(\d+)([.)]))\s+(.*)$/.exec(afterBlank);
-      if (
-        nextItemMatch &&
-        nextItemMatch[1].length <= baseIndent + 1 &&
-        Boolean(nextItemMatch[4]) === isOrdered
-      ) {
+      if (nextItemMatch && nextItemMatch[1].length <= baseIndent + 1 && Boolean(nextItemMatch[4]) === isOrdered) {
         tight = false;
         i += blankCount;
       } else if (/^\s+/.test(afterBlank) && afterBlank.search(/\S/) > baseIndent && items.length > 0) {
@@ -1190,7 +1172,7 @@ function parseListBlock(
     }
 
     // Continuation or nested block belonging to current item
-    if (items.length > 0 && (/^\s+/.test(curLine) && curLine.search(/\S/) > baseIndent)) {
+    if (items.length > 0 && /^\s+/.test(curLine) && curLine.search(/\S/) > baseIndent) {
       const item = items[items.length - 1];
       const stripLen = Math.min(curLine.search(/\S/), item.contentIndent);
       item.lines.push(curLine.slice(stripLen));

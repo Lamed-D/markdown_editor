@@ -23,9 +23,9 @@ describe('Markdown-only folder-path file view helpers', () => {
 
   it('computes clean relative folder paths on Windows and POSIX', () => {
     expect(computeRelativeFolderPath('C:\\Users\\user\\notes', 'C:\\Users\\user\\notes\\index.md')).toBe('/');
-    expect(
-      computeRelativeFolderPath('C:\\Users\\user\\notes\\', 'C:\\Users\\user\\notes\\docs\\api\\spec.md')
-    ).toBe('docs/api');
+    expect(computeRelativeFolderPath('C:\\Users\\user\\notes\\', 'C:\\Users\\user\\notes\\docs\\api\\spec.md')).toBe(
+      'docs/api'
+    );
     expect(computeRelativeFolderPath('/home/user/vault', '/home/user/vault/daily/2026.md')).toBe('daily');
     expect(computeRelativeFolderPath('/home/user/vault', '/home/user/vault/root.md')).toBe('/');
   });
@@ -85,7 +85,15 @@ describe('isDocumentFile', () => {
 
   it('rejects other files, folders with dots, hidden files and names without an extension', async () => {
     const { isDocumentFile } = await import('../src/shared/fileView');
-    for (const name of ['a.png', 'a.md.bak', 'README', 'C:\\my.md\\file', '/srv/site.md/index', '.md', '/home/u/.txt']) {
+    for (const name of [
+      'a.png',
+      'a.md.bak',
+      'README',
+      'C:\\my.md\\file',
+      '/srv/site.md/index',
+      '.md',
+      '/home/u/.txt'
+    ]) {
       expect(isDocumentFile(name)).toBe(false);
     }
   });

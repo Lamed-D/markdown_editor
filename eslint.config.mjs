@@ -11,7 +11,10 @@ export default tseslint.config(
     files: ['**/*.ts'],
     rules: {
       // Unused arguments are fine when prefixed with `_` (callbacks with fixed signatures)
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' }],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' }
+      ],
       // Empty catch blocks are used on purpose and always carry a comment
       'no-empty': ['error', { allowEmptyCatch: true }],
       // Path and HTML checks match control characters on purpose (\x00-\x1f)

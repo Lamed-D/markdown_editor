@@ -22,14 +22,7 @@ import {
   type ViewUpdate
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import {
-  DocNode as PMNode,
-  EditorView,
-  exitCode,
-  NodeView,
-  Selection,
-  TextSelection
-} from '../../../core/editor';
+import { DocNode as PMNode, EditorView, exitCode, NodeView, Selection, TextSelection } from '../../../core/editor';
 import { isDarkThemeActive, isDiagramLanguage, renderDiagramToSvg } from '../diagrams/diagramRenderer';
 import { resolveCodeLanguage } from '../codeLanguage';
 import {
@@ -119,16 +112,25 @@ export function setDiagramsRenderEnabled(enabled: boolean): void {
  * dark themes can override them (see `--cm-*` in editor.css). Shared with the math block editor.
  */
 export const lightHighlight = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword, tags.operatorKeyword], color: 'var(--cm-keyword, #770088)' },
+  {
+    tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword, tags.operatorKeyword],
+    color: 'var(--cm-keyword, #770088)'
+  },
   { tag: [tags.comment, tags.lineComment, tags.blockComment], color: 'var(--cm-comment, #aa5500)' },
   { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--cm-string, #aa1111)' },
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--cm-number, #116644)' },
-  { tag: [tags.definition(tags.variableName), tags.function(tags.definition(tags.variableName))], color: 'var(--cm-def, #0000ff)' },
+  {
+    tag: [tags.definition(tags.variableName), tags.function(tags.definition(tags.variableName))],
+    color: 'var(--cm-def, #0000ff)'
+  },
   { tag: [tags.special(tags.variableName), tags.local(tags.variableName)], color: 'var(--cm-variable-2, #0055aa)' },
   { tag: [tags.standard(tags.variableName), tags.self], color: 'var(--cm-builtin, #3300aa)' },
   { tag: [tags.typeName, tags.className], color: 'var(--cm-type, #008855)' },
   { tag: [tags.propertyName, tags.attributeName], color: 'var(--cm-property, #0000cc)' },
-  { tag: [tags.operator, tags.arithmeticOperator, tags.compareOperator, tags.logicOperator], color: 'var(--cm-operator, #981a1a)' },
+  {
+    tag: [tags.operator, tags.arithmeticOperator, tags.compareOperator, tags.logicOperator],
+    color: 'var(--cm-operator, #981a1a)'
+  },
   { tag: [tags.tagName], color: 'var(--cm-tag, #117700)' },
   { tag: [tags.atom], color: 'var(--cm-atom, #221199)' },
   { tag: [tags.bracket], color: 'var(--cm-bracket, #999977)' },
@@ -239,11 +241,7 @@ export class CodeBlockView implements NodeView {
           CMState.changeFilter.of(() => this.updatingFromPM || this.view.editable),
           // Current-line tint; CSS only shows it while the block has focus.
           highlightActiveLine(),
-          cmKeymap.of([
-            ...this.buildEscapeKeymap(),
-            indentWithTab,
-            ...appDefaultKeymap
-          ]),
+          cmKeymap.of([...this.buildEscapeKeymap(), indentWithTab, ...appDefaultKeymap]),
           CMView.updateListener.of((update) => {
             if (update.focusChanged) {
               this.dom.classList.toggle('pm-md-focus', update.view.hasFocus);
@@ -295,9 +293,7 @@ export class CodeBlockView implements NodeView {
     this.cm.dispatch({
       effects: [
         this.gutterCompartment.reconfigure(
-          show
-            ? [lineNumbers({ formatNumber: (n) => String(n + start - 1) }), highlightActiveLineGutter()]
-            : []
+          show ? [lineNumbers({ formatNumber: (n) => String(n + start - 1) }), highlightActiveLineGutter()] : []
         ),
         this.highlightCompartment.reconfigure(highlightedLines(options.highlight))
       ]
@@ -305,28 +301,30 @@ export class CodeBlockView implements NodeView {
   }
 
   private buildEscapeKeymap() {
-    const maybeEscape = (unit: 'line' | 'char', dir: -1 | 1) => (cmView: CMView): boolean => {
-      const { state } = cmView;
-      const sel = state.selection.main;
-      if (!sel.empty) return false;
-      const line = state.doc.lineAt(sel.head);
+    const maybeEscape =
+      (unit: 'line' | 'char', dir: -1 | 1) =>
+      (cmView: CMView): boolean => {
+        const { state } = cmView;
+        const sel = state.selection.main;
+        if (!sel.empty) return false;
+        const line = state.doc.lineAt(sel.head);
 
-      if (unit === 'char') {
-        if (dir === -1 && sel.head !== 0) return false;
-        if (dir === 1 && sel.head !== state.doc.length) return false;
-      } else {
-        if (dir === -1 && line.number !== 1) return false;
-        if (dir === 1 && line.number !== state.doc.lines) return false;
-      }
+        if (unit === 'char') {
+          if (dir === -1 && sel.head !== 0) return false;
+          if (dir === 1 && sel.head !== state.doc.length) return false;
+        } else {
+          if (dir === -1 && line.number !== 1) return false;
+          if (dir === 1 && line.number !== state.doc.lines) return false;
+        }
 
-      const pos = this.getPos();
-      if (typeof pos !== 'number') return false;
-      const targetPos = dir === -1 ? pos : pos + this.node.nodeSize;
-      const selection = Selection.near(this.view.state.doc.resolve(targetPos), dir);
-      this.view.dispatch(this.view.state.tr.setSelection(selection).scrollIntoView());
-      this.view.focus();
-      return true;
-    };
+        const pos = this.getPos();
+        if (typeof pos !== 'number') return false;
+        const targetPos = dir === -1 ? pos : pos + this.node.nodeSize;
+        const selection = Selection.near(this.view.state.doc.resolve(targetPos), dir);
+        this.view.dispatch(this.view.state.tr.setSelection(selection).scrollIntoView());
+        this.view.focus();
+        return true;
+      };
 
     return [
       { key: 'ArrowUp', run: maybeEscape('line', -1) },

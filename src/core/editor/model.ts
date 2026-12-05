@@ -10,10 +10,7 @@
  */
 
 /** Array tuple describing a DOM element `[tag, attrs?, ...children]` where `0` marks the content hole. */
-export type DOMOutputSpec =
-  | string
-  | HTMLElement
-  | readonly [string, ...Array<unknown>];
+export type DOMOutputSpec = string | HTMLElement | readonly [string, ...Array<unknown>];
 
 /** Attribute definition on a node or mark type. */
 export interface AttributeSpec {
@@ -544,13 +541,7 @@ export class DocNode {
   readonly marks: readonly Mark[];
   readonly text: string | undefined;
 
-  constructor(
-    type: NodeType,
-    attrs: Attrs,
-    content: Fragment,
-    marks: readonly Mark[] = Mark.none,
-    text?: string
-  ) {
+  constructor(type: NodeType, attrs: Attrs, content: Fragment, marks: readonly Mark[] = Mark.none, text?: string) {
     this.type = type;
     this.attrs = attrs;
     this.content = content;
@@ -789,7 +780,11 @@ export class ResolvedPos {
     const { index, offset } = parent.content.findIndex(this.parentOffset);
     if (this.parentOffset === 0) {
       const first = parent.maybeChild(0);
-      return first && first.type.name !== 'text' ? Mark.none : first && first.marks.every((m) => m.type.inclusive) ? first.marks : Mark.none;
+      return first && first.type.name !== 'text'
+        ? Mark.none
+        : first && first.marks.every((m) => m.type.inclusive)
+          ? first.marks
+          : Mark.none;
     }
     const inside = this.parentOffset > offset;
     const prev = inside ? parent.maybeChild(index) : parent.maybeChild(index - 1);

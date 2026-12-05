@@ -264,7 +264,12 @@ export function deleteRow(state: EditorState, dispatch?: (tr: Transaction) => vo
     const nextTable = table.copy(Fragment.fromArray(nextRows));
     const tr = state.tr.replaceWith(tablePos, tablePos + table.nodeSize, nextTable);
     const nextRow = Math.min(rowIndex, nextTable.childCount - 1);
-    const caret = getCellTextPos(nextTable, tablePos, nextRow, Math.min(colIndex, nextTable.child(nextRow).childCount - 1));
+    const caret = getCellTextPos(
+      nextTable,
+      tablePos,
+      nextRow,
+      Math.min(colIndex, nextTable.child(nextRow).childCount - 1)
+    );
     tr.setSelection(TextSelection.create(tr.doc, Math.min(caret, tr.doc.content.size)));
     dispatch(tr.scrollIntoView());
   }

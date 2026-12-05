@@ -512,7 +512,8 @@ export const en: Messages<typeof ko> = {
   'notify.notInTable': 'The cursor is not inside a table.',
   'notify.notInCodeBlock': 'The cursor is not inside a code block.',
   'notify.exportPrevious': 'Export with Previous Settings',
-  'notify.noPreviousExport': 'Nothing has been exported from this window yet. Choose a format in [File → Export] first.',
+  'notify.noPreviousExport':
+    'Nothing has been exported from this window yet. Choose a format in [File → Export] first.',
   'notify.copyMath': 'Copy Math',
   'notify.clickMathFirst': 'Click the equation you want to copy first.',
   'notify.copyMathML': 'Copy as MathML',

@@ -10,11 +10,7 @@ import { Step, Transaction } from './transaction';
 import type { EditorView } from './view';
 
 /** Standard command signature returning `true` if handled. */
-export type Command = (
-  state: EditorState,
-  dispatch?: (tr: Transaction) => void,
-  view?: EditorView
-) => boolean;
+export type Command = (state: EditorState, dispatch?: (tr: Transaction) => void, view?: EditorView) => boolean;
 
 /** Composes multiple commands sequentially until one returns `true`. */
 export function chainCommands(...commands: Command[]): Command {
@@ -252,10 +248,7 @@ export function joinBackward(state: EditorState, dispatch?: (tr: Transaction) =>
   // Lift out of blockquote/callout/list item at offset 0
   if ($from.depth >= 2) {
     const parentName = $from.node($from.depth - 1).type.name;
-    if (
-      (parentName === 'blockquote' || parentName === 'callout') &&
-      $from.index($from.depth - 1) === 0
-    ) {
+    if ((parentName === 'blockquote' || parentName === 'callout') && $from.index($from.depth - 1) === 0) {
       return lift(state, dispatch);
     }
     if (parentName === 'list_item' || parentName === 'task_item') {
@@ -644,8 +637,7 @@ export function liftListItem(itemType: NodeType): Command {
       if (afterItems.length > 0) replacements.push(listNode.copy(Fragment.fromArray(afterItems)));
 
       const tr = state.tr.replaceWith(listStart, listEnd, replacements);
-      const caretBase =
-        listStart + (beforeItems.length > 0 ? replacements[0].nodeSize : 0) + 1;
+      const caretBase = listStart + (beforeItems.length > 0 ? replacements[0].nodeSize : 0) + 1;
       tr.setSelection(Selection.near(tr.doc.resolve(Math.min(caretBase, tr.doc.content.size)), 1));
       dispatch(tr.scrollIntoView());
     }
@@ -677,14 +669,7 @@ function normalizeKeySpec(spec: string): string {
 function eventToKeySpec(e: KeyboardEvent): string {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const hasMod = e.ctrlKey || e.metaKey;
-  return [
-    hasMod ? 'mod' : '',
-    e.altKey ? 'alt' : '',
-    e.shiftKey ? 'shift' : '',
-    key
-  ]
-    .filter(Boolean)
-    .join('+');
+  return [hasMod ? 'mod' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : '', key].filter(Boolean).join('+');
 }
 
 /**
@@ -884,17 +869,12 @@ export function textblockTypeInputRule(
   return new InputRule(regexp, (state, match, start, end) => {
     const $start = state.doc.resolve(start);
     if ($start.depth < 1) return null;
-    const attrs = typeof getAttrs === 'function' ? getAttrs(match) : getAttrs ?? {};
+    const attrs = typeof getAttrs === 'function' ? getAttrs(match) : (getAttrs ?? {});
     const tr = state.tr.delete(start, end);
     const mappedPos = tr.doc.resolve(tr.mapping.map($start.before()));
     const targetNode = mappedPos.nodeAfter;
     if (!targetNode) return null;
-    return tr.setBlockType(
-      mappedPos.pos,
-      mappedPos.pos + targetNode.nodeSize,
-      nodeType,
-      attrs
-    );
+    return tr.setBlockType(mappedPos.pos, mappedPos.pos + targetNode.nodeSize, nodeType, attrs);
   });
 }
 
@@ -908,7 +888,7 @@ export function wrappingInputRule(
   return new InputRule(regexp, (state, match, start, end) => {
     const $start = state.doc.resolve(start);
     if ($start.depth < 1) return null;
-    const attrs = typeof getAttrs === 'function' ? getAttrs(match) : getAttrs ?? {};
+    const attrs = typeof getAttrs === 'function' ? getAttrs(match) : (getAttrs ?? {});
     const tr = state.tr.delete(start, end);
     const blockStart = tr.mapping.map($start.before());
     const $b = tr.doc.resolve(blockStart);
@@ -926,7 +906,9 @@ export function wrappingInputRule(
           const prevStart = blockStart - prev.nodeSize;
           const mergedList = prev.copy(prev.content.append(Fragment.from(item)));
           const mergedTr = tr.replaceWith(prevStart, blockStart + inner.nodeSize, mergedList);
-          mergedTr.setSelection(TextSelection.create(mergedTr.doc, Math.min(blockStart + 2, mergedTr.doc.content.size)));
+          mergedTr.setSelection(
+            TextSelection.create(mergedTr.doc, Math.min(blockStart + 2, mergedTr.doc.content.size))
+          );
           return mergedTr;
         }
       }

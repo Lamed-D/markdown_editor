@@ -264,28 +264,29 @@ function bootstrap(): void {
   let nextTabId = 1;
   const makeId = () => `tab-${nextTabId++}`;
 
-  const tabs: EditorTab[] = reloadSession && reloadSession.tabs.length > 0
-    ? reloadSession.tabs.map((s) => ({
-        id: makeId(),
-        title: s.title,
-        filePath: s.filePath,
-        content: s.content,
-        dirty: s.dirty,
-        isGuide: false,
-        lineEnding: s.lineEnding === 'crlf' ? 'crlf' : 'lf',
-        encoding: s.encoding
-      }))
-    : [
-        {
+  const tabs: EditorTab[] =
+    reloadSession && reloadSession.tabs.length > 0
+      ? reloadSession.tabs.map((s) => ({
           id: makeId(),
-          title: initialDoc.title,
-          filePath: null,
-          content: initialDoc.content,
-          dirty: false,
-          isGuide: initialDoc.isGuide,
-          lineEnding: 'lf'
-        }
-      ];
+          title: s.title,
+          filePath: s.filePath,
+          content: s.content,
+          dirty: s.dirty,
+          isGuide: false,
+          lineEnding: s.lineEnding === 'crlf' ? 'crlf' : 'lf',
+          encoding: s.encoding
+        }))
+      : [
+          {
+            id: makeId(),
+            title: initialDoc.title,
+            filePath: null,
+            content: initialDoc.content,
+            dirty: false,
+            isGuide: initialDoc.isGuide,
+            lineEnding: 'lf'
+          }
+        ];
   const closedTabs: ClosedTabRecord[] = [];
   let lastExportKind: string | null = null;
   let autoSaveTimer: number | null = null;
@@ -300,8 +301,7 @@ function bootstrap(): void {
   let currentFolderRoot: string | null = null;
   let currentTree: FileTreeNode[] = [];
   const collapsedDirs = new Set<string>();
-  let fileViewMode: FileViewMode =
-    localStorage.getItem(FILE_VIEW_MODE_STORAGE_KEY) === 'tree' ? 'tree' : 'list';
+  let fileViewMode: FileViewMode = localStorage.getItem(FILE_VIEW_MODE_STORAGE_KEY) === 'tree' ? 'tree' : 'list';
   let fileSortMode: FileSortMode = readStoredSortMode();
   const fileSortOpts: Required<FileSortOptions> = readStoredSortOptions();
   const btnFileViewList = document.getElementById('btn-file-view-list');
@@ -344,9 +344,7 @@ function bootstrap(): void {
   /** Recomputes `tab.dirty` against its clean version (undo back to the saved text → clean). */
   const refreshDirty = (tab: EditorTab, markdown: string) => {
     tab.dirty =
-      typeof tab.cleanMarkdown !== 'string' ||
-      markdown !== tab.cleanMarkdown ||
-      tab.lineEnding !== tab.cleanLineEnding;
+      typeof tab.cleanMarkdown !== 'string' || markdown !== tab.cleanMarkdown || tab.lineEnding !== tab.cleanLineEnding;
   };
 
   /** Records `markdown` as the tab's clean (saved) version. */
@@ -848,10 +846,7 @@ function bootstrap(): void {
     if (current !== markdown) refreshDirty(tab, current);
     tab.isGuide = false;
     if (res.encodingFallback && tab.encoding) {
-      notify(
-        t('dialog.encodingFallbackTitle'),
-        t('dialog.encodingFallback', { encoding: tab.encoding.toUpperCase() })
-      );
+      notify(t('dialog.encodingFallbackTitle'), t('dialog.encodingFallback', { encoding: tab.encoding.toUpperCase() }));
     }
     tab.encoding = res.encoding ?? 'utf-8';
     if (isActive) syncWindowContext(tab);
@@ -1167,7 +1162,11 @@ function bootstrap(): void {
       return;
     }
     for (const m of matches.slice(0, 80)) {
-      const snippet = editor.view.state.doc.textBetween(Math.max(0, m.from - 12), Math.min(editor.view.state.doc.content.size, m.to + 24), ' ');
+      const snippet = editor.view.state.doc.textBetween(
+        Math.max(0, m.from - 12),
+        Math.min(editor.view.state.doc.content.size, m.to + 24),
+        ' '
+      );
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'sidebar-search-hit';
@@ -1447,7 +1446,9 @@ function bootstrap(): void {
     }
   };
 
-  document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
+  document
+    .getElementById('btn-sidebar-toggle')
+    ?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
   btnFileViewList?.addEventListener('click', () => setFileViewMode('list'));
   btnFileViewTree?.addEventListener('click', () => setFileViewMode('tree'));
   document.getElementById('btn-open-folder')?.addEventListener('click', triggerOpenFolder);
@@ -1647,7 +1648,12 @@ function bootstrap(): void {
   document.getElementById('btn-open')?.addEventListener('click', async () => {
     const res = await window.editorAPI?.openFile();
     if (res) {
-      openInTab({ title: baseNameOf(res.filePath), filePath: res.filePath, content: res.content, encoding: res.encoding });
+      openInTab({
+        title: baseNameOf(res.filePath),
+        filePath: res.filePath,
+        content: res.content,
+        encoding: res.encoding
+      });
     }
   });
   document.getElementById('btn-save')?.addEventListener('click', () => void saveActiveTab(false));
@@ -1840,9 +1846,7 @@ function bootstrap(): void {
     const q = quickOpenInput.value.trim().toLowerCase();
     quickOpenFiltered = !q
       ? quickOpenCandidates
-      : quickOpenCandidates.filter(
-          (c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)
-        );
+      : quickOpenCandidates.filter((c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q));
     quickOpenIdx = 0;
     renderQuickOpenList();
   });
@@ -1901,7 +1905,9 @@ function bootstrap(): void {
         return opt;
       })
     );
-    hint.textContent = info.available.length ? t('settings.spellLanguagesHint', { list: info.available.join(', ') }) : '';
+    hint.textContent = info.available.length
+      ? t('settings.spellLanguagesHint', { list: info.available.join(', ') })
+      : '';
   };
 
   // Settings GUI Modal
@@ -1952,9 +1958,9 @@ function bootstrap(): void {
     btn.addEventListener('click', () => {
       const pane = btn.dataset.settingsPane;
       document.querySelectorAll('.settings-nav-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
-      document.querySelectorAll<HTMLElement>('.settings-pane').forEach((p) =>
-        p.classList.toggle('is-active', p.dataset.settingsPane === pane)
-      );
+      document
+        .querySelectorAll<HTMLElement>('.settings-pane')
+        .forEach((p) => p.classList.toggle('is-active', p.dataset.settingsPane === pane));
     });
   });
 
@@ -1982,7 +1988,8 @@ function bootstrap(): void {
     void window.editorAPI?.openSettingsFile();
   });
   document.getElementById('settings-save-btn')?.addEventListener('click', async () => {
-    const getVal = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
+    const getVal = (id: string) =>
+      (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
     const getChecked = (id: string) => Boolean((document.getElementById(id) as HTMLInputElement | null)?.checked);
 
     let keyBinding = currentSettings.keyBinding;
@@ -2124,7 +2131,12 @@ function bootstrap(): void {
   });
   window.editorAPI?.onMenuCloseTab(() => closeTab(activeTabId));
   window.editorAPI?.onMenuOpened((file) => {
-    openInTab({ title: baseNameOf(file.filePath), filePath: file.filePath, content: file.content, encoding: file.encoding });
+    openInTab({
+      title: baseNameOf(file.filePath),
+      filePath: file.filePath,
+      content: file.content,
+      encoding: file.encoding
+    });
   });
   window.editorAPI?.onMenuFolderOpened((folder) => {
     currentFolderRoot = folder.rootPath;
@@ -2277,7 +2289,7 @@ function bootstrap(): void {
     const tab = tabs.find((t) => t.filePath === filePath);
     if (!tab) return;
     if (!deleted && !tab.dirty) {
-      // Unmodified documents silently follow the file on disk 
+      // Unmodified documents silently follow the file on disk
       void reloadTabFromDisk(tab);
       return;
     }
@@ -2631,7 +2643,12 @@ function bootstrap(): void {
         if (rec.filePath && window.editorAPI?.readFile) {
           const res = await window.editorAPI.readFile(rec.filePath);
           if (!('error' in res)) {
-            openInTab({ title: baseNameOf(rec.filePath), filePath: rec.filePath, content: res.content, encoding: res.encoding });
+            openInTab({
+              title: baseNameOf(rec.filePath),
+              filePath: rec.filePath,
+              content: res.content,
+              encoding: res.encoding
+            });
             break;
           }
         }
@@ -2739,8 +2756,7 @@ function bootstrap(): void {
           holder.appendChild(writeEl.cloneNode(true));
         }
         const fragment = cleanExportFragment(holder);
-        const html =
-          action === 'copyToWord' ? buildWordHtml(fragment) : stripPresentation(fragment).innerHTML;
+        const html = action === 'copyToWord' ? buildWordHtml(fragment) : stripPresentation(fragment).innerHTML;
         await writeRichClipboard(html, fragment.innerText || fragment.textContent || '');
         break;
       }
@@ -2772,7 +2788,12 @@ function bootstrap(): void {
           title: t('dialog.insertLink'),
           fields: [
             { name: 'href', label: 'URL', placeholder: t('dialog.linkUrlPlaceholder') },
-            { name: 'text', label: t('dialog.linkText'), value: selected, placeholder: t('dialog.linkTextPlaceholder') },
+            {
+              name: 'text',
+              label: t('dialog.linkText'),
+              value: selected,
+              placeholder: t('dialog.linkTextPlaceholder')
+            },
             { name: 'title', label: t('dialog.linkTitle'), placeholder: t('dialog.linkTitlePlaceholder') }
           ],
           okLabel: t('common.insert'),
@@ -2814,7 +2835,12 @@ function bootstrap(): void {
       case 'openText': {
         const payload = arg as { title?: string; content?: string } | undefined;
         if (payload?.content) {
-          openInTab({ title: payload.title ?? t('doc.generic'), filePath: null, content: payload.content, isGuide: true });
+          openInTab({
+            title: payload.title ?? t('doc.generic'),
+            filePath: null,
+            content: payload.content,
+            isGuide: true
+          });
         }
         break;
       }
@@ -3048,7 +3074,9 @@ function bootstrap(): void {
   document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
     el.innerHTML = iconSvg(el.dataset.icon as IconName, 16);
   });
-  document.getElementById('btn-status-sidebar')?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
+  document
+    .getElementById('btn-status-sidebar')
+    ?.addEventListener('click', () => applySidebarVisibility(!sidebarVisible));
   document.getElementById('btn-status-source')?.addEventListener('click', () => toggleSourceMode());
   applySidebarVisibility(sidebarVisible);
   renderFileTree();
@@ -3092,7 +3120,8 @@ function bootstrap(): void {
   // Safety net for drives where change notifications are unreliable (network shares, etc.)
   window.addEventListener('focus', () => void refreshTreeFromDisk());
   const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const isUnder = (p: string, dir: string) => p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
+  const isUnder = (p: string, dir: string) =>
+    p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
   installTooltips();
   installContextMenus({
     editor,
@@ -3268,7 +3297,10 @@ function buildWordHtml(fragment: HTMLElement): string {
   style('table', 'border-collapse:collapse;border:1px solid #bfbfbf;');
   style('th', 'border:1px solid #bfbfbf;padding:4px 8px;background:#f2f2f2;font-weight:bold;text-align:left;');
   style('td', 'border:1px solid #bfbfbf;padding:4px 8px;');
-  style('pre', 'background:#f6f8fa;border:1px solid #e1e4e8;padding:8px;font-family:Consolas,monospace;font-size:10pt;');
+  style(
+    'pre',
+    'background:#f6f8fa;border:1px solid #e1e4e8;padding:8px;font-family:Consolas,monospace;font-size:10pt;'
+  );
   style('code', 'font-family:Consolas,monospace;background:#f6f8fa;');
   style('blockquote', 'margin:0 0 0 12pt;padding-left:8pt;border-left:3pt solid #d0d7de;color:#57606a;');
   return `<html><head><meta charset="utf-8"></head><body style="font-family:'Malgun Gothic','Segoe UI',sans-serif;font-size:11pt;">${root.innerHTML}</body></html>`;

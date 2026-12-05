@@ -7,10 +7,7 @@ import { t } from '../../shared/i18n';
 import type { FileViewMode } from '../../shared/fileView';
 import { item, sep, type MenuEntry } from '../ui/menu';
 
-export type SidebarTarget =
-  | { kind: 'file'; path: string }
-  | { kind: 'dir'; path: string }
-  | { kind: 'blank' };
+export type SidebarTarget = { kind: 'file'; path: string } | { kind: 'dir'; path: string } | { kind: 'blank' };
 
 export interface SidebarMenuActions {
   open: (path: string) => void;
@@ -114,7 +111,11 @@ export function buildOutlineMenu(ctx: OutlineMenuContext): MenuEntry[] {
   const { heading, actions } = ctx;
   return [
     ...(heading
-      ? [item(t('ctx.outline.jump'), () => actions.jump(heading.pos)), item(t('ctx.outline.copyHeading'), () => actions.copyText(heading.text)), sep()]
+      ? [
+          item(t('ctx.outline.jump'), () => actions.jump(heading.pos)),
+          item(t('ctx.outline.copyHeading'), () => actions.copyText(heading.text)),
+          sep()
+        ]
       : []),
     item(t('ctx.outline.copyOutline'), () => actions.copyOutline(), { disabled: !ctx.hasHeadings }),
     item(t('ctx.outline.insertToc'), () => actions.insertToc(), { disabled: ctx.readOnly }),
@@ -160,6 +161,9 @@ export function buildTabMenu(ctx: TabMenuContext): MenuEntry[] {
     item(t('ctx.tab.saveAs'), () => actions.saveAs(tab.id), { shortcut: 'Ctrl+Shift+S' }),
     sep(),
     item(t('ctx.tab.newTab'), () => actions.newTab(), { shortcut: 'Ctrl+T' }),
-    item(t('ctx.tab.reopenClosed'), () => actions.reopenClosed(), { shortcut: 'Ctrl+Shift+T', disabled: !ctx.canReopenClosed })
+    item(t('ctx.tab.reopenClosed'), () => actions.reopenClosed(), {
+      shortcut: 'Ctrl+Shift+T',
+      disabled: !ctx.canReopenClosed
+    })
   ];
 }

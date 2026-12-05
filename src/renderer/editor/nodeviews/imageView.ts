@@ -28,12 +28,7 @@ export class ImageView implements NodeView {
   private errorLabel: HTMLElement;
   private editing = false;
 
-  constructor(
-    node: PMNode,
-    view: EditorView,
-    getPos: () => number | undefined,
-    getBaseFilePath?: () => string | null
-  ) {
+  constructor(node: PMNode, view: EditorView, getPos: () => number | undefined, getBaseFilePath?: () => string | null) {
     this.node = node;
     this.view = view;
     this.getPos = getPos;
@@ -233,9 +228,7 @@ export class ImageView implements NodeView {
       const alt = this.altInput.value;
       const src = this.srcInput.value.trim();
       if (alt !== this.node.attrs.alt || src !== this.node.attrs.src) {
-        this.view.dispatch(
-          this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, alt, src })
-        );
+        this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, alt, src }));
       }
       void this.resolveAndLoadImage(src);
     };
@@ -359,9 +352,7 @@ export class ImageView implements NodeView {
       const pos = this.getPos();
       if (typeof pos === 'number') {
         const afterPos = Math.min(pos + this.node.nodeSize, this.view.state.doc.content.size);
-        this.view.dispatch(
-          this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(afterPos)))
-        );
+        this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(afterPos))));
       }
       this.view.focus();
     }

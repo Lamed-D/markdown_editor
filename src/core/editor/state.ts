@@ -19,13 +19,7 @@ export interface PluginView {
 export interface EditorProps {
   decorations?: (state: EditorState) => DecorationSet | null | undefined;
   handleKeyDown?: (view: EditorView, event: KeyboardEvent) => boolean;
-  handleTextInput?: (
-    view: EditorView,
-    from: number,
-    to: number,
-    text: string,
-    deflt: () => Transaction
-  ) => boolean;
+  handleTextInput?: (view: EditorView, from: number, to: number, text: string, deflt: () => Transaction) => boolean;
   handleClick?: (view: EditorView, pos: number, event: MouseEvent) => boolean;
   handleClickOn?: (
     view: EditorView,
@@ -157,14 +151,7 @@ export class EditorState {
     }
 
     const nextStates = new Map<string, unknown>();
-    const nextState = new EditorState(
-      this.schema,
-      tr.doc,
-      tr.selection,
-      tr.storedMarks,
-      this.plugins,
-      nextStates
-    );
+    const nextState = new EditorState(this.schema, tr.doc, tr.selection, tr.storedMarks, this.plugins, nextStates);
 
     for (const plugin of this.plugins) {
       if (plugin.spec.state) {
@@ -185,14 +172,7 @@ export class EditorState {
     const plugins = config.plugins ?? [];
     const pluginStates = new Map<string, unknown>();
 
-    const state = new EditorState(
-      schema,
-      doc,
-      selection,
-      config.storedMarks ?? null,
-      plugins,
-      pluginStates
-    );
+    const state = new EditorState(schema, doc, selection, config.storedMarks ?? null, plugins, pluginStates);
 
     for (const plugin of plugins) {
       if (plugin.spec.state) {

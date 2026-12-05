@@ -9,7 +9,9 @@ import { MarkSpec, NodeSpec, Schema, tableNodes } from '../../core/editor';
 
 /** Image alignment values kept on the image's align attribute (anything else means the default). */
 export function normalizeImageAlign(value: unknown): 'left' | 'center' | 'right' | null {
-  const v = String(value ?? '').trim().toLowerCase();
+  const v = String(value ?? '')
+    .trim()
+    .toLowerCase();
   return v === 'left' || v === 'center' || v === 'right' ? v : null;
 }
 
@@ -573,22 +575,14 @@ const marks: Record<string, MarkSpec> = {
   },
 
   underline: {
-    parseDOM: [
-      { tag: 'u' },
-      { style: 'text-decoration=underline' }
-    ],
+    parseDOM: [{ tag: 'u' }, { style: 'text-decoration=underline' }],
     toDOM() {
       return ['u', 0];
     }
   },
 
   strike: {
-    parseDOM: [
-      { tag: 'del' },
-      { tag: 's' },
-      { tag: 'strike' },
-      { style: 'text-decoration=line-through' }
-    ],
+    parseDOM: [{ tag: 'del' }, { tag: 's' }, { tag: 'strike' }, { style: 'text-decoration=line-through' }],
     toDOM() {
       return ['del', 0];
     }

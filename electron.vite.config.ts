@@ -10,7 +10,8 @@ import type { Plugin } from 'vite';
  * depend on the jsDelivr CDN. This plugin serves the full packages under `vendor/` in dev
  * and copies them next to `index.html` on build so math works fully offline.
  */
-const APP_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version;
+const APP_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { version: string })
+  .version;
 
 const MATHJAX_SCOPE_DIR = resolve(__dirname, 'node_modules/@mathjax');
 

@@ -90,7 +90,8 @@ export const ko = {
   'settings.corruptDetail': '원래 파일은 다음 위치에 백업했습니다:\n{path}',
   'file.conflictTitle': '파일이 바뀌었습니다',
   'file.conflict': '"{name}" 파일이 다른 프로그램에서 변경되었습니다. 덮어쓸까요?',
-  'file.conflictDetail': '덮어쓰면 다른 프로그램에서 바꾼 내용이 사라집니다. 취소한 뒤 파일을 다시 불러오거나 다른 이름으로 저장할 수 있습니다.',
+  'file.conflictDetail':
+    '덮어쓰면 다른 프로그램에서 바꾼 내용이 사라집니다. 취소한 뒤 파일을 다시 불러오거나 다른 이름으로 저장할 수 있습니다.',
   'file.conflictOverwrite': '덮어쓰기',
   'file.saveFailedTitle': '저장 실패',
   'file.saveFailed': '파일을 저장하지 못했습니다: {path}',
@@ -201,11 +202,13 @@ export const en: Messages<typeof ko> = {
   'file.targetNotFound': 'The item could not be found.',
   'file.confirmWriteTitle': 'Confirm Save Location',
   'file.confirmWrite': 'Save to this location?\n{path}',
-  'file.confirmWriteDetail': 'This window has not opened or chosen this file before. Save only if this is the location you intended.',
+  'file.confirmWriteDetail':
+    'This window has not opened or chosen this file before. Save only if this is the location you intended.',
   'file.confirmWriteSave': 'Save',
   'file.confirmChangeTitle': 'Confirm Location',
   'file.confirmChange': 'Continue at this location?\n{path}',
-  'file.confirmChangeDetail': 'This location is outside the folders and files opened in this window. Continue only if it is the location you intended.',
+  'file.confirmChangeDetail':
+    'This location is outside the folders and files opened in this window. Continue only if it is the location you intended.',
   'file.confirmChangeContinue': 'Continue',
   'file.changeCancelled': 'The operation was cancelled.',
   'export.failedTitle': 'Export Failed',
@@ -218,7 +221,8 @@ export const en: Messages<typeof ko> = {
   'settings.corruptDetail': 'The original file was backed up to:\n{path}',
   'file.conflictTitle': 'File Changed',
   'file.conflict': '"{name}" was changed by another program. Overwrite it?',
-  'file.conflictDetail': 'Overwriting discards the changes made by the other program. You can cancel, then reload the file or save under another name.',
+  'file.conflictDetail':
+    'Overwriting discards the changes made by the other program. You can cancel, then reload the file or save under another name.',
   'file.conflictOverwrite': 'Overwrite',
   'file.saveFailedTitle': 'Save Failed',
   'file.saveFailed': 'Could not save the file: {path}',

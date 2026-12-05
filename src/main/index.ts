@@ -39,7 +39,13 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 import { DOCUMENT_EXTS } from '../shared/fileView';
-import { getHelpGuide, HELP_GUIDE_ORDER, helpGuideCommandId, isHelpGuideId, type HelpGuideId } from '../shared/helpGuides';
+import {
+  getHelpGuide,
+  HELP_GUIDE_ORDER,
+  helpGuideCommandId,
+  isHelpGuideId,
+  type HelpGuideId
+} from '../shared/helpGuides';
 import { getLocale, menuLabel, resolveLocale, setLocale, t, type Locale } from '../shared/i18n';
 import {
   DEFAULT_SETTINGS,
@@ -575,7 +581,11 @@ let shortcutCatalog: ShortcutEntry[] = [];
  */
 function resolveAcc(label: string, defaultAcc?: string): string | undefined {
   if (!defaultAccelerators.has(label)) defaultAccelerators.set(label, defaultAcc ?? '');
-  const acc = effectiveAccelerator(label, defaultAccelerators.get(label) ?? defaultAcc ?? '', cachedSettings.keyBinding);
+  const acc = effectiveAccelerator(
+    label,
+    defaultAccelerators.get(label) ?? defaultAcc ?? '',
+    cachedSettings.keyBinding
+  );
   return acc || undefined;
 }
 
@@ -654,10 +664,7 @@ function withAcc(
 }
 
 /** Registers the display text of a menu item whose label is a data-derived id. */
-function withDisplay(
-  item: Electron.MenuItemConstructorOptions,
-  display: string
-): Electron.MenuItemConstructorOptions {
+function withDisplay(item: Electron.MenuItemConstructorOptions, display: string): Electron.MenuItemConstructorOptions {
   menuDisplayOverrides.set(item, display);
   return item;
 }
@@ -687,7 +694,14 @@ async function scanDirectoryTree(dirPath: string, depth = 0, counter = { count: 
       // Folder times follow their newest document so time-sorted views surface active folders
       const newest = children.reduce((m, c) => Math.max(m, c.mtimeMs ?? 0), 0);
       const created = children.reduce((m, c) => Math.max(m, c.birthtimeMs ?? 0), 0);
-      nodes.push({ name: entry.name, path: fullPath, isDirectory: true, children, mtimeMs: newest, birthtimeMs: created });
+      nodes.push({
+        name: entry.name,
+        path: fullPath,
+        isDirectory: true,
+        children,
+        mtimeMs: newest,
+        birthtimeMs: created
+      });
     } else if (MARKDOWN_EXTS.has(extname(entry.name).toLowerCase())) {
       counter.count++;
       let times: { mtimeMs?: number; birthtimeMs?: number } = {};
@@ -724,7 +738,7 @@ async function collectMarkdownFiles(dirPath: string, out: string[], depth = 0): 
 }
 
 // ---------------------------------------------------------------------------
-// Text decoding 
+// Text decoding
 // ---------------------------------------------------------------------------
 
 async function readTextFile(filePath: string, encoding?: string | null): Promise<{ text: string; encoding: string }> {
@@ -794,7 +808,7 @@ async function changedOnDiskSince(filePath: string, known: DiskState): Promise<b
 }
 
 // ---------------------------------------------------------------------------
-// Recent files 
+// Recent files
 // ---------------------------------------------------------------------------
 
 let recentFiles: string[] = [];
@@ -892,7 +906,7 @@ async function openPathInWindow(
 }
 
 // ---------------------------------------------------------------------------
-// User themes 
+// User themes
 // ---------------------------------------------------------------------------
 
 let cachedUserThemes: string[] = [];
@@ -908,11 +922,7 @@ async function ensureThemesDir(): Promise<string> {
   try {
     await stat(readme);
   } catch {
-    await writeFile(
-      readme,
-      t('theme.readme').split('\n').join('\r\n'),
-      'utf8'
-    );
+    await writeFile(readme, t('theme.readme').split('\n').join('\r\n'), 'utf8');
   }
   return dir;
 }
@@ -962,7 +972,7 @@ async function openBundledDoc(relPath: string, title: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// External file change detection 
+// External file change detection
 // ---------------------------------------------------------------------------
 
 const fileWatchers = new Map<number, Map<string, FSWatcher>>();
@@ -1842,7 +1852,9 @@ async function openMarkdownDialog(
   return { filePath, content: text, encoding };
 }
 
-async function openFolderDialog(targetWin: BrowserWindow | null): Promise<{ rootPath: string; tree: FileTreeNode[] } | null> {
+async function openFolderDialog(
+  targetWin: BrowserWindow | null
+): Promise<{ rootPath: string; tree: FileTreeNode[] } | null> {
   if (!targetWin) return null;
   const result = await dialog.showOpenDialog(targetWin, {
     properties: ['openDirectory']
@@ -1856,7 +1868,7 @@ async function openFolderDialog(targetWin: BrowserWindow | null): Promise<{ root
 }
 
 // ---------------------------------------------------------------------------
-// Recent folders 
+// Recent folders
 // ---------------------------------------------------------------------------
 
 let recentFolders: string[] = [];
@@ -1902,8 +1914,7 @@ handleIpc('folders:openPath', async (evt, dirPath: string) => {
   // the folder of a file this window may write) becomes a recent, write-trusted folder.
   const known =
     !!win &&
-    (isKnownFolder(win, dirPath) ||
-      pathGrants.fileGrants(win.id).some((p) => dirname(p) === normalizeFsPath(dirPath)));
+    (isKnownFolder(win, dirPath) || pathGrants.fileGrants(win.id).some((p) => dirname(p) === normalizeFsPath(dirPath)));
   if (known) {
     grantFolder(win, dirPath);
     noteRecentFolder(dirPath);
@@ -1919,7 +1930,10 @@ function fallbackHtmlToMarkdown(html: string): string {
   const out = html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl, text) => `\n${'#'.repeat(Number(lvl))} ${text.replace(/<[^>]+>/g, '').trim()}\n\n`)
+    .replace(
+      /<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi,
+      (_m, lvl, text) => `\n${'#'.repeat(Number(lvl))} ${text.replace(/<[^>]+>/g, '').trim()}\n\n`
+    )
     .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
     .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
     .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
@@ -1966,11 +1980,9 @@ async function importDocumentWithPandoc(
   const ext = extname(filePath).toLowerCase();
 
   try {
-    const { stdout } = await execFileAsync(
-      getPandocCommand(),
-      [filePath, '-t', 'gfm', '--wrap=none', '-o', '-'],
-      { maxBuffer: 20 * 1024 * 1024 }
-    );
+    const { stdout } = await execFileAsync(getPandocCommand(), [filePath, '-t', 'gfm', '--wrap=none', '-o', '-'], {
+      maxBuffer: 20 * 1024 * 1024
+    });
     return { filePath: freeMarkdownPathFor(filePath), content: stdout };
   } catch (err) {
     if (ext === '.html' || ext === '.htm') {
@@ -2002,10 +2014,7 @@ handleIpc('file:open', async (evt) => {
 
 handleIpc(
   'file:save',
-  async (
-    evt,
-    payload: { content: string; filePath?: string | null; saveAs?: boolean; background?: boolean }
-  ) => {
+  async (evt, payload: { content: string; filePath?: string | null; saveAs?: boolean; background?: boolean }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     if (!win) return null;
     // Autosave passes `background`: it never opens a dialog, it just skips this round
@@ -2181,10 +2190,7 @@ handleIpc(
 
 handleIpc(
   'image:copyToFolder',
-  async (
-    evt,
-    payload: { src?: string; dataUrl?: string; fileName?: string; targetFolder?: string }
-  ) => {
+  async (evt, payload: { src?: string; dataUrl?: string; fileName?: string; targetFolder?: string }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
     const baseDir = activeFile ? dirname(activeFile) : app.getPath('pictures');
@@ -2229,73 +2235,72 @@ handleIpc(
       return null;
     }
 
-    const rel = activeFile && cachedSettings.imageUseRelativePath
-      ? relative(baseDir, destPath).replace(/\\/g, '/')
-      : destPath;
+    const rel =
+      activeFile && cachedSettings.imageUseRelativePath ? relative(baseDir, destPath).replace(/\\/g, '/') : destPath;
     return { src: rel, absPath: destPath };
   }
 );
 
-handleIpc(
-  'image:upload',
-  async (evt, payload: { src?: string; dataUrl?: string; fileName?: string }) => {
-    const cmdTemplate = cachedSettings.imageUploadCommand.trim();
-    if (!cmdTemplate) {
-      return { error: t('image.uploaderNotSet') };
-    }
-    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
-    const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
-    const baseDir = activeFile ? dirname(activeFile) : process.cwd();
+handleIpc('image:upload', async (evt, payload: { src?: string; dataUrl?: string; fileName?: string }) => {
+  const cmdTemplate = cachedSettings.imageUploadCommand.trim();
+  if (!cmdTemplate) {
+    return { error: t('image.uploaderNotSet') };
+  }
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
+  const baseDir = activeFile ? dirname(activeFile) : process.cwd();
 
-    let targetFile = '';
-    let tempCreated = false;
-    try {
-      if (payload.dataUrl) {
-        const m = /^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/.exec(payload.dataUrl);
-        if (!m) return { error: t('image.invalidData') };
-        const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-z0-9]/gi, '');
-        targetFile = join(tmpdir(), `md-upload-${Date.now()}.${ext || 'png'}`);
-        await writeFile(targetFile, Buffer.from(m[2], 'base64'));
+  let targetFile = '';
+  let tempCreated = false;
+  try {
+    if (payload.dataUrl) {
+      const m = /^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/.exec(payload.dataUrl);
+      if (!m) return { error: t('image.invalidData') };
+      const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-z0-9]/gi, '');
+      targetFile = join(tmpdir(), `md-upload-${Date.now()}.${ext || 'png'}`);
+      await writeFile(targetFile, Buffer.from(m[2], 'base64'));
+      tempCreated = true;
+    } else if (payload.src) {
+      if (/^https?:/i.test(payload.src)) return { url: payload.src };
+      targetFile = isAbsolute(payload.src) ? payload.src : resolve(baseDir, payload.src);
+      // Only images leave the machine, whatever path the page asked for
+      const ext = extname(targetFile).toLowerCase();
+      if (!LOCAL_IMAGE_MIME[ext]) return { error: t('image.invalidData') };
+      // The path is quoted into a shell command. A name that could break out of the quotes
+      // (or expand a variable) is uploaded from a plainly named temporary copy instead.
+      if (/["`$%\r\n]/.test(targetFile) || (process.platform !== 'win32' && targetFile.includes('\\'))) {
+        const safeCopy = join(tmpdir(), `md-upload-${Date.now()}${ext}`);
+        await copyFile(targetFile, safeCopy);
+        targetFile = safeCopy;
         tempCreated = true;
-      } else if (payload.src) {
-        if (/^https?:/i.test(payload.src)) return { url: payload.src };
-        targetFile = isAbsolute(payload.src) ? payload.src : resolve(baseDir, payload.src);
-        // Only images leave the machine, whatever path the page asked for
-        const ext = extname(targetFile).toLowerCase();
-        if (!LOCAL_IMAGE_MIME[ext]) return { error: t('image.invalidData') };
-        // The path is quoted into a shell command. A name that could break out of the quotes
-        // (or expand a variable) is uploaded from a plainly named temporary copy instead.
-        if (/["`$%\r\n]/.test(targetFile) || (process.platform !== 'win32' && targetFile.includes('\\'))) {
-          const safeCopy = join(tmpdir(), `md-upload-${Date.now()}${ext}`);
-          await copyFile(targetFile, safeCopy);
-          targetFile = safeCopy;
-          tempCreated = true;
-        }
-      } else {
-        return { error: t('image.nothingToUpload') };
       }
+    } else {
+      return { error: t('image.nothingToUpload') };
+    }
 
-      const fullCmd = cmdTemplate.includes('{path}')
-        ? cmdTemplate.replace(/\{path\}/g, `"${targetFile}"`)
-        : `${cmdTemplate} "${targetFile}"`;
-      const { stdout, stderr } = await execAsync(fullCmd, { timeout: 30000 });
-      const urlMatch = /(https?:\/\/[^\s"'<>]+)/i.exec(`${stdout}\n${stderr}`);
-      if (urlMatch) {
-        return { url: urlMatch[1] };
-      }
-      return { error: t('image.noUrlInOutput', { output: stdout.trim() || stderr.trim() }) };
-    } catch (err) {
-      return { error: t('image.uploadFailed', { error: err instanceof Error ? err.message : String(err) }) };
-    } finally {
-      if (tempCreated && targetFile) {
-        await unlink(targetFile).catch(() => {});
-      }
+    const fullCmd = cmdTemplate.includes('{path}')
+      ? cmdTemplate.replace(/\{path\}/g, `"${targetFile}"`)
+      : `${cmdTemplate} "${targetFile}"`;
+    const { stdout, stderr } = await execAsync(fullCmd, { timeout: 30000 });
+    const urlMatch = /(https?:\/\/[^\s"'<>]+)/i.exec(`${stdout}\n${stderr}`);
+    if (urlMatch) {
+      return { url: urlMatch[1] };
+    }
+    return { error: t('image.noUrlInOutput', { output: stdout.trim() || stderr.trim() }) };
+  } catch (err) {
+    return { error: t('image.uploadFailed', { error: err instanceof Error ? err.message : String(err) }) };
+  } finally {
+    if (tempCreated && targetFile) {
+      await unlink(targetFile).catch(() => {});
     }
   }
-);
+});
 
 /** Absolute file path of an image `src` as written in the document (relative to the active file). */
-function resolveDocImagePath(evt: Electron.IpcMainInvokeEvent, rawSrc: string): { absPath: string; baseDir: string; activeFile: string | null } {
+function resolveDocImagePath(
+  evt: Electron.IpcMainInvokeEvent,
+  rawSrc: string
+): { absPath: string; baseDir: string; activeFile: string | null } {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const activeFile = win ? (windowActivePaths.get(win.id) ?? null) : null;
   const baseDir = activeFile ? dirname(activeFile) : process.cwd();
@@ -2332,7 +2337,11 @@ handleIpc('image:moveTo', async (evt, rawSrc: string) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
   const { absPath, baseDir, activeFile } = resolveDocImagePath(evt, rawSrc);
   if (!existsSync(absPath)) return { error: t('image.notFound', { path: absPath }) };
-  const opts: Electron.SaveDialogOptions = { title: t('image.moveTitle'), defaultPath: absPath, filters: imageFilters() };
+  const opts: Electron.SaveDialogOptions = {
+    title: t('image.moveTitle'),
+    defaultPath: absPath,
+    filters: imageFilters()
+  };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
   let target = res.filePath;
@@ -2427,7 +2436,9 @@ handleIpc('graphic:copyImage', async (_evt, payload: GraphicPayload) => {
   try {
     const img = await renderSvgToImage(payload);
     if (img.isEmpty()) return { error: t('image.renderFailed') };
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
+    await clipboard.write([
+      new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })
+    ]);
     return { ok: true };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -2570,7 +2581,11 @@ handleIpc('file:stat', async (_evt, filePath: string) => {
 
 handleIpc('files:watch', async (evt, paths: string[]) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
-  if (win && Array.isArray(paths)) setWatchedFiles(win, paths.filter((p) => typeof p === 'string'));
+  if (win && Array.isArray(paths))
+    setWatchedFiles(
+      win,
+      paths.filter((p) => typeof p === 'string')
+    );
 });
 
 handleIpc('folder:watch', async (evt, rootPath: string | null) => {
@@ -3002,57 +3017,54 @@ handleIpc('pandoc:check', async () => {
   }
 });
 
-handleIpc(
-  'export:pandoc',
-  async (evt, payload: { title: string; markdown: string; format: PandocExportFormat }) => {
-    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
-    if (!win) return null;
-    const spec = PANDOC_FORMATS[payload.format];
-    if (!spec) return { error: t('pandoc.unsupportedFormat', { format: String(payload.format) }) };
-    const formatLabel = t(`exportFormat.${payload.format}` as const);
+handleIpc('export:pandoc', async (evt, payload: { title: string; markdown: string; format: PandocExportFormat }) => {
+  const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+  if (!win) return null;
+  const spec = PANDOC_FORMATS[payload.format];
+  if (!spec) return { error: t('pandoc.unsupportedFormat', { format: String(payload.format) }) };
+  const formatLabel = t(`exportFormat.${payload.format}` as const);
 
-    const saveRes = await dialog.showSaveDialog(win, {
-      defaultPath: `${payload.title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.${spec.ext}`,
-      filters: [{ name: formatLabel, extensions: [spec.ext] }]
+  const saveRes = await dialog.showSaveDialog(win, {
+    defaultPath: `${payload.title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.${spec.ext}`,
+    filters: [{ name: formatLabel, extensions: [spec.ext] }]
+  });
+  if (saveRes.canceled || !saveRes.filePath) return null;
+
+  const activeFile = windowActivePaths.get(win.id) ?? null;
+  const resourceDir = activeFile ? dirname(activeFile) : process.cwd();
+  const tempMd = join(tmpdir(), `md-export-${Date.now()}.md`);
+  try {
+    await writeFile(tempMd, payload.markdown, 'utf8');
+    await execFileAsync(
+      getPandocCommand(),
+      [
+        tempMd,
+        '-f',
+        'gfm+tex_math_dollars+yaml_metadata_block',
+        '-t',
+        spec.target,
+        '--standalone',
+        `--resource-path=${resourceDir}`,
+        '-o',
+        saveRes.filePath
+      ],
+      { maxBuffer: 20 * 1024 * 1024 }
+    );
+    return { filePath: saveRes.filePath };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: t('pandoc.exportFailedTitle'),
+      message: t('pandoc.exportRequired', { format: formatLabel }),
+      detail: t('pandoc.installHint', { error: msg }),
+      buttons: [t('dialog.ok')]
     });
-    if (saveRes.canceled || !saveRes.filePath) return null;
-
-    const activeFile = windowActivePaths.get(win.id) ?? null;
-    const resourceDir = activeFile ? dirname(activeFile) : process.cwd();
-    const tempMd = join(tmpdir(), `md-export-${Date.now()}.md`);
-    try {
-      await writeFile(tempMd, payload.markdown, 'utf8');
-      await execFileAsync(
-        getPandocCommand(),
-        [
-          tempMd,
-          '-f',
-          'gfm+tex_math_dollars+yaml_metadata_block',
-          '-t',
-          spec.target,
-          '--standalone',
-          `--resource-path=${resourceDir}`,
-          '-o',
-          saveRes.filePath
-        ],
-        { maxBuffer: 20 * 1024 * 1024 }
-      );
-      return { filePath: saveRes.filePath };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await dialog.showMessageBox(win, {
-        type: 'warning',
-        title: t('pandoc.exportFailedTitle'),
-        message: t('pandoc.exportRequired', { format: formatLabel }),
-        detail: t('pandoc.installHint', { error: msg }),
-        buttons: [t('dialog.ok')]
-      });
-      return { error: msg };
-    } finally {
-      await unlink(tempMd).catch(() => {});
-    }
+    return { error: msg };
+  } finally {
+    await unlink(tempMd).catch(() => {});
   }
-);
+});
 
 handleIpc('import:pandoc', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();

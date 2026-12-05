@@ -112,7 +112,12 @@ function spellingGroup(ctx: EditorMenuContext): MenuEntry[] {
   const out: MenuEntry[] = dictionarySuggestions.length
     ? dictionarySuggestions.slice(0, 6).map((w) => item(w, () => ctx.actions.replaceMisspelling(w)))
     : [item(t('ctx.spell.noSuggestions'), () => undefined, { disabled: true })];
-  out.push(item(t('ctx.spell.addToDictionary', { word: truncate(misspelledWord, 20) }), () => ctx.actions.addWord(misspelledWord)), sep());
+  out.push(
+    item(t('ctx.spell.addToDictionary', { word: truncate(misspelledWord, 20) }), () =>
+      ctx.actions.addWord(misspelledWord)
+    ),
+    sep()
+  );
   return out;
 }
 
@@ -120,7 +125,10 @@ function linkGroup(ctx: EditorMenuContext): MenuEntry[] {
   const href = ctx.info.linkHref || ctx.payload.linkURL;
   if (!href || ctx.info.image) return [];
   return [
-    item(t('ctx.link.open'), () => ctx.actions.openLink(href), { shortcut: t('ctx.link.ctrlClick'), disabled: !isWebUrl(href) && !href.startsWith('#') }),
+    item(t('ctx.link.open'), () => ctx.actions.openLink(href), {
+      shortcut: t('ctx.link.ctrlClick'),
+      disabled: !isWebUrl(href) && !href.startsWith('#')
+    }),
     item(t('ctx.link.copyAddress'), () => ctx.actions.copyText(href)),
     sep()
   ];
@@ -138,7 +146,9 @@ function imageGroup(ctx: EditorMenuContext): MenuEntry[] {
     item(t('ctx.image.copyPath'), () => actions.copyText(displayImagePath(img.src))),
     item(t('ctx.image.saveAs'), () => actions.saveImageAs(img.src)),
     sep(),
-    item(t('ctx.image.copyToFolder'), () => actions.copyImageToFolder(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
+    item(t('ctx.image.copyToFolder'), () => actions.copyImageToFolder(img.pos, img.src), {
+      disabled: ro || isWebUrl(img.src)
+    }),
     item(t('ctx.image.move'), () => actions.moveImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
     item(t('ctx.image.upload'), () => actions.uploadImage(img.pos, img.src), { disabled: ro || isWebUrl(img.src) }),
     sep(),
@@ -193,10 +203,17 @@ function copyPasteAsMenu(ctx: EditorMenuContext): MenuEntry {
     item(t('ctx.copyAs.word'), () => actions.action('copyToWord'))
   ];
   if (info.inMath) {
-    entries.push(sep(), item(t('ctx.copyAs.mathml'), () => actions.action('copyMathML')), item(t('ctx.copyAs.tex'), () => actions.action('copyTeX')));
+    entries.push(
+      sep(),
+      item(t('ctx.copyAs.mathml'), () => actions.action('copyMathML')),
+      item(t('ctx.copyAs.tex'), () => actions.action('copyTeX'))
+    );
   }
   if (ctx.graphic) {
-    entries.push(sep(), item(t('ctx.copyAs.image'), () => actions.copyGraphic()));
+    entries.push(
+      sep(),
+      item(t('ctx.copyAs.image'), () => actions.copyGraphic())
+    );
   }
   entries.push(
     sep(),
@@ -260,8 +277,12 @@ function paragraphMenu(ctx: EditorMenuContext): MenuEntry {
         checked: info.blockType === 'paragraph'
       }),
       sep(),
-      item(t('ctx.para.increaseHeading'), () => actions.format('heading:increase'), { shortcut: shortcut('제목 수준 올리기') }),
-      item(t('ctx.para.decreaseHeading'), () => actions.format('heading:decrease'), { shortcut: shortcut('제목 수준 낮추기') })
+      item(t('ctx.para.increaseHeading'), () => actions.format('heading:increase'), {
+        shortcut: shortcut('제목 수준 올리기')
+      }),
+      item(t('ctx.para.decreaseHeading'), () => actions.format('heading:decrease'), {
+        shortcut: shortcut('제목 수준 낮추기')
+      })
     ],
     { disabled: info.readOnly || info.inCodeBlock || info.inTable }
   );
@@ -324,7 +345,9 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
   if (info.inCodeBlock) {
     entries.push(
       sep(),
-      item(t('ctx.code.copyContent'), () => actions.action('copyCodeContent'), { shortcut: shortcut('코드 내용 복사') }),
+      item(t('ctx.code.copyContent'), () => actions.action('copyCodeContent'), {
+        shortcut: shortcut('코드 내용 복사')
+      }),
       item(t('ctx.code.indentSelection'), () => actions.action('codeIndent', 'selection'), { disabled: ro }),
       item(t('ctx.code.indentAll'), () => actions.action('codeIndent', 'all'), { disabled: ro })
     );
@@ -334,43 +357,84 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
     const inline = info.inCodeBlock
       ? []
       : [
-          { icon: 'bold' as const, label: t('ctx.fmt.bold'), shortcut: shortcut('굵게'), active: has('strong'), run: () => actions.format('strong') },
-          { icon: 'italic' as const, label: t('ctx.fmt.italic'), shortcut: shortcut('기울임'), active: has('em'), run: () => actions.format('em') },
-          { icon: 'code' as const, label: t('ctx.fmt.inlineCode'), shortcut: shortcut('코드'), active: has('code'), run: () => actions.format('code') },
-          { icon: 'link' as const, label: t('ctx.fmt.hyperlink'), shortcut: shortcut('하이퍼링크'), active: has('link'), run: () => actions.format('link') }
-        ];
-    const blocks = info.inCodeBlock || info.inTable
-      ? []
-      : [
-          { icon: 'quote' as const, label: t('ctx.fmt.blockquote'), shortcut: shortcut('인용'), active: info.inQuote, run: () => actions.format('blockquote') },
           {
-            icon: 'orderedList' as const,
-            label: t('ctx.fmt.orderedList'),
-            shortcut: shortcut('순서 있는 목록'),
-            active: info.listType === 'ordered_list',
-            run: () => actions.format('ordered_list')
+            icon: 'bold' as const,
+            label: t('ctx.fmt.bold'),
+            shortcut: shortcut('굵게'),
+            active: has('strong'),
+            run: () => actions.format('strong')
           },
           {
-            icon: 'bulletList' as const,
-            label: t('ctx.fmt.bulletList'),
-            shortcut: shortcut('순서 없는 목록'),
-            active: info.listType === 'bullet_list',
-            run: () => actions.format('bullet_list')
+            icon: 'italic' as const,
+            label: t('ctx.fmt.italic'),
+            shortcut: shortcut('기울임'),
+            active: has('em'),
+            run: () => actions.format('em')
           },
           {
-            icon: 'taskList' as const,
-            label: t('ctx.fmt.taskList'),
-            shortcut: shortcut('작업 목록'),
-            active: info.listType === 'task_list',
-            run: () => actions.format('task_list')
+            icon: 'code' as const,
+            label: t('ctx.fmt.inlineCode'),
+            shortcut: shortcut('코드'),
+            active: has('code'),
+            run: () => actions.format('code')
+          },
+          {
+            icon: 'link' as const,
+            label: t('ctx.fmt.hyperlink'),
+            shortcut: shortcut('하이퍼링크'),
+            active: has('link'),
+            run: () => actions.format('link')
           }
         ];
+    const blocks =
+      info.inCodeBlock || info.inTable
+        ? []
+        : [
+            {
+              icon: 'quote' as const,
+              label: t('ctx.fmt.blockquote'),
+              shortcut: shortcut('인용'),
+              active: info.inQuote,
+              run: () => actions.format('blockquote')
+            },
+            {
+              icon: 'orderedList' as const,
+              label: t('ctx.fmt.orderedList'),
+              shortcut: shortcut('순서 있는 목록'),
+              active: info.listType === 'ordered_list',
+              run: () => actions.format('ordered_list')
+            },
+            {
+              icon: 'bulletList' as const,
+              label: t('ctx.fmt.bulletList'),
+              shortcut: shortcut('순서 없는 목록'),
+              active: info.listType === 'bullet_list',
+              run: () => actions.format('bullet_list')
+            },
+            {
+              icon: 'taskList' as const,
+              label: t('ctx.fmt.taskList'),
+              shortcut: shortcut('작업 목록'),
+              active: info.listType === 'task_list',
+              run: () => actions.format('task_list')
+            }
+          ];
     entries.push(sep(), icons([...inline, ...blocks], 4));
     if (info.inList) {
       entries.push(
         icons([
-          { icon: 'outdent', label: t('ctx.outdent'), shortcut: shortcut('내어쓰기') ?? 'Shift+Tab', run: () => actions.action('listIndent', -1) },
-          { icon: 'indent', label: t('ctx.indent'), shortcut: shortcut('들여쓰기') ?? 'Tab', run: () => actions.action('listIndent', 1) }
+          {
+            icon: 'outdent',
+            label: t('ctx.outdent'),
+            shortcut: shortcut('내어쓰기') ?? 'Shift+Tab',
+            run: () => actions.action('listIndent', -1)
+          },
+          {
+            icon: 'indent',
+            label: t('ctx.indent'),
+            shortcut: shortcut('들여쓰기') ?? 'Tab',
+            run: () => actions.action('listIndent', 1)
+          }
         ])
       );
     }
@@ -399,12 +463,18 @@ export function buildEditorMenu(ctx: EditorMenuContext): MenuEntry[] {
 
   if (info.outerBlock && !ro) {
     const block = info.outerBlock;
-    entries.push(sep(), item(t('ctx.deleteBlock', { block: block.label }), () => actions.deleteBlock(block.pos), { danger: true }));
+    entries.push(
+      sep(),
+      item(t('ctx.deleteBlock', { block: block.label }), () => actions.deleteBlock(block.pos), { danger: true })
+    );
   }
 
   const selected = ctx.payload.selectionText.trim();
   if (selected) {
-    entries.push(sep(), item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected)));
+    entries.push(
+      sep(),
+      item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected))
+    );
   }
   if (ctx.view) {
     entries.push(sep(), submenu(t('ctx.view.menu'), buildViewMenu(ctx.view.state, ctx.view.actions, ctx.shortcut)));
@@ -434,16 +504,41 @@ export function buildSourceMenu(ctx: SourceMenuContext): MenuEntry[] {
       ...(dictionarySuggestions.length
         ? dictionarySuggestions.slice(0, 6).map((w) => item(w, () => actions.replaceMisspelling(w)))
         : [item(t('ctx.spell.noSuggestions'), () => undefined, { disabled: true })]),
-      item(t('ctx.spell.addToDictionary', { word: truncate(misspelledWord, 20) }), () => actions.addWord(misspelledWord)),
+      item(t('ctx.spell.addToDictionary', { word: truncate(misspelledWord, 20) }), () =>
+        actions.addWord(misspelledWord)
+      ),
       sep()
     );
   }
   entries.push(
     icons([
-      { icon: 'cut', label: t('ctx.cut'), shortcut: 'Ctrl+X', disabled: !ctx.hasSelection || ctx.readOnly, run: () => actions.native('cut') },
-      { icon: 'copy', label: t('ctx.copy'), shortcut: 'Ctrl+C', disabled: !ctx.hasSelection, run: () => actions.native('copy') },
-      { icon: 'paste', label: t('ctx.paste'), shortcut: 'Ctrl+V', disabled: ctx.readOnly, run: () => actions.native('paste') },
-      { icon: 'trash', label: t('ctx.deleteSelection'), disabled: !ctx.hasSelection || ctx.readOnly, run: () => actions.native('delete') }
+      {
+        icon: 'cut',
+        label: t('ctx.cut'),
+        shortcut: 'Ctrl+X',
+        disabled: !ctx.hasSelection || ctx.readOnly,
+        run: () => actions.native('cut')
+      },
+      {
+        icon: 'copy',
+        label: t('ctx.copy'),
+        shortcut: 'Ctrl+C',
+        disabled: !ctx.hasSelection,
+        run: () => actions.native('copy')
+      },
+      {
+        icon: 'paste',
+        label: t('ctx.paste'),
+        shortcut: 'Ctrl+V',
+        disabled: ctx.readOnly,
+        run: () => actions.native('paste')
+      },
+      {
+        icon: 'trash',
+        label: t('ctx.deleteSelection'),
+        disabled: !ctx.hasSelection || ctx.readOnly,
+        run: () => actions.native('delete')
+      }
     ]),
     ...(ctx.plainInput
       ? []
@@ -455,8 +550,16 @@ export function buildSourceMenu(ctx: SourceMenuContext): MenuEntry[] {
         ]),
     item(t('ctx.selectAll'), () => actions.native('selectAll'), { shortcut: 'Ctrl+A' })
   );
-  if (!ctx.plainInput) entries.push(sep(), item(t('ctx.exitSource'), () => actions.exitSource(), { shortcut: 'Ctrl+/' }));
+  if (!ctx.plainInput)
+    entries.push(
+      sep(),
+      item(t('ctx.exitSource'), () => actions.exitSource(), { shortcut: 'Ctrl+/' })
+    );
   const selected = ctx.payload.selectionText.trim();
-  if (selected) entries.push(sep(), item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected)));
+  if (selected)
+    entries.push(
+      sep(),
+      item(t('ctx.searchWeb', { text: truncate(selected, 18) }), () => actions.searchWeb(selected))
+    );
   return entries;
 }

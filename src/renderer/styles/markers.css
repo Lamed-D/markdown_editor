@@ -2,7 +2,8 @@
   --pm-md-char-color: #9ca3af;
   --pm-meta-content-color: #4f7086;
   --pm-focus-hint-color: #cbd5e1;
-  --pm-monospace: Consolas, "Cascadia Mono", "Liberation Mono", Menlo, "D2Coding", "NanumGothicCoding", "Malgun Gothic", monospace;
+  --pm-monospace:
+    Consolas, 'Cascadia Mono', 'Liberation Mono', Menlo, 'D2Coding', 'NanumGothicCoding', 'Malgun Gothic', monospace;
 }
 
 /* inline syntax markers (revealed dynamically by markerRevealPlugin) */
@@ -34,7 +35,7 @@
 }
 
 .pm-heading.pm-md-focus::before {
-  content: "h" attr(data-level);
+  content: 'h' attr(data-level);
   position: absolute;
   left: -2.2rem;
   top: 0.25em;
@@ -455,14 +456,14 @@
 }
 
 /* Fallback for MathJax SVG table rules / frames when its stylesheet is unavailable */
-mjx-container[jax="SVG"] g[data-mml-node="mtable"] > line[data-line],
-mjx-container[jax="SVG"] svg[data-table] > g > line[data-line] {
+mjx-container[jax='SVG'] g[data-mml-node='mtable'] > line[data-line],
+mjx-container[jax='SVG'] svg[data-table] > g > line[data-line] {
   stroke-width: 70px;
   fill: none;
 }
 
-mjx-container[jax="SVG"] g[data-mml-node="mtable"] > rect[data-frame],
-mjx-container[jax="SVG"] svg[data-table] > g > rect[data-frame] {
+mjx-container[jax='SVG'] g[data-mml-node='mtable'] > rect[data-frame],
+mjx-container[jax='SVG'] svg[data-table] > g > rect[data-frame] {
   stroke-width: 70px;
   fill: none;
 }

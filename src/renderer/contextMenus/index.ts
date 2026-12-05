@@ -126,7 +126,10 @@ export function installContextMenus(host: ContextMenuHost): void {
         saveGraphic: async () => {
           if (!graphic) return;
           const name = graphic.kind === 'diagram' ? 'diagram.png' : 'math.png';
-          reportError(t('ctx.notify.saveAs'), await api()?.saveGraphicAs({ ...toStandaloneSvg(graphic.svg), defaultName: name }));
+          reportError(
+            t('ctx.notify.saveAs'),
+            await api()?.saveGraphicAs({ ...toStandaloneSvg(graphic.svg), defaultName: name })
+          );
         },
         native: (cmd) => void api()?.nativeEdit(cmd),
         format: host.dispatchFormat,
@@ -199,14 +202,24 @@ export function installContextMenus(host: ContextMenuHost): void {
         openInNewWindow: (p) => void api()?.openFileInNewWindow(p),
         newFile: (dir) => void host.newFileIn(dir),
         newFolder: async (dir) => {
-          const name = await promptName(t('ctx.notify.newFolder'), t('ctx.notify.folderName'), t('ctx.notify.newFolderDefault'), t('ctx.notify.create'));
+          const name = await promptName(
+            t('ctx.notify.newFolder'),
+            t('ctx.notify.folderName'),
+            t('ctx.notify.newFolderDefault'),
+            t('ctx.notify.create')
+          );
           if (!name) return;
           const res = await api()?.createFolder(dir, name);
           if (res?.error) host.notify(t('ctx.notify.newFolder'), res.error);
           await host.refreshFolder();
         },
         rename: async (p) => {
-          const name = await promptName(t('ctx.notify.rename'), t('ctx.notify.newName'), baseName(p), t('ctx.notify.renameOk'));
+          const name = await promptName(
+            t('ctx.notify.rename'),
+            t('ctx.notify.newName'),
+            baseName(p),
+            t('ctx.notify.renameOk')
+          );
           if (!name || name === baseName(p)) return;
           const res = await api()?.renamePath(p, name);
           if (!res || res.error || !res.filePath) {
@@ -341,7 +354,11 @@ export function installContextMenus(host: ContextMenuHost): void {
     if (target.closest('#sidebar-pane-files')) {
       const row = target.closest<HTMLElement>('[data-path]');
       if (row?.dataset.path) {
-        return sidebarMenu(row.dataset.kind === 'dir' ? { kind: 'dir', path: row.dataset.path } : { kind: 'file', path: row.dataset.path });
+        return sidebarMenu(
+          row.dataset.kind === 'dir'
+            ? { kind: 'dir', path: row.dataset.path }
+            : { kind: 'file', path: row.dataset.path }
+        );
       }
       return sidebarMenu({ kind: 'blank' });
     }

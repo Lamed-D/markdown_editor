@@ -62,7 +62,10 @@ describe('settings helpers (line endings, recent files, themes)', () => {
     list = pushRecentPath(list, 'C:\\docs\\b.md');
     list = pushRecentPath(list, 'c:/DOCS/A.md');
     expect(list).toEqual(['c:/DOCS/A.md', 'C:\\docs\\b.md']);
-    const many = Array.from({ length: 30 }, (_, i) => `f${i}.md`).reduce<string[]>((acc, p) => pushRecentPath(acc, p), []);
+    const many = Array.from({ length: 30 }, (_, i) => `f${i}.md`).reduce<string[]>(
+      (acc, p) => pushRecentPath(acc, p),
+      []
+    );
     expect(many).toHaveLength(20);
     expect(many[0]).toBe('f29.md');
   });
@@ -184,7 +187,9 @@ describe('Paragraph / Format menu actions', () => {
   it('wraps the selection in a code fence without a default language', () => {
     const editor = makeEditor('const a = 1;');
     editor.view.dispatch(
-      editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, 1, editor.view.state.doc.content.size - 1))
+      editor.view.state.tr.setSelection(
+        TextSelection.create(editor.view.state.doc, 1, editor.view.state.doc.content.size - 1)
+      )
     );
     editor.applyFormatCommand('code_block');
     expect(editor.getMarkdown().trim()).toBe('```\nconst a = 1;\n```');
@@ -202,7 +207,9 @@ describe('Paragraph / Format menu actions', () => {
   it('returns selection as markdown and plain text', () => {
     const editor = makeEditor('일반 **굵게** 끝');
     editor.view.dispatch(
-      editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, 1, editor.view.state.doc.content.size - 1))
+      editor.view.state.tr.setSelection(
+        TextSelection.create(editor.view.state.doc, 1, editor.view.state.doc.content.size - 1)
+      )
     );
     expect(editor.getSelectionMarkdown()).toBe('일반 **굵게** 끝');
     expect(editor.getSelectionText()).toBe('일반 굵게 끝');
@@ -258,8 +265,22 @@ describe('sidebar sort (⋮ → 정렬)', () => {
   });
 
   it('reverses the order and can mix folders with files', () => {
-    expect(sortFileTree(tree, 'natural', { reverse: true }).map((n) => n.name)).toEqual(['sub', 'b10.md', 'b2.md', 'A.md']);
-    expect(sortFileTree(tree, 'modified', { groupFolders: false }).map((n) => n.name)).toEqual(['b10.md', 'A.md', 'b2.md', 'sub']);
-    expect(flattenMarkdownFiles(tree, '/r', 'modified', { reverse: true }).map((i) => i.name)).toEqual(['b2.md', 'A.md', 'b10.md']);
+    expect(sortFileTree(tree, 'natural', { reverse: true }).map((n) => n.name)).toEqual([
+      'sub',
+      'b10.md',
+      'b2.md',
+      'A.md'
+    ]);
+    expect(sortFileTree(tree, 'modified', { groupFolders: false }).map((n) => n.name)).toEqual([
+      'b10.md',
+      'A.md',
+      'b2.md',
+      'sub'
+    ]);
+    expect(flattenMarkdownFiles(tree, '/r', 'modified', { reverse: true }).map((i) => i.name)).toEqual([
+      'b2.md',
+      'A.md',
+      'b10.md'
+    ]);
   });
 });

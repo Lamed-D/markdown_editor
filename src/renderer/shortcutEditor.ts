@@ -151,7 +151,9 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       const acc = acceleratorFromEvent(ev);
       if (!acc) {
         // Only modifiers so far: show live preview
-        const mods = [ev.ctrlKey && 'Ctrl', ev.altKey && 'Alt', ev.shiftKey && 'Shift', ev.metaKey && 'Super'].filter(Boolean);
+        const mods = [ev.ctrlKey && 'Ctrl', ev.altKey && 'Alt', ev.shiftKey && 'Shift', ev.metaKey && 'Super'].filter(
+          Boolean
+        );
         keyBtn.textContent = mods.length ? `${mods.join('+')}+…` : t('kb.pressKey');
         return;
       }
@@ -293,7 +295,9 @@ export function createShortcutController(api: ShortcutApi | undefined): Shortcut
       const parsed = JSON.parse(jsonEl.value || '{}') as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         draft = Object.fromEntries(
-          Object.entries(parsed as Record<string, unknown>).filter((kv): kv is [string, string] => typeof kv[1] === 'string')
+          Object.entries(parsed as Record<string, unknown>).filter(
+            (kv): kv is [string, string] => typeof kv[1] === 'string'
+          )
         );
         render();
       }

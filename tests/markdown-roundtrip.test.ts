@@ -29,16 +29,7 @@ describe('Markdown parse & serialize round-trip', () => {
   });
 
   it('round-trips bullet, ordered, and task lists', () => {
-    const md = [
-      '- 항목 1',
-      '- 항목 2',
-      '',
-      '1. 첫째',
-      '2. 둘째',
-      '',
-      '- [x] 완료됨',
-      '- [ ] 미완료'
-    ].join('\n');
+    const md = ['- 항목 1', '- 항목 2', '', '1. 첫째', '2. 둘째', '', '- [x] 완료됨', '- [ ] 미완료'].join('\n');
 
     const doc = parseMarkdown(md);
     expect(doc.child(0).type.name).toBe('bullet_list');

@@ -73,9 +73,7 @@ export function createImeGuardPlugin(): Plugin<ImeGuardState> {
           }
           queueMicrotask(() => {
             if (!activeView || activeView.isDestroyed) return;
-            activeView.dispatch(
-              activeView.state.tr.setMeta(IME_COMMIT_META, true).setMeta('addToHistory', false)
-            );
+            activeView.dispatch(activeView.state.tr.setMeta(IME_COMMIT_META, true).setMeta('addToHistory', false));
           });
           return false;
         }

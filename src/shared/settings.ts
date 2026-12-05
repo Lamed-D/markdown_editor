@@ -134,13 +134,7 @@ export function applyLineEnding(text: string, ending: LineEnding): string {
 }
 
 export function normalizeThemeId(value: unknown): ThemeId {
-  if (
-    value === 'default' ||
-    value === 'newsprint' ||
-    value === 'night' ||
-    value === 'pixyll' ||
-    value === 'whitey'
-  ) {
+  if (value === 'default' || value === 'newsprint' || value === 'night' || value === 'pixyll' || value === 'whitey') {
     return value;
   }
   return 'default';
@@ -227,9 +221,8 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
     smartQuotes: typeof raw.smartQuotes === 'boolean' ? raw.smartQuotes : DEFAULT_SETTINGS.smartQuotes,
     smartDashes: typeof raw.smartDashes === 'boolean' ? raw.smartDashes : DEFAULT_SETTINGS.smartDashes,
     textReplacements: Array.isArray(raw.textReplacements)
-      ? raw.textReplacements.filter(
-          (r): r is TextReplacementRule =>
-            Boolean(r && typeof r.from === 'string' && r.from.length > 0 && typeof r.to === 'string')
+      ? raw.textReplacements.filter((r): r is TextReplacementRule =>
+          Boolean(r && typeof r.from === 'string' && r.from.length > 0 && typeof r.to === 'string')
         )
       : [...DEFAULT_SETTINGS.textReplacements],
     imageInsertAction:
@@ -241,9 +234,7 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
         ? raw.imageCopyFolder.trim()
         : DEFAULT_SETTINGS.imageCopyFolder,
     imageUseRelativePath:
-      typeof raw.imageUseRelativePath === 'boolean'
-        ? raw.imageUseRelativePath
-        : DEFAULT_SETTINGS.imageUseRelativePath,
+      typeof raw.imageUseRelativePath === 'boolean' ? raw.imageUseRelativePath : DEFAULT_SETTINGS.imageUseRelativePath,
     imageUploadCommand:
       typeof raw.imageUploadCommand === 'string' ? raw.imageUploadCommand : DEFAULT_SETTINGS.imageUploadCommand,
     pandocPath: typeof raw.pandocPath === 'string' ? raw.pandocPath.trim() : DEFAULT_SETTINGS.pandocPath,
@@ -257,10 +248,7 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
     visibleBr: typeof raw.visibleBr === 'boolean' ? raw.visibleBr : DEFAULT_SETTINGS.visibleBr,
     autoSave: typeof raw.autoSave === 'boolean' ? raw.autoSave : DEFAULT_SETTINGS.autoSave,
     defaultLineEnding: raw.defaultLineEnding === 'crlf' ? 'crlf' : 'lf',
-    customTheme:
-      typeof raw.customTheme === 'string' && isSafeThemeName(raw.customTheme)
-        ? raw.customTheme
-        : '',
+    customTheme: typeof raw.customTheme === 'string' && isSafeThemeName(raw.customTheme) ? raw.customTheme : '',
     pdfPageSize: PDF_PAGE_SIZES.includes(raw.pdfPageSize as PdfPageSize)
       ? (raw.pdfPageSize as PdfPageSize)
       : DEFAULT_SETTINGS.pdfPageSize,
@@ -271,8 +259,7 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
       raw.keyBinding && typeof raw.keyBinding === 'object' && !Array.isArray(raw.keyBinding)
         ? Object.fromEntries(
             Object.entries(raw.keyBinding).filter(
-              (entry): entry is [string, string] =>
-                typeof entry[0] === 'string' && typeof entry[1] === 'string'
+              (entry): entry is [string, string] => typeof entry[0] === 'string' && typeof entry[1] === 'string'
             )
           )
         : {}

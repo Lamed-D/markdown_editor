@@ -39,7 +39,18 @@ describe('isPlainFileName', () => {
   });
 
   it('rejects anything that could leave the folder', () => {
-    for (const name of ['', '.', '..', '...', '..\\evil.md', '../evil.md', 'a/b.md', 'a\\b.md', 'C:evil.md', 'a\u0000b']) {
+    for (const name of [
+      '',
+      '.',
+      '..',
+      '...',
+      '..\\evil.md',
+      '../evil.md',
+      'a/b.md',
+      'a\\b.md',
+      'C:evil.md',
+      'a\u0000b'
+    ]) {
       expect(isPlainFileName(name), name).toBe(false);
     }
   });
@@ -65,7 +76,12 @@ describe('plainImageFileName', () => {
 
 describe('network paths', () => {
   it('recognizes UNC forms on Windows', () => {
-    for (const p of ['\\\\host\\share\\a.png', '//host/share/a.png', '\\\\?\\UNC\\host\\share\\a.png', '\\/host/share/a.png']) {
+    for (const p of [
+      '\\\\host\\share\\a.png',
+      '//host/share/a.png',
+      '\\\\?\\UNC\\host\\share\\a.png',
+      '\\/host/share/a.png'
+    ]) {
       expect(isNetworkPath(p, 'win32'), p).toBe(true);
     }
   });
@@ -121,7 +137,9 @@ describe('resolveImageCopyDir', () => {
     const docDir = join(dir, 'notes');
     const expected = join(docDir, 'assets');
     expect(resolveImageCopyDir({ requested: '../../elsewhere', configured: 'assets', baseDir: docDir })).toBe(expected);
-    expect(resolveImageCopyDir({ requested: join(dir, 'other'), configured: 'assets', baseDir: docDir })).toBe(expected);
+    expect(resolveImageCopyDir({ requested: join(dir, 'other'), configured: 'assets', baseDir: docDir })).toBe(
+      expected
+    );
   });
 
   it('accepts the folder from the user settings even when it is elsewhere', () => {
@@ -243,7 +261,11 @@ describe('WindowDiskStates', () => {
 });
 
 describe('SettingsFile', () => {
-  const makeStore = (file: string, log: string[] = []) => new SettingsFile(() => file, (scope) => log.push(scope));
+  const makeStore = (file: string, log: string[] = []) =>
+    new SettingsFile(
+      () => file,
+      (scope) => log.push(scope)
+    );
 
   it('starts with defaults when there is no file, and saves normally', async () => {
     const file = join(dir, 'conf.user.json');

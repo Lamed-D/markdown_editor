@@ -65,7 +65,9 @@ describe('overrides and conflicts', () => {
 
   it('detects two commands sharing a key', () => {
     expect(findShortcutConflicts(entries, {})).toEqual([]);
-    expect(findShortcutConflicts(entries, { '항상 위에': 'Ctrl+B' })).toEqual([{ acc: 'Ctrl+B', labels: ['굵게', '항상 위에'] }]);
+    expect(findShortcutConflicts(entries, { '항상 위에': 'Ctrl+B' })).toEqual([
+      { acc: 'Ctrl+B', labels: ['굵게', '항상 위에'] }
+    ]);
   });
 
   it('computes keys the editor must hand to the menu or ignore', () => {

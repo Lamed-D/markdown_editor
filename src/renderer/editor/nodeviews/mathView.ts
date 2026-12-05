@@ -159,9 +159,7 @@ export class InlineMathView implements NodeView {
       if (typeof pos === 'number') {
         const targetPos = dir > 0 ? pos + this.node.nodeSize : pos;
         const clamped = Math.max(0, Math.min(targetPos, this.view.state.doc.content.size));
-        this.view.dispatch(
-          this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(clamped)))
-        );
+        this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(clamped))));
       }
       this.view.focus();
     }
@@ -171,9 +169,7 @@ export class InlineMathView implements NodeView {
     const pos = this.getPos();
     if (typeof pos !== 'number') return;
     if (latex !== this.node.attrs.latex) {
-      this.view.dispatch(
-        this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, latex })
-      );
+      this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, latex }));
     }
     if (reRender) {
       void this.renderPreview();
@@ -342,15 +338,17 @@ export class MathBlockView implements NodeView {
   }
 
   private buildKeymap() {
-    const leave = (dir: -1 | 1) => (cmView: CMView): boolean => {
-      const sel = cmView.state.selection.main;
-      if (!sel.empty) return false;
-      const line = cmView.state.doc.lineAt(sel.head);
-      if (dir === -1 && line.number !== 1) return false;
-      if (dir === 1 && line.number !== cmView.state.doc.lines) return false;
-      this.exitEdit(true, dir);
-      return true;
-    };
+    const leave =
+      (dir: -1 | 1) =>
+      (cmView: CMView): boolean => {
+        const sel = cmView.state.selection.main;
+        if (!sel.empty) return false;
+        const line = cmView.state.doc.lineAt(sel.head);
+        if (dir === -1 && line.number !== 1) return false;
+        if (dir === 1 && line.number !== cmView.state.doc.lines) return false;
+        this.exitEdit(true, dir);
+        return true;
+      };
     const finish = (): boolean => {
       this.exitEdit(true);
       return true;
@@ -403,9 +401,7 @@ export class MathBlockView implements NodeView {
     const pos = this.getPos();
     if (typeof pos !== 'number') return;
     if (latex !== this.node.attrs.latex) {
-      this.view.dispatch(
-        this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, latex })
-      );
+      this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, latex }));
     }
   }
 

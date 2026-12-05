@@ -72,7 +72,7 @@
 }
 
 :root[data-theme='pixyll'] .write {
-  font-family: "Merriweather", "Noto Serif KR", Georgia, serif;
+  font-family: 'Merriweather', 'Noto Serif KR', Georgia, serif;
 }
 
 :root[data-theme='whitey'] {
@@ -90,7 +90,7 @@
 }
 
 :root[data-theme='whitey'] .write {
-  font-family: "Vollkorn", "Noto Serif KR", Palatino, Georgia, serif;
+  font-family: 'Vollkorn', 'Noto Serif KR', Palatino, Georgia, serif;
 }
 
 * {
@@ -104,7 +104,7 @@ body {
   height: 100%;
   background: var(--bg-color);
   color: var(--text-color);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
   font-size: 16px;
   line-height: 1.65;
 }
@@ -525,7 +525,7 @@ body {
 }
 
 .sb-recent-item.is-current::after {
-  content: "";
+  content: '';
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -861,13 +861,15 @@ body {
   max-width: 860px;
   margin: 0 auto;
   padding: 0 32px;
-  font-family: "Open Sans", "Clear Sans", "Helvetica Neue", Helvetica, Arial, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-family:
+    'Open Sans', 'Clear Sans', 'Helvetica Neue', Helvetica, Arial, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo',
+    sans-serif;
   line-height: 1.6;
 }
 
 /* Hint in an empty, editable document. Floated with no height so the caret stays where the
    first character goes. */
-.ProseMirror.pm-empty-doc[contenteditable="true"] > p:first-child::before {
+.ProseMirror.pm-empty-doc[contenteditable='true'] > p:first-child::before {
   content: var(--pm-empty-hint);
   float: left;
   height: 0;
@@ -884,7 +886,7 @@ body {
   white-space: pre-wrap;
   white-space: break-spaces;
   font-variant-ligatures: none;
-  font-feature-settings: "liga" 0;
+  font-feature-settings: 'liga' 0;
 }
 
 .ProseMirror pre {
@@ -939,12 +941,32 @@ body {
 }
 
 /* Heading scale (h1 2.25em … h4 1.25em); `em` so it follows the font-size preference */
-.ProseMirror h1 { font-size: 2.25em; line-height: 1.2; border-bottom: 1px solid var(--border-color); padding-bottom: 0.3em; }
-.ProseMirror h2 { font-size: 1.75em; line-height: 1.225; border-bottom: 1px solid var(--border-color); padding-bottom: 0.3em; }
-.ProseMirror h3 { font-size: 1.5em; line-height: 1.43; }
-.ProseMirror h4 { font-size: 1.25em; }
-.ProseMirror h5 { font-size: 1em; }
-.ProseMirror h6 { font-size: 1em; color: var(--muted-color); }
+.ProseMirror h1 {
+  font-size: 2.25em;
+  line-height: 1.2;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 0.3em;
+}
+.ProseMirror h2 {
+  font-size: 1.75em;
+  line-height: 1.225;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 0.3em;
+}
+.ProseMirror h3 {
+  font-size: 1.5em;
+  line-height: 1.43;
+}
+.ProseMirror h4 {
+  font-size: 1.25em;
+}
+.ProseMirror h5 {
+  font-size: 1em;
+}
+.ProseMirror h6 {
+  font-size: 1em;
+  color: var(--muted-color);
+}
 
 .ProseMirror blockquote {
   margin: 1em 0;
@@ -969,20 +991,44 @@ body {
   color: #2563eb;
 }
 
-.pm-callout-tip { border-left-color: #16a34a; background: rgba(22, 163, 74, 0.08); }
-.pm-callout-tip > .pm-callout-title { color: #15803d; }
+.pm-callout-tip {
+  border-left-color: #16a34a;
+  background: rgba(22, 163, 74, 0.08);
+}
+.pm-callout-tip > .pm-callout-title {
+  color: #15803d;
+}
 
-.pm-callout-important { border-left-color: #9333ea; background: rgba(147, 51, 234, 0.08); }
-.pm-callout-important > .pm-callout-title { color: #7e22ce; }
+.pm-callout-important {
+  border-left-color: #9333ea;
+  background: rgba(147, 51, 234, 0.08);
+}
+.pm-callout-important > .pm-callout-title {
+  color: #7e22ce;
+}
 
-.pm-callout-warning { border-left-color: #d97706; background: rgba(217, 119, 6, 0.09); }
-.pm-callout-warning > .pm-callout-title { color: #b45309; }
+.pm-callout-warning {
+  border-left-color: #d97706;
+  background: rgba(217, 119, 6, 0.09);
+}
+.pm-callout-warning > .pm-callout-title {
+  color: #b45309;
+}
 
-.pm-callout-caution { border-left-color: #dc2626; background: rgba(220, 38, 38, 0.08); }
-.pm-callout-caution > .pm-callout-title { color: #b91c1c; }
+.pm-callout-caution {
+  border-left-color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+.pm-callout-caution > .pm-callout-title {
+  color: #b91c1c;
+}
 
-.pm-callout-body > p:first-child { margin-top: 0; }
-.pm-callout-body > p:last-child { margin-bottom: 0; }
+.pm-callout-body > p:first-child {
+  margin-top: 0;
+}
+.pm-callout-body > p:last-child {
+  margin-bottom: 0;
+}
 
 /* Front Matter & TOC */
 .pm-front-matter-wrap {
@@ -1230,7 +1276,7 @@ body {
   font-size: 0.9rem;
   line-height: 1.5;
   font-variant-ligatures: none;
-  font-feature-settings: "liga" 0;
+  font-feature-settings: 'liga' 0;
 }
 
 .pm-fences .cm-scroller {
@@ -1376,8 +1422,8 @@ pre.md-code-numbered .line::before {
 }
 
 /* Only tables whose columns were resized by the user keep fixed widths */
-.ProseMirror table:has(td[style*="width:"]),
-.ProseMirror table:has(th[style*="width:"]) {
+.ProseMirror table:has(td[style*='width:']),
+.ProseMirror table:has(th[style*='width:']) {
   table-layout: fixed;
 }
 
@@ -2175,7 +2221,12 @@ pre.md-code-numbered .line::before {
   background: var(--ctx-bg);
   color: var(--text-color);
   box-shadow: var(--ctx-shadow);
-  font-family: system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'Malgun Gothic',
+    sans-serif;
   font-size: 13px;
   line-height: 1.2;
   user-select: none;
@@ -2263,7 +2314,9 @@ pre.md-code-numbered .line::before {
   background: transparent;
   color: var(--text-color);
   cursor: default;
-  transition: background 80ms ease, border-color 80ms ease;
+  transition:
+    background 80ms ease,
+    border-color 80ms ease;
 }
 
 .ctx-icon-btn:hover:not(:disabled),
@@ -2298,7 +2351,12 @@ pre.md-code-numbered .line::before {
   background: var(--tip-bg);
   color: var(--tip-text);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-  font-family: system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'Malgun Gothic',
+    sans-serif;
   font-size: 12px;
   line-height: 1.35;
   white-space: pre-wrap;
@@ -2525,7 +2583,9 @@ body.is-clean-view .clean-view-exit:focus-visible {
   font-size: 12.5px;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
 }
 .clean-view-hint.is-visible {
   opacity: 1;

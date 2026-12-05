@@ -210,7 +210,8 @@ export const ko = {
   'template.tableHeader': '제목 {n}',
   'template.mermaid': 'graph LR\n  A[시작] --> B{조건}\n  B -->|예| C[완료]\n  B -->|아니오| D[재시도]',
   'template.sequence': 'Alice->Bob: 안녕하세요!\nNote right of Bob: 생각 중\nBob-->Alice: 반갑습니다!',
-  'template.flow': 'st=>start: 시작\nop=>operation: 작업 처리\ncond=>condition: 성공?\ne=>end: 종료\n\nst->op->cond\ncond(yes)->e\ncond(no)->op',
+  'template.flow':
+    'st=>start: 시작\nop=>operation: 작업 처리\ncond=>condition: 성공?\ne=>end: 종료\n\nst->op->cond\ncond(yes)->e\ncond(no)->op',
   'template.htmlBlock': 'HTML / 비디오 / 임베드 블록',
   'template.frontMatterTitle': '새 문서',
   'template.comment': '주석',
@@ -485,7 +486,8 @@ export const en: Messages<typeof ko> = {
   'template.tableHeader': 'Header {n}',
   'template.mermaid': 'graph LR\n  A[Start] --> B{Condition}\n  B -->|Yes| C[Done]\n  B -->|No| D[Retry]',
   'template.sequence': 'Alice->Bob: Hello!\nNote right of Bob: Thinking\nBob-->Alice: Nice to meet you!',
-  'template.flow': 'st=>start: Start\nop=>operation: Process\ncond=>condition: Success?\ne=>end: End\n\nst->op->cond\ncond(yes)->e\ncond(no)->op',
+  'template.flow':
+    'st=>start: Start\nop=>operation: Process\ncond=>condition: Success?\ne=>end: End\n\nst->op->cond\ncond(yes)->e\ncond(no)->op',
   'template.htmlBlock': 'HTML / video / embed block',
   'template.frontMatterTitle': 'Untitled',
   'template.comment': 'comment',

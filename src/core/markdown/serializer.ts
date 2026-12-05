@@ -302,11 +302,7 @@ export class MarkdownSerializerState {
       let leading = trailing;
       trailing = '';
 
-      if (
-        node &&
-        node.isText &&
-        marks.some((m) => MARK_SERIALIZERS[m.type.name]?.expelEnclosingWhitespace)
-      ) {
+      if (node && node.isText && marks.some((m) => MARK_SERIALIZERS[m.type.name]?.expelEnclosingWhitespace)) {
         const m = /^(\s*)(.*?)(\s*)$/s.exec(node.text ?? '');
         if (m && (m[1] || m[3])) {
           leading += m[1];

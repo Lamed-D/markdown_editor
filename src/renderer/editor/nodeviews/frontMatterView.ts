@@ -152,9 +152,7 @@ export class FrontMatterView implements NodeView {
       const pos = this.getPos();
       if (typeof pos === 'number') {
         const nextPos = Math.min(pos + this.node.nodeSize, this.view.state.doc.content.size);
-        this.view.dispatch(
-          this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(nextPos)))
-        );
+        this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(nextPos))));
       }
       this.view.focus();
     }

@@ -27,10 +27,7 @@ export function isPlainTextLanguage(lang: string): boolean {
   return PLAIN_TEXT_NAMES.has(lang.trim().toLowerCase());
 }
 
-export function resolveCodeLanguage(
-  descs: readonly LanguageDescription[],
-  lang: string
-): LanguageDescription | null {
+export function resolveCodeLanguage(descs: readonly LanguageDescription[], lang: string): LanguageDescription | null {
   const name = lang.trim();
   if (!name || isPlainTextLanguage(name)) return null;
 
@@ -45,7 +42,10 @@ export function resolveCodeLanguage(
 
   const fuzzy = LanguageDescription.matchLanguageName(descs, name, true);
   if (!fuzzy) return null;
-  const words = name.toLowerCase().split(/[^a-z0-9#+]+/).filter(Boolean);
+  const words = name
+    .toLowerCase()
+    .split(/[^a-z0-9#+]+/)
+    .filter(Boolean);
   const candidates = [fuzzy.name, ...fuzzy.alias].map((a) => a.toLowerCase());
   return candidates.some((c) => words.includes(c)) ? fuzzy : null;
 }

@@ -86,7 +86,12 @@ function buildDecorations(doc: DocNode): DecorationSet {
     if (node.type.name === 'paragraph') {
       const layout = imageParagraphLayout(node);
       if (layout) {
-        const multi = layout.perLine >= 3 ? ' pm-image-multi pm-image-cols-3' : layout.perLine === 2 ? ' pm-image-multi pm-image-cols-2' : '';
+        const multi =
+          layout.perLine >= 3
+            ? ' pm-image-multi pm-image-cols-3'
+            : layout.perLine === 2
+              ? ' pm-image-multi pm-image-cols-2'
+              : '';
         decorations.push(
           Decoration.node(pos, pos + node.nodeSize, {
             class: `pm-image-para pm-image-align-${layout.align}${multi}`

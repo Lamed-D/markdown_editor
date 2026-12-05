@@ -50,10 +50,9 @@ export function parseMarkdownPreserving(markdown: string, schema: Schema): DocNo
   const text = markdown.replace(/\r\n/g, '\n');
   const { doc, topLines, extractedLines } = parseMarkdownWithLines(text, schema);
   docSources.set(doc, text);
-  const snap =
-    (text.trim() !== '' && topLines.length === doc.childCount
-      ? registerBlocks(doc, text, topLines, extractedLines)
-      : null) ?? { prefix: '', blocks: [], finalNewline: text.endsWith('\n') };
+  const snap = (text.trim() !== '' && topLines.length === doc.childCount
+    ? registerBlocks(doc, text, topLines, extractedLines)
+    : null) ?? { prefix: '', blocks: [], finalNewline: text.endsWith('\n') };
   docSnapshots.set(doc, snap);
   return doc;
 }
@@ -193,7 +192,9 @@ function assembleWithMap(doc: DocNode, snapshot?: SourceSnapshot): { markdown: s
     const inTop = (b: SerializedBlock) => b.pos >= top.pos && b.pos < top.pos + top.node.nodeSize;
     if (body === piece.body) {
       // Same text as the normalized form: every nested block range carries over.
-      for (const b of blocks) if (inTop(b)) outBlocks.push({ ...b, from: b.from + shift, to: Math.min(b.to + shift, out.length + body.length) });
+      for (const b of blocks)
+        if (inTop(b))
+          outBlocks.push({ ...b, from: b.from + shift, to: Math.min(b.to + shift, out.length + body.length) });
     } else {
       outBlocks.push({ pos: top.pos, node: top.node, from: out.length, to: out.length + body.length });
     }

@@ -24,11 +24,7 @@ export interface NodeView {
   destroy?: () => void;
 }
 
-export type NodeViewConstructor = (
-  node: DocNode,
-  view: EditorView,
-  getPos: () => number | undefined
-) => NodeView;
+export type NodeViewConstructor = (node: DocNode, view: EditorView, getPos: () => number | undefined) => NodeView;
 
 export interface DirectEditorProps extends EditorProps {
   state: EditorState;
@@ -251,7 +247,7 @@ export class EditorView {
     } catch {
       // Fallback below (e.g. jsdom without layout engine)
     }
-    const el = domPos.node instanceof HTMLElement ? domPos.node : domPos.node.parentElement ?? this.dom;
+    const el = domPos.node instanceof HTMLElement ? domPos.node : (domPos.node.parentElement ?? this.dom);
     const r = el.getBoundingClientRect();
     return { top: r.top, bottom: r.bottom || r.top + 18, left: r.left, right: r.right };
   }
@@ -593,7 +589,11 @@ export class EditorView {
             if (child.isText) {
               const t = document.createTextNode(child.text ?? '');
               nextTextRanges.push({ dom: t, from: childPos, to: childPos + child.nodeSize });
-              recorder?.texts.push({ dom: t, from: childPos - recorder.base, to: childPos + child.nodeSize - recorder.base });
+              recorder?.texts.push({
+                dom: t,
+                from: childPos - recorder.base,
+                to: childPos + child.nodeSize - recorder.base
+              });
               contentHole.appendChild(t);
             } else {
               contentHole.appendChild(renderNode(child, childPos));
@@ -1318,9 +1318,7 @@ export function tripleClickRange(doc: DocNode, pos: number): { from: number; to:
 }
 
 function looksLikeRichMarkdown(text: string): boolean {
-  return /(^#{1,6}\s|^>\s|^[-*+]\s|^\d+\.\s|^```|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|^\|.+\|)/m.test(
-    text
-  );
+  return /(^#{1,6}\s|^>\s|^[-*+]\s|^\d+\.\s|^```|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|^\|.+\|)/m.test(text);
 }
 
 function isWidgetEl(n: globalThis.Node): boolean {

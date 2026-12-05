@@ -119,7 +119,12 @@ export interface EditorAPI {
   watchFolder: (rootPath: string | null) => Promise<void>;
   writeClipboard: (text: string) => Promise<void>;
   readClipboardText: () => Promise<string>;
-  showMessage: (payload: { title: string; message: string; detail?: string; type?: 'info' | 'warning' }) => Promise<void>;
+  showMessage: (payload: {
+    title: string;
+    message: string;
+    detail?: string;
+    type?: 'info' | 'warning';
+  }) => Promise<void>;
   syncUiState: (state: UiStateSync) => Promise<void>;
   rendererReady: () => Promise<void>;
   askUnsaved: (names: string[]) => Promise<'save' | 'discard' | 'cancel'>;
@@ -160,7 +165,9 @@ export interface EditorAPI {
   moveImage: (src: string) => Promise<{ src?: string; absPath?: string; error?: string } | null>;
   saveImageAs: (src: string) => Promise<{ filePath?: string; error?: string } | null>;
   copyGraphicAsImage: (payload: GraphicExport) => Promise<{ ok?: boolean; error?: string }>;
-  saveGraphicAs: (payload: GraphicExport & { defaultName?: string }) => Promise<{ filePath?: string; error?: string } | null>;
+  saveGraphicAs: (
+    payload: GraphicExport & { defaultName?: string }
+  ) => Promise<{ filePath?: string; error?: string } | null>;
 }
 
 /** A standalone SVG (diagram / math) with its CSS pixel size, for copy-as-image / save-as. */

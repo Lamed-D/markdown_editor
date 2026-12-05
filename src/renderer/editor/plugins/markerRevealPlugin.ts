@@ -116,9 +116,7 @@ export function buildMarkerDecorations(state: EditorState): DecorationSet {
   // 1. Add .pm-md-focus to active block(s) and reveal block prefix syntax (e.g. '# ' for headings)
   if (selection instanceof NodeSelection) {
     const node = selection.node;
-    decorations.push(
-      Decoration.node(selection.from, selection.to, { class: 'pm-md-focus pm-md-expand' })
-    );
+    decorations.push(Decoration.node(selection.from, selection.to, { class: 'pm-md-focus pm-md-expand' }));
     if (node.type.name === 'heading') {
       const prefix = `${'#'.repeat(Number(node.attrs.level) || 1)} `;
       decorations.push(
@@ -184,9 +182,7 @@ export function buildMarkerDecorations(state: EditorState): DecorationSet {
       const closeText = spec.close(span.mark);
       const markName = span.mark.type.name;
 
-      decorations.push(
-        Decoration.inline(span.from, span.to, { class: 'pm-md-expand' })
-      );
+      decorations.push(Decoration.inline(span.from, span.to, { class: 'pm-md-expand' }));
 
       decorations.push(
         Decoration.widget(

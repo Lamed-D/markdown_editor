@@ -88,7 +88,10 @@ function tryRenderXyMatrixSvg(tex: string): string | null {
   const m = /^\s*\\xymatrix\s*\{([\s\S]*)\}\s*$/.exec(tex.trim());
   if (!m) return null;
 
-  const rawRows = m[1].split('\\\\').map((r) => r.trim()).filter(Boolean);
+  const rawRows = m[1]
+    .split('\\\\')
+    .map((r) => r.trim())
+    .filter(Boolean);
   if (rawRows.length === 0) return null;
 
   interface Cell {
@@ -363,10 +366,12 @@ export function countNumberedEquations(tex: string): number {
 
 /** Converts TeX to MathML using MathJax's TeX input jax (수식 도구 → MathML로 복사). */
 export async function texToMathML(tex: string, display: boolean): Promise<string | null> {
-  const mj = (await ensureMathJax()) as (MathJaxGlobal & {
-    tex2mml?: (t: string, o?: { display?: boolean }) => string;
-    tex2mmlPromise?: (t: string, o?: { display?: boolean }) => Promise<string>;
-  }) | null;
+  const mj = (await ensureMathJax()) as
+    | (MathJaxGlobal & {
+        tex2mml?: (t: string, o?: { display?: boolean }) => string;
+        tex2mmlPromise?: (t: string, o?: { display?: boolean }) => Promise<string>;
+      })
+    | null;
   if (!mj) return null;
   try {
     return await enqueue(async () => {

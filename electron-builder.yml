@@ -16,7 +16,7 @@ directories:
 files:
   - out/**
   - package.json
-  - "!**/*.map"
+  - '!**/*.map'
 
 asar: true
 
@@ -36,7 +36,7 @@ extraResources:
   - from: docs
     to: docs-bundle/docs
     filter:
-      - "BUILD.md"
+      - 'BUILD.md'
 
 # .md association for macOS (Info.plist) and Linux (.desktop MimeType). The document icon is
 # Windows-only (.ico), so Windows has its own copy below; macOS/Linux show the app icon.

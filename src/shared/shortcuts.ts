@@ -116,7 +116,12 @@ function canonicalKey(raw: string): string | null {
 export function parseAccelerator(acc: string): ParsedAccelerator | null {
   if (!acc || typeof acc !== 'string') return null;
   // Allow a literal "+" key written as "Ctrl++"
-  const parts = acc.trim().replace(/\+\+$/, '+Plus').split('+').map((p) => p.trim()).filter(Boolean);
+  const parts = acc
+    .trim()
+    .replace(/\+\+$/, '+Plus')
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
   if (parts.length === 0) return null;
   const out: ParsedAccelerator = { ctrl: false, alt: false, shift: false, meta: false, key: '' };
   for (let i = 0; i < parts.length; i++) {
@@ -159,7 +164,17 @@ export function keyFromEvent(e: KeyEventLike): string | null {
   return canonicalKey(e.key ?? '');
 }
 
-const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'OS', 'Process', 'HangulMode', 'HanjaMode']);
+const MODIFIER_KEYS = new Set([
+  'Control',
+  'Shift',
+  'Alt',
+  'Meta',
+  'AltGraph',
+  'OS',
+  'Process',
+  'HangulMode',
+  'HanjaMode'
+]);
 
 /** Builds a canonical accelerator from a key event; null for bare modifier presses. */
 export function acceleratorFromEvent(e: KeyEventLike): string | null {
@@ -217,7 +232,10 @@ export function findShortcutConflicts(
  * - `menuOwned`: accelerators the user assigned (the menu runs them; the editor must not steal them)
  * - `released`: built-in defaults the user moved/removed (they should do nothing any more)
  */
-export function computeKeyOverrides(entries: readonly ShortcutEntry[]): { menuOwned: Set<string>; released: Set<string> } {
+export function computeKeyOverrides(entries: readonly ShortcutEntry[]): {
+  menuOwned: Set<string>;
+  released: Set<string>;
+} {
   const allActive = new Set(entries.map((e) => normalizeAccelerator(e.acc)).filter(Boolean));
   const menuOwned = new Set<string>();
   const released = new Set<string>();

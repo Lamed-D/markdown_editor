@@ -67,9 +67,7 @@ describe('code block line numbers and highlighted lines', () => {
 
 describe('code block title', () => {
   it('shows a title bar only when title= is set', () => {
-    const { blocks, cleanup } = mountDoc(
-      '```python title="my app.py"\nprint(1)\n```\n\n```python\nprint(2)\n```\n'
-    );
+    const { blocks, cleanup } = mountDoc('```python title="my app.py"\nprint(1)\n```\n\n```python\nprint(2)\n```\n');
     const [titled, plain] = blocks;
     const bar = titled.querySelector<HTMLElement>('.pm-fences-title')!;
     expect(bar.hidden).toBe(false);

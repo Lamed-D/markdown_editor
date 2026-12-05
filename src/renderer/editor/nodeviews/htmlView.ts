@@ -96,7 +96,10 @@ export class HtmlBlockView implements NodeView {
   private documentRootUrl(): string | null {
     const first = this.view.state.doc.firstChild;
     return first?.type.name === 'front_matter'
-      ? (/^(?:[\w]+-)?root-url\s*:\s*(.+)$/m.exec(String(first.attrs.yaml ?? ''))?.[1]?.trim().replace(/^["']|["']$/g, '') ?? null)
+      ? (/^(?:[\w]+-)?root-url\s*:\s*(.+)$/m
+          .exec(String(first.attrs.yaml ?? ''))?.[1]
+          ?.trim()
+          .replace(/^["']|["']$/g, '') ?? null)
       : null;
   }
 
@@ -154,9 +157,7 @@ export class HtmlBlockView implements NodeView {
     const pos = this.getPos();
     if (typeof pos !== 'number') return;
     if (html !== this.node.attrs.html) {
-      this.view.dispatch(
-        this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, html })
-      );
+      this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, html }));
     }
   }
 
@@ -179,9 +180,7 @@ export class HtmlBlockView implements NodeView {
       const pos = this.getPos();
       if (typeof pos === 'number') {
         const after = Math.min(pos + this.node.nodeSize, this.view.state.doc.content.size);
-        this.view.dispatch(
-          this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(after)))
-        );
+        this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(after))));
       }
       this.view.focus();
     }
@@ -210,7 +209,9 @@ export class HtmlBlockView implements NodeView {
   }
 
   stopEvent(event: Event): boolean {
-    return event.target === this.textarea || event.target === this.editBtn || this.editorWrap.contains(event.target as Node);
+    return (
+      event.target === this.textarea || event.target === this.editBtn || this.editorWrap.contains(event.target as Node)
+    );
   }
 
   ignoreMutation(): boolean {
@@ -329,9 +330,7 @@ export class HtmlInlineView implements NodeView {
       const pos = this.getPos();
       if (typeof pos === 'number') {
         const after = Math.min(pos + this.node.nodeSize, this.view.state.doc.content.size);
-        this.view.dispatch(
-          this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(after)))
-        );
+        this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(after))));
       }
       this.view.focus();
     }

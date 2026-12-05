@@ -11,7 +11,11 @@ import {
   replaceBlockWithMarkdown
 } from '../src/renderer/editor/blockSourceEditor';
 import { createMarkdownEditor, type MarkdownEditorController } from '../src/renderer/editor/createEditor';
-import { commitRawRange, expandMarkSourceAtSelection, getRawRange } from '../src/renderer/editor/plugins/rawMarkEditPlugin';
+import {
+  commitRawRange,
+  expandMarkSourceAtSelection,
+  getRawRange
+} from '../src/renderer/editor/plugins/rawMarkEditPlugin';
 
 const editors: Array<{ editor: MarkdownEditorController; mount: HTMLElement }> = [];
 
@@ -131,7 +135,9 @@ describe('double-click opens the source of elements a single click cannot edit',
     expect(isBlockSourceEditorOpen()).toBe(true);
     // A click inside the panel keeps it open.
     await new Promise((r) => setTimeout(r, 0));
-    document.querySelector('.pm-block-source .cm-content')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    document
+      .querySelector('.pm-block-source .cm-content')!
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(isBlockSourceEditorOpen()).toBe(true);
     setPanelText('***\n\n추가 문단');
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
@@ -265,14 +271,18 @@ describe('image alignment', () => {
   it('lays out several images in one paragraph side by side, and line-broken images one per row', () => {
     mount('![a](a.png) ![b](b.png)\n\n![a](a.png) ![b](b.png) ![c](c.png)\n\n![a](a.png)  \n![b](b.png)');
     const [two, three, lines] = [...document.querySelectorAll('.ProseMirror p')];
-    expect([...two.classList]).toEqual(expect.arrayContaining(['pm-image-para', 'pm-image-align-center', 'pm-image-cols-2']));
+    expect([...two.classList]).toEqual(
+      expect.arrayContaining(['pm-image-para', 'pm-image-align-center', 'pm-image-cols-2'])
+    );
     expect(three.classList.contains('pm-image-cols-3')).toBe(true);
     expect(lines.classList.contains('pm-image-para')).toBe(true);
     expect(lines.classList.contains('pm-image-multi')).toBe(false);
   });
 
   it('uses a shared left/right alignment, and center when the images disagree', () => {
-    mount('<img src="a.png" align="right" /> <img src="b.png" align="right" />\n\n<img src="a.png" align="left" /> <img src="b.png" align="right" />');
+    mount(
+      '<img src="a.png" align="right" /> <img src="b.png" align="right" />\n\n<img src="a.png" align="left" /> <img src="b.png" align="right" />'
+    );
     const [same, mixed] = [...document.querySelectorAll('.ProseMirror p')];
     expect(same.classList.contains('pm-image-align-right')).toBe(true);
     expect(mixed.classList.contains('pm-image-align-center')).toBe(true);

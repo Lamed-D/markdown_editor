@@ -75,11 +75,9 @@ function markInputRule(
 }
 
 function headingRule(nodeType: NodeType, maxLevel: number): InputRule {
-  return textblockTypeInputRule(
-    new RegExp(`^(#{1,${maxLevel}})\\s$`),
-    nodeType,
-    (match) => ({ level: match[1].length })
-  );
+  return textblockTypeInputRule(new RegExp(`^(#{1,${maxLevel}})\\s$`), nodeType, (match) => ({
+    level: match[1].length
+  }));
 }
 
 function blockquoteRule(nodeType: NodeType): InputRule {
@@ -109,10 +107,7 @@ function taskListRule(schema: Schema): InputRule {
     const blockStart = $start.before();
     const blockEnd = $start.after();
     const remaining = $start.parent.cut($start.parentOffset);
-    const taskItem = schema.nodes.task_item.create(
-      { checked },
-      schema.nodes.paragraph.create(null, remaining.content)
-    );
+    const taskItem = schema.nodes.task_item.create({ checked }, schema.nodes.paragraph.create(null, remaining.content));
     const taskList = schema.nodes.task_list.create(null, taskItem);
     const tr = state.tr.delete(start, end).replaceWith(blockStart, blockEnd - (end - start), taskList);
     tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 2)));
@@ -291,9 +286,7 @@ function gfmTableRule(schema: Schema): InputRule {
     const headerCells = headers.map((h) =>
       schema.nodes.table_header.create(null, schema.nodes.paragraph.create(null, h ? schema.text(h) : undefined))
     );
-    const bodyCells = headers.map(() =>
-      schema.nodes.table_cell.create(null, schema.nodes.paragraph.create())
-    );
+    const bodyCells = headers.map(() => schema.nodes.table_cell.create(null, schema.nodes.paragraph.create()));
     const table = schema.nodes.table.create(null, [
       schema.nodes.table_row.create(null, headerCells),
       schema.nodes.table_row.create(null, bodyCells)

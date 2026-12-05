@@ -13,13 +13,7 @@ import { markdown as cmMarkdown } from '@codemirror/lang-markdown';
 import { EditorState as CMState } from '@codemirror/state';
 import { EditorView as CMView, keymap as cmKeymap } from '@codemirror/view';
 import { t } from '../../shared/i18n';
-import {
-  type DocNode,
-  type EditorState,
-  type EditorView,
-  NodeSelection,
-  TextSelection
-} from '../../core/editor';
+import { type DocNode, type EditorState, type EditorView, NodeSelection, TextSelection } from '../../core/editor';
 import { parseMarkdown } from './markdown/parser';
 import { serializeMarkdown } from './markdown/serializer';
 import { editorSchema } from './schema';
@@ -101,8 +95,7 @@ export function replaceBlockWithMarkdown(view: EditorView, target: BlockSourceTa
   }
   const node = doc.resolve(pos).nodeAfter!;
   const parsed = markdown.trim() ? parseMarkdown(markdown) : null;
-  const content =
-    parsed && parsed.childCount > 0 ? parsed.content : editorSchema.nodes.paragraph.create();
+  const content = parsed && parsed.childCount > 0 ? parsed.content : editorSchema.nodes.paragraph.create();
   const tr = view.state.tr.replaceWith(pos, pos + node.nodeSize, content);
   const caret = Math.min(pos + 1, tr.doc.content.size);
   tr.setSelection(TextSelection.near(tr.doc.resolve(caret)));

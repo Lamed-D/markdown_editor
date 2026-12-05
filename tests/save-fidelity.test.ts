@@ -352,8 +352,7 @@ describe('typing ordinary text does not trigger formatting', () => {
 });
 
 describe('read-only mode protects code blocks and images', () => {
-  const codeMirror = (): CMView =>
-    CMView.findFromDOM(document.querySelector('.pm-fences .cm-editor') as HTMLElement)!;
+  const codeMirror = (): CMView => CMView.findFromDOM(document.querySelector('.pm-fences .cm-editor') as HTMLElement)!;
 
   it('does not let the code block editor change the document', () => {
     const md = '```js\ncode\n```';
