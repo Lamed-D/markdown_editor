@@ -136,12 +136,13 @@ markdown_editor/
 │   ├── core/                        # 자체 구현 편집 코어 & Markdown 파서/직렬화기
 │   │   ├── editor/                  # model, selection, transaction, decoration, state, commands, tables, view
 │   │   └── markdown/                # parser, serializer
-│   ├── main/index.ts                # Electron 메인 프로세스, 한글 메뉴, 파일/폴더/내보내기 IPC
+│   ├── main/                        # Electron 메인 프로세스: 수명 주기(index.ts), 메뉴, 창, ipc/ 영역별 핸들러
 │   ├── preload/index.ts             # contextBridge IPC API
 │   ├── shared/                      # 도움말 가이드, 설정 스키마, 인코딩 감지(textEncoding.ts)
 │   └── renderer/
 │       ├── index.html               # 사이드바·다중 탭·찾기 패널·상태바 레이아웃
-│       ├── App.ts                   # 탭/사이드바/검색/테마/초안 복구 컨트롤러
+│       ├── App.ts                   # 앱 조립 (시작 순서)
+│       ├── app/                     # 탭·사이드바·찾기·소스 모드·설정·초안 복구 등 기능 모듈
 │       ├── styles/                  # 테마 변수, 에디터·마커·콜아웃·팝오버 CSS
 │       └── editor/
 │           ├── schema.ts            # 문서 스키마 (기본 + 확장 블록/마크)

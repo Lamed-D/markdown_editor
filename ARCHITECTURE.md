@@ -30,7 +30,17 @@ src/
 │   │   ├── nodeviews/            # CodeMirror 6, MathJax 4, Image, TOC, Front Matter, TableToolbar
 │   │   └── plugins/              # imeGuardPlugin, markerRevealPlugin, inputRules, searchPlugin
 │   ├── styles/                   # 테마 변수, 에디터·마커·콜아웃 CSS
-│   └── App.ts                    # 사이드바·다중 탭·찾기/바꾸기·초안 복구·소스 모드 컨트롤러
+│   ├── App.ts                    # 시작 순서만 담당: 요소 조회, 공유 컨텍스트(ctx) 생성, 모듈 조립·설치
+│   ├── app/                      # App 기능 모듈 (createX(ctx) 형태, 서로 ctx로 호출)
+│   │   ├── context.ts            # AppContext, 탭 타입, 각 모듈 API 인터페이스
+│   │   ├── tabs.ts / drafts.ts   # 탭 열기·닫기·저장·자동 저장 / 초안 복구·닫기 확인
+│   │   ├── sidebar.ts            # 파일 목록·트리, 폴더 검색, 폴더 감시 (+ sidebarFooter.ts, outline.ts)
+│   │   ├── sourceMode.ts         # 소스 모드 전환과 커서 위치 매핑
+│   │   ├── findBar.ts / quickOpen.ts / statusBar.ts / toolbar.ts
+│   │   ├── settingsModal.ts / view.ts   # 설정 창 / 테마·보기 상태 적용
+│   │   ├── menuActions.ts / keyboard.ts # 메뉴 IPC 동작 / 전역 단축키
+│   │   └── exportHtml.ts         # HTML 내보내기 조립
+│   ├── historyDialog.ts          # 버전 기록 대화상자 (diff 미리보기, 되돌리기)
 ├── main/
 │   ├── index.ts                  # Electron 메인 프로세스 진입점 (IPC 등록, 앱 수명 주기, 단일 인스턴스)
 │   ├── bootstrap.ts              # 가장 먼저 로드: mdlocal 스킴, userData 경로, 로그
@@ -43,6 +53,9 @@ src/
 │   ├── watchers.ts / themes.ts   # 외부 변경 감지 / 사용자 테마
 │   ├── pandoc.ts / mdlocal.ts    # Pandoc 가져오기 / mdlocal: 이미지 프로토콜
 │   ├── ipc/                      # 영역별 IPC 핸들러 (files, folders, images, export, edit, app, settings)
+│   ├── history.ts                # 저장할 때마다 문서 버전 보관 (<userData>/history, 최근 N개)
+│   ├── updateCheck.ts            # GitHub 최신 릴리스 확인 (알림만, 자동 설치 없음)
+│   ├── pathPolicy.ts             # 경로 규칙 (폴더 안 여부, 파일 이름, 끌어서 이동 대상)
 │   ├── fsSafe.ts                 # 원자적 파일 쓰기, 내용 해시
 │   └── log.ts                    # <userData>/logs/main.log 기록
 ├── preload/index.ts              # contextBridge IPC 브리지 (샌드박스에서 실행)
@@ -54,6 +67,7 @@ src/
     ├── htmlSanitize.ts           # 문서 내 HTML 정화(DOMPurify), 링크 주소 필터
     ├── fileView.ts               # 파일 목록/트리 정렬, 문서 확장자 집합
     ├── shortcuts.ts              # 단축키 해석·표시
+    ├── lineDiff.ts               # 줄 단위 diff (버전 기록 미리보기)
     └── boundedMap.ts             # 크기 제한 LRU 캐시
 ```
 
