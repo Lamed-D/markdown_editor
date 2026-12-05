@@ -48,7 +48,7 @@ export function registerAppIpc(): void {
     if (JSON.stringify(prev) !== JSON.stringify(next) && BrowserWindow.getFocusedWindow() === win) buildMenu();
   });
 
-  handleIpc('app:state.rendererReady', async (evt) => {
+  handleIpc('app:rendererReady', async (evt) => {
     const win = BrowserWindow.fromWebContents(evt.sender);
     if (win) state.rendererReady.add(win.id);
   });

@@ -379,7 +379,7 @@ export function noteRecentFolder(dirPath: string): void {
       await mkdir(dirname(getRecentFoldersPath()), { recursive: true });
       await writeFileAtomic(getRecentFoldersPath(), JSON.stringify(state.recentFolders, null, 2));
     } catch (err) {
-      logError('state.recentFolders:save', err);
+      logError('recentFolders:save', err);
     }
   })();
 }
