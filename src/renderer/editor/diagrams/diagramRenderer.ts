@@ -169,7 +169,7 @@ export function renderSequenceDiagramSvg(code: string): string {
     const x2 = centerX(step.to);
     if (step.kind === 'note') {
       const noteW = Math.max(110, Math.min(200, step.text.length * 7.5 + 24));
-      let nx = x1 - noteW / 2;
+      let nx: number;
       if (step.pos === 'left') nx = x1 - noteW - 14;
       else if (step.pos === 'right') nx = x1 + 14;
       else nx = (x1 + x2) / 2 - noteW / 2;

@@ -831,7 +831,7 @@ function parseBlocks(
 
     // HTML Block Comments (<!-- ... -->)
     if (schema.nodes.html_block && /^ {0,3}<!--/.test(line)) {
-      let j = i;
+      let j: number;
       const htmlLines: string[] = [line];
       if (!line.includes('-->')) {
         j = i + 1;

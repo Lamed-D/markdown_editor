@@ -4,7 +4,7 @@
  * (replaces `prosemirror-view`).
  */
 
-import { Decoration, DecorationSet } from './decoration';
+import { Decoration } from './decoration';
 import { DocNode, DOMOutputSpec, Fragment, Mark } from './model';
 import { Selection, TextSelection } from './selection';
 import { EditorProps, EditorState, PluginView } from './state';

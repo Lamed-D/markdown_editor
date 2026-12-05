@@ -1916,7 +1916,7 @@ function getPandocCommand(): string {
 }
 
 function fallbackHtmlToMarkdown(html: string): string {
-  let out = html
+  const out = html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl, text) => `\n${'#'.repeat(Number(lvl))} ${text.replace(/<[^>]+>/g, '').trim()}\n\n`)
@@ -2759,7 +2759,7 @@ handleIpc('file:renamePath', async (evt, payload: { filePath: string; newName: s
   const win = BrowserWindow.fromWebContents(evt.sender);
   // Both paths come from the page: the item must be inside what this window may write
   if (!win || !(await allowPathChange(win, payload.filePath))) return { error: t('file.changeCancelled') };
-  let isDir = false;
+  let isDir: boolean;
   try {
     isDir = (await stat(payload.filePath)).isDirectory();
   } catch {
@@ -2900,7 +2900,7 @@ async function inlineLocalImages(html: string): Promise<string> {
   let out = html;
   for (const url of found) {
     const encoded = /path=([^"'\s)&]+)/.exec(url)?.[1] ?? '';
-    let abs = '';
+    let abs: string;
     try {
       abs = decodeURIComponent(encoded);
     } catch {

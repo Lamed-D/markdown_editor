@@ -1,0 +1,9 @@
+out/
+dist/
+dist-electron/
+coverage/
+node_modules/
+package-lock.json
+# Hand-written help guides and docs keep their own line breaks
+src/shared/docs/
+*.md

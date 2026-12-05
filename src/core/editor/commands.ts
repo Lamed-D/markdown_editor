@@ -429,7 +429,7 @@ export function deleteCharBackward(state: EditorState, dispatch?: (tr: Transacti
   if ($from.parentOffset === 0) return false;
   if (dispatch) {
     const before = $from.nodeBefore;
-    let delSize = 1;
+    let delSize: number;
     if (before && !before.isText) {
       delSize = before.nodeSize;
     } else {
@@ -450,7 +450,7 @@ export function deleteCharForward(state: EditorState, dispatch?: (tr: Transactio
   if ($from.parentOffset < $from.parent.content.size) {
     if (dispatch) {
       const after = $from.nodeAfter;
-      let delSize = 1;
+      let delSize: number;
       if (after && !after.isText) {
         delSize = after.nodeSize;
       } else {

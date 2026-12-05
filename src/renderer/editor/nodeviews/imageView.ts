@@ -269,7 +269,7 @@ export class ImageView implements NodeView {
       e.stopPropagation();
       const pos = this.getPos();
       if (typeof pos !== 'number' || !this.view.editable) return;
-      const nextUseHtml = !Boolean(this.node.attrs.useHtml);
+      const nextUseHtml = !this.node.attrs.useHtml;
       this.view.dispatch(
         this.view.state.tr.setNodeMarkup(pos, undefined, {
           ...this.node.attrs,

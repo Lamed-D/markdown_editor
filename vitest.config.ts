@@ -7,6 +7,13 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    include: ['tests/**/*.test.ts']
+    include: ['tests/**/*.test.ts'],
+    // `npm run test:coverage`: a report only, no thresholds yet
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.d.ts', 'src/shared/docs/**'],
+      reporter: ['text-summary', 'html']
+    }
   }
 });

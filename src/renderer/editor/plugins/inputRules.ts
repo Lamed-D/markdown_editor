@@ -127,7 +127,7 @@ function codeBlockRule(nodeType: NodeType): InputRule {
 }
 
 function horizontalRuleInputRule(nodeType: NodeType): InputRule {
-  return new InputRule(/^(?:---|___|\*\*\*)\s$/, (state, _match, start, end) => {
+  return new InputRule(/^(?:---|___|\*\*\*)\s$/, (state, _match, start, _end) => {
     if (isImeComposing(state)) return null;
     const $start = state.doc.resolve(start);
     if ($start.parent.type.name !== 'paragraph') return null;

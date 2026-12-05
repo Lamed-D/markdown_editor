@@ -79,7 +79,6 @@ import {
   updateSearchQuery
 } from './editor/plugins/searchPlugin';
 import { getSourceSnapshot } from './editor/plugins/sourceSnapshotPlugin';
-import { editorSchema } from './editor/schema';
 
 interface EditorTab {
   id: string;
@@ -2598,7 +2597,7 @@ function bootstrap(): void {
       case 'copyAsHtml': {
         ensureRenderedView();
         const sel = window.getSelection();
-        let html = '';
+        let html: string;
         if (sel && sel.rangeCount > 0 && !sel.isCollapsed && writeEl.contains(sel.anchorNode)) {
           const holder = document.createElement('div');
           holder.appendChild(sel.getRangeAt(0).cloneContents());
