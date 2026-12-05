@@ -9,3 +9,5 @@ src/shared/docs/
 *.md
 # Markup with whitespace-sensitive inline text; kept as written
 src/renderer/index.html
+# Agent worktrees and local tool state
+.claude/
