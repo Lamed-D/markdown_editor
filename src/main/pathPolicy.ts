@@ -4,7 +4,7 @@
  * Windows contact another machine. Kept separate so the rules can be tested directly.
  */
 
-import { isAbsolute, relative, resolve } from 'path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 
 export function normalizeFsPath(p: string): string {
   const full = resolve(p);
@@ -14,6 +14,21 @@ export function normalizeFsPath(p: string): string {
 export function isInsideDir(childPath: string, dirPath: string): boolean {
   const rel = relative(normalizeFsPath(dirPath), normalizeFsPath(childPath));
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+/**
+ * Where a sidebar item dropped on `destDir` would end up, or why it cannot move:
+ * - `same`: it is already in that folder (nothing to do);
+ * - `into-self`: a folder dropped on itself or on one of its own subfolders.
+ */
+export function moveIntoDirTarget(
+  srcPath: string,
+  destDir: string
+): { target: string } | { refused: 'same' | 'into-self' } {
+  const src = resolve(srcPath);
+  if (isInsideDir(destDir, src)) return { refused: 'into-self' };
+  if (normalizeFsPath(dirname(src)) === normalizeFsPath(destDir)) return { refused: 'same' };
+  return { target: join(resolve(destDir), basename(src)) };
 }
 
 /** A name that stays in the folder it is joined to: no separators, no `..`, no reserved characters. */
