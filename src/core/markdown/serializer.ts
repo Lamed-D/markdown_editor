@@ -15,6 +15,11 @@ import { displayWidth, padToWidth } from './textWidth';
 export interface SerializeOptions {
   /** Forces every list tight (`true`) or loose (`false`). Unset: each list keeps its own spacing. */
   tightLists?: boolean;
+  /**
+   * Leaves `*`, `~`, `[` and `]` unescaped, and escapes `\` only before punctuation. The result
+   * may parse differently, so the caller must check it (see the source-preserving serializer).
+   */
+  minimalEscapes?: boolean;
 }
 
 /**
@@ -239,7 +244,10 @@ export class MarkdownSerializerState {
   }
 
   esc(str: string, startOfLine = false): string {
-    let out = escapeInlineMarkup(str.replace(/[`*\\~[\]]/g, '\\$&'));
+    const escaped = this.options.minimalEscapes
+      ? str.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\').replace(/`/g, '\\`')
+      : str.replace(/[`*\\~[\]]/g, '\\$&');
+    let out = escapeInlineMarkup(escaped);
     if (startOfLine) {
       out = out.replace(/^[#\-*+>]/, '\\$&').replace(/^(\s*\d+)\./, '$1\\.');
     }

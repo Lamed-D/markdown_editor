@@ -14,7 +14,7 @@
 
 import type { DocNode, Schema } from '../editor/model';
 import { parseMarkdownWithLines } from './parser';
-import { serializeMarkdownDocWithMap, type SerializedBlock } from './serializer';
+import { serializeMarkdownDoc, serializeMarkdownDocWithMap, type SerializedBlock } from './serializer';
 
 export interface SourceSnapshot {
   /** Text before the first block (blank lines, link definitions). */
@@ -142,6 +142,38 @@ export function serializeMarkdownPreservingWithMap(
   return assembled;
 }
 
+/** Escapes the normalized form adds that a reader may not want: `\[`, `\]`, `\*`, `\~`, `\\`. */
+const RELAXABLE = /\\[\\*~[\]]/;
+
+/** Every link definition line of the opened source (they decide what `[text]` means). */
+function sourceDefinitions(snap: SourceSnapshot): string[] {
+  const defs = definitionLines(snap.prefix);
+  for (const node of snap.blocks) defs.push(...definitionLines(blockSources.get(node)?.gap ?? ''));
+  return defs.filter((line) => /^ {0,3}\[[^\]]+\]:/.test(line));
+}
+
+/**
+ * The text of an edited top-level block with only the escapes it needs: `arr[0]` instead of
+ * `arr\[0\]`. The lighter form is used only when it parses to the same block as the normalized
+ * form `strict` (with the document's link definitions in view); otherwise `strict` is kept.
+ */
+function lighterEscapes(node: DocNode, strict: string, snap: SourceSnapshot): string {
+  if (!RELAXABLE.test(strict)) return strict;
+  const single = (opts: { minimalEscapes?: boolean }) =>
+    serializeMarkdownDoc(node.type.schema.topNodeType.create(null, [node]), opts).replace(/\n+$/, '');
+  // The block written on its own must match its slice of the whole document (no context in play)
+  if (single({}) !== strict) return strict;
+  const light = single({ minimalEscapes: true });
+  if (light === strict) return light;
+  const defs = sourceDefinitions(snap);
+  const parsedFirst = (text: string) =>
+    parseMarkdownWithLines(defs.length ? `${text}\n\n${defs.join('\n')}\n` : `${text}\n`, node.type.schema).doc
+      .firstChild;
+  const a = parsedFirst(light);
+  const b = parsedFirst(strict);
+  return a && b && a.eq(b) ? light : strict;
+}
+
 function assembleWithMap(doc: DocNode, snapshot?: SourceSnapshot): { markdown: string; blocks: SerializedBlock[] } {
   const normalized = serializeMarkdownDocWithMap(doc);
   const { markdown, blocks } = normalized;
@@ -186,7 +218,7 @@ function assembleWithMap(doc: DocNode, snapshot?: SourceSnapshot): { markdown: s
     const info = infos[k];
     const own = info && info.snap === snap ? info : undefined;
     const piece = serialized(k);
-    const body = own ? own.text : piece.body;
+    const body = own ? own.text : lighterEscapes(tops[k].node, piece.body, snap);
     const shift = out.length - starts[k];
     const top = tops[k];
     const inTop = (b: SerializedBlock) => b.pos >= top.pos && b.pos < top.pos + top.node.nodeSize;

@@ -160,3 +160,38 @@ describe('line breaks', () => {
     expect(ed.getMarkdown()).toBe('첫 줄\n둘째 줄 끝\n');
   });
 });
+
+describe('edited blocks get only the escapes they need', () => {
+  const KEEP: Array<[string, string, string]> = [
+    ['brackets that are not links', '배열 arr[0] 접근', 'arr[0] 접근'],
+    ['a lone star and tilde', '곱하기 a * b, 범위 3~5', '3~5'],
+    ['a Windows path', '경로 C:\\Users\\me', 'me'],
+    ['a task-like bracket mid-text', '체크 [x] 표시', '표시']
+  ];
+  it.each(KEEP)('%s', (_name, line, needle) => {
+    const ed = open(`${line}\n`);
+    typeAfter(ed, needle, ' 끝');
+    expect(ed.getMarkdown()).toBe(`${line} 끝\n`);
+  });
+
+  it('keeps escapes the text needs to stay plain', () => {
+    // Literal stars around a word would become emphasis without their escapes
+    const ed = open('별표 \\*강조 아님\\* 문장\n');
+    typeAfter(ed, '문장', ' 끝');
+    expect(ed.getMarkdown()).toBe('별표 \\*강조 아님\\* 문장 끝\n');
+  });
+
+  it('keeps brackets escaped when a link definition would turn them into a link', () => {
+    const ed = open('참고 \\[ref\\] 문장\n\n[ref]: https://example.com\n\n다른 [ref] 링크\n');
+    typeAfter(ed, '참고', ' 끝');
+    const md = ed.getMarkdown();
+    expect(md.startsWith('참고 \\[ref\\] 문장 끝\n')).toBe(true);
+    expect(md).toContain('[ref]: https://example.com');
+  });
+
+  it('keeps literal link syntax escaped', () => {
+    const ed = open('글자 그대로 \\[a\\](b) 입니다\n');
+    typeAfter(ed, '입니다', '!');
+    expect(ed.getMarkdown()).toBe('글자 그대로 \\[a\\](b) 입니다!\n');
+  });
+});
