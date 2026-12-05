@@ -6,6 +6,8 @@
 
 import {
   EditorState,
+  EditorView,
+  type DocNode,
   InputRule,
   inputRules,
   Mark,
@@ -371,21 +373,51 @@ export function createMarkdownInputRules(schema: Schema): Plugin {
   return basePlugin;
 }
 
+const isTaskNode = (node: DocNode) =>
+  node.type.name === 'task_item' || (node.type.name === 'list_item' && node.attrs.checked != null);
+
+/** Toggles the task item whose checkbox is `box`. */
+function toggleTaskAt(view: EditorView, box: HTMLElement): boolean {
+  const $pos = view.state.doc.resolve(view.posAtDOM(box, 0));
+  for (let d = $pos.depth; d >= 1; d--) {
+    const node = $pos.node(d);
+    if (!isTaskNode(node)) continue;
+    view.dispatch(
+      view.state.tr.setNodeMarkup($pos.before(d), undefined, { ...node.attrs, checked: !node.attrs.checked })
+    );
+    return true;
+  }
+  return false;
+}
+
 export function createTaskCheckboxPlugin(): Plugin {
+  // A mouse click is handled on mousedown: moving the caret into the item re-renders it before
+  // mouseup, and Chromium then fires no `click` (mousedown and mouseup hit different elements)
+  let toggledOnMouseDown = false;
   return new Plugin({
+    view(editorView) {
+      const onMouseDown = (e: MouseEvent) => {
+        const box = e.target as HTMLElement | null;
+        if (e.button !== 0 || !box?.classList?.contains('pm-task-checkbox')) return;
+        e.preventDefault();
+        if (!editorView.editable) return;
+        toggledOnMouseDown = toggleTaskAt(editorView, box);
+      };
+      editorView.dom.addEventListener('mousedown', onMouseDown, true);
+      return { destroy: () => editorView.dom.removeEventListener('mousedown', onMouseDown, true) };
+    },
     props: {
-      handleClickOn(view, _pos, node, nodePos, event) {
+      handleClickOn(view, _pos, node, _nodePos, event) {
         const target = event.target as HTMLElement | null;
-        const isTask = node.type.name === 'task_item' || (node.type.name === 'list_item' && node.attrs.checked != null);
-        if (isTask && target?.classList.contains('pm-task-checkbox')) {
-          const tr = view.state.tr.setNodeMarkup(nodePos, undefined, {
-            ...node.attrs,
-            checked: !node.attrs.checked
-          });
-          view.dispatch(tr);
+        if (!target?.classList.contains('pm-task-checkbox') || !isTaskNode(node)) return false;
+        event.preventDefault();
+        if (toggledOnMouseDown) {
+          toggledOnMouseDown = false;
           return true;
         }
-        return false;
+        // A click without a mousedown first (keyboard, assistive technology)
+        if (view.editable) toggleTaskAt(view, target);
+        return true;
       }
     }
   });

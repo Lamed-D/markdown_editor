@@ -189,6 +189,21 @@ describe('Paragraph / Format menu actions', () => {
     expect(editor.getMarkdown().startsWith('- 항목\n')).toBe(true);
   });
 
+  it.each([
+    ['task list', '- [ ] 할 일\n', '- [x] 할 일\n'],
+    ['mixed list', '- 항목\n- [ ] 할 일\n', '- 항목\n- [x] 할 일\n']
+  ])('a mouse click on a checkbox toggles it once (%s)', (_name, md, toggled) => {
+    const editor = makeEditor(md);
+    const box = () => editor.view.dom.querySelector('input.pm-task-checkbox') as HTMLElement;
+    // mousedown toggles; the click that follows must not toggle back
+    box().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    box().dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+    expect(editor.getMarkdown()).toBe(toggled);
+    // A click alone (keyboard) also toggles
+    box().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(editor.getMarkdown()).toBe(md);
+  });
+
   it('inserts paragraphs before/after, footnotes and comments', () => {
     const editor = makeEditor('본문');
     placeCursor(editor, '본문', 1);
