@@ -1,0 +1,96 @@
+/* Theme variables: the default palette and the built-in themes (newsprint, night, pixyll, whitey). */
+:root {
+  --bg-color: #ffffff;
+  --surface-color: #f8f8f8;
+  --surface-hover: #f3f4f6;
+  --text-color: #333333;
+  --muted-color: #64748b;
+  --border-color: #e5e7eb;
+  --code-bg: #f6f8fa;
+  --quote-border: #dfe2e5;
+  --quote-color: #64748b;
+  --link-color: #2563eb;
+  --accent-color: #2563eb;
+}
+
+:root[data-theme='newsprint'] {
+  --bg-color: #f3efe6;
+  --surface-color: #ebe5d8;
+  --surface-hover: #e2dac8;
+  --text-color: #2f2a24;
+  --muted-color: #6f665a;
+  --border-color: #d6cdbc;
+  --code-bg: #e8e1d3;
+  --quote-border: #c2b6a1;
+  --quote-color: #5e5549;
+  --link-color: #9a3412;
+  --accent-color: #9a3412;
+}
+
+:root[data-theme='night'] {
+  --bg-color: #181a1f;
+  --surface-color: #21252b;
+  --surface-hover: #2c313a;
+  --text-color: #e2e8f0;
+  --muted-color: #94a3b8;
+  --border-color: #2d333d;
+  --code-bg: #22262e;
+  --quote-border: #475569;
+  --quote-color: #94a3b8;
+  --link-color: #60a5fa;
+  --accent-color: #60a5fa;
+  /* Text on the accent: this accent is light, white on it is hard to read */
+  --on-accent: #0f172a;
+  --table-border: #3a404b;
+  --cm-keyword: #c678dd;
+  --cm-comment: #7f848e;
+  --cm-string: #98c379;
+  --cm-number: #d19a66;
+  --cm-def: #61afef;
+  --cm-variable-2: #e5c07b;
+  --cm-builtin: #56b6c2;
+  --cm-type: #e5c07b;
+  --cm-property: #e06c75;
+  --cm-operator: #56b6c2;
+  --cm-tag: #98c379;
+  --cm-atom: #61afef;
+  --cm-bracket: #abb2bf;
+  --cm-meta: #abb2bf;
+}
+
+:root[data-theme='pixyll'] {
+  --bg-color: #ffffff;
+  --surface-color: #fafafa;
+  --surface-hover: #f1f5f9;
+  --text-color: #333333;
+  --muted-color: #777777;
+  --border-color: #e5e7eb;
+  --code-bg: #f7f7f9;
+  --quote-border: #7a7a7a;
+  --quote-color: #555555;
+  --link-color: #0074d9;
+  --accent-color: #0074d9;
+}
+
+:root[data-theme='pixyll'] .write {
+  font-family: 'Merriweather', 'Noto Serif KR', Georgia, serif;
+}
+
+:root[data-theme='whitey'] {
+  --bg-color: #fcfcfc;
+  --surface-color: #f4f4f4;
+  --surface-hover: #eaeaea;
+  --text-color: #222222;
+  --muted-color: #666666;
+  --border-color: #dddddd;
+  --code-bg: #f3f3f3;
+  --quote-border: #bbbbbb;
+  --quote-color: #555555;
+  --link-color: #4183c4;
+  --accent-color: #4183c4;
+}
+
+:root[data-theme='whitey'] .write {
+  font-family: 'Vollkorn', 'Noto Serif KR', Palatino, Georgia, serif;
+}
+
