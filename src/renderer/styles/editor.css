@@ -38,6 +38,8 @@
   --quote-color: #94a3b8;
   --link-color: #60a5fa;
   --accent-color: #60a5fa;
+  /* Text on the accent: this accent is light, white on it is hard to read */
+  --on-accent: #0f172a;
   --table-border: #3a404b;
   --cm-keyword: #c678dd;
   --cm-comment: #7f848e;
@@ -580,7 +582,7 @@ body {
 
 .file-view-mode-btn.is-active {
   background: var(--accent-color);
-  color: #ffffff;
+  color: var(--on-accent, #ffffff);
   font-weight: 600;
 }
 
@@ -839,7 +841,7 @@ body {
 .search-opt-btn.is-active {
   background: var(--accent-color);
   border-color: var(--accent-color);
-  color: #ffffff;
+  color: var(--on-accent, #ffffff);
 }
 
 .search-count {
@@ -1449,7 +1451,7 @@ pre.md-code-numbered .line::before {
 .footer-badge.is-active {
   background: var(--accent-color);
   border-color: var(--accent-color);
-  color: #ffffff;
+  color: var(--on-accent, #ffffff);
 }
 
 /* status bar: modes appear only while active; path lives in the window title */
@@ -2043,7 +2045,7 @@ pre.md-code-numbered .line::before {
 .settings-primary-btn {
   background: var(--accent-color);
   border-color: var(--accent-color);
-  color: #ffffff;
+  color: var(--on-accent, #ffffff);
 }
 
 @media print {

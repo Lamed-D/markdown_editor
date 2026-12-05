@@ -644,7 +644,7 @@ pre.pm-diagram-error {
 .pm-block-source-btn.is-primary {
   background: var(--accent-color, #2563eb);
   border-color: var(--accent-color, #2563eb);
-  color: #fff;
+  color: var(--on-accent, #fff);
 }
 .pm-block-source-editor .cm-editor {
   font-family: var(--pm-monospace, Consolas, monospace);

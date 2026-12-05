@@ -44,6 +44,10 @@ function adoptTitle(el: HTMLElement): void {
     el.dataset.tip = title;
     delete el.dataset.tipShortcut;
   }
+  // The title was the only name of an icon-only control: keep it for screen readers.
+  if (!el.hasAttribute('aria-label') && !el.textContent?.trim()) {
+    el.setAttribute('aria-label', el.dataset.tip);
+  }
 }
 
 function show(el: HTMLElement): void {
