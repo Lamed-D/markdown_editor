@@ -3,6 +3,23 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-05
+
+### Tables
+- **The table toolbar no longer breaks the window.** It used to run past the right edge, adding a horizontal scrollbar to the whole app, squeeze its labels into one letter per line and cover the table's header row. It now stays inside the editor, wraps onto a second row when it has to, sits above the table (below it when there is no room) and follows the table while you scroll.
+
+### Find
+- **Find next / previous scrolls to the match.** Moving to a match that was off screen left the view where it was.
+- Reopening the find bar (`Ctrl+F`) with text still in the field shows its matches at once; it showed 0/0 and Enter did nothing until the text was edited.
+
+### Editing
+- A quick click (a touchpad tap, or a fast mouse click) sometimes left the caret where it was, so the next characters were typed in the wrong place.
+- An empty document shows a short hint where the first line goes.
+
+### Layout
+- In a narrow window the toolbar wraps by button instead of stacking each label letter by letter, and the sidebar takes less of the width.
+- Quick open (`Ctrl+P`) shortens long paths from the start, so the folder a file is in stays visible.
+
 ## [0.2.0] - 2026-12-05
 
 ### Copying and selecting
