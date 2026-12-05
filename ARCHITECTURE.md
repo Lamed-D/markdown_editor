@@ -32,7 +32,17 @@ src/
 │   ├── styles/                   # 테마 변수, 에디터·마커·콜아웃 CSS
 │   └── App.ts                    # 사이드바·다중 탭·찾기/바꾸기·초안 복구·소스 모드 컨트롤러
 ├── main/
-│   ├── index.ts                  # Electron 메인 프로세스 (ko/en 메뉴, 파일/폴더/내보내기 IPC, IPC 신뢰 경계)
+│   ├── index.ts                  # Electron 메인 프로세스 진입점 (IPC 등록, 앱 수명 주기, 단일 인스턴스)
+│   ├── bootstrap.ts              # 가장 먼저 로드: mdlocal 스킴, userData 경로, 로그
+│   ├── state.ts                  # 모듈 간 공유 상태 (창, 설정 캐시, 최근 파일 등)
+│   ├── security.ts               # IPC 신뢰 경계(handleIpc), 쓰기 허용 경로, 확인 대화상자
+│   ├── appSettings.ts            # conf.user.json 읽기/저장/적용, UI 언어, 맞춤법 검사
+│   ├── windows.ts                # 창 생성, 작업 표시줄 아이콘, 도움말/정보 창, 닫기 보호
+│   ├── menu.ts                   # ko/en 메뉴와 사용자 단축키
+│   ├── documents.ts              # 문서 읽기, 디스크 상태, 최근 파일/폴더, 열기 대화상자
+│   ├── watchers.ts / themes.ts   # 외부 변경 감지 / 사용자 테마
+│   ├── pandoc.ts / mdlocal.ts    # Pandoc 가져오기 / mdlocal: 이미지 프로토콜
+│   ├── ipc/                      # 영역별 IPC 핸들러 (files, folders, images, export, edit, app, settings)
 │   ├── fsSafe.ts                 # 원자적 파일 쓰기, 내용 해시
 │   └── log.ts                    # <userData>/logs/main.log 기록
 ├── preload/index.ts              # contextBridge IPC 브리지 (샌드박스에서 실행)
