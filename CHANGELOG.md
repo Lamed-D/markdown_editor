@@ -3,6 +3,34 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-05
+
+### Saving
+- **Saving no longer rewrites text you did not touch.** A block you did not edit is written back exactly as it was read: `*` bullets, reference links and their definitions, `[brackets]` that are not links, compact table rules, blank lines and the final newline all stay as they were. Opening a file and saving it leaves it byte for byte the same. Only the blocks you edited are written in the standard form.
+- **Single line breaks are kept by default.** A line break inside a paragraph used to be joined into one line on save.
+- Source mode shows the file as it will be saved, so switching to it and back no longer rewrites the whole document.
+
+### Version history
+- **Every save keeps the previous version.** **File → Version History** lists the saved versions of the current document, shows which lines differ from the current text, and restores one. Restoring only changes the editor content, so it can be undone, and nothing is written until you save. The file as it was before your first save is kept too.
+- On by default; Settings sets how many versions each document keeps (20 by default) or turns it off. Versions are stored in the app's data folder, not next to the document.
+
+### Sidebar
+- **Drag a file or folder onto a folder in the tree to move it.** Drop it on the empty part of the pane to move it to the opened folder. Open tabs follow the move. A folder cannot be dropped into itself or one of its own folders.
+
+### Updates
+- **Help → Check for Updates** asks GitHub for the newest release and offers to open its page. Nothing is downloaded or installed by the app. A daily check at startup can be turned on in Settings; it is off by default.
+
+### Spell check
+- **Choose the spell check languages** in Settings (for example `ko, en-US`). Languages the system does not offer are skipped. macOS uses the system spell checker, which picks languages itself.
+
+### Accessibility
+- Icon-only buttons keep a name for screen readers when the app's tooltip replaces their native one.
+- Text on accent-colored buttons is readable in the Night theme (dark on light blue; white was 2.5:1).
+
+### Development
+- ESLint, Prettier and a coverage report (`npm run lint`, `npm run format`, `npm run test:coverage`); CI runs the lint and format checks.
+- The main process (`src/main/index.ts`, 3,200 lines) and the renderer's startup code (`src/renderer/App.ts`, 3,300 lines) are split into feature modules, and `editor.css` into area files. Behavior is unchanged.
+
 ## [0.2.1] - 2026-12-05
 
 ### Tables
