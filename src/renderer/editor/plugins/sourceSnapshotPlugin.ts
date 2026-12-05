@@ -14,7 +14,9 @@ export function createSourceSnapshotPlugin(): Plugin<SourceSnapshot | undefined>
     key: sourceSnapshotKey,
     state: {
       init: (config) => (config.doc ? sourceSnapshotOf(config.doc) : undefined),
-      apply: (_tr, value) => value
+      // A transaction that replaces the whole document with parsed text carries that text's snapshot
+      apply: (tr, value) =>
+        (tr.getMeta(sourceSnapshotKey) as { snapshot?: SourceSnapshot } | undefined)?.snapshot ?? value
     }
   });
 }

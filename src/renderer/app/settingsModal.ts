@@ -72,6 +72,9 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
     setVal('set-code-linenums', ctx.currentSettings.codeLineNumbers);
     setVal('set-pandoc-path', ctx.currentSettings.pandocPath);
     setChecked('set-auto-save', ctx.currentSettings.autoSave);
+    setChecked('set-version-history', ctx.currentSettings.versionHistory);
+    setVal('set-version-history-max', String(ctx.currentSettings.versionHistoryMax));
+    setChecked('set-check-updates', ctx.currentSettings.checkForUpdates);
     setVal('set-line-ending', ctx.currentSettings.defaultLineEnding);
     setVal('set-pdf-page-size', ctx.currentSettings.pdfPageSize);
     const trEl = document.getElementById('set-text-replacements') as HTMLTextAreaElement | null;
@@ -163,6 +166,9 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
         codeLineNumbers: (getVal('set-code-linenums') || 'code') as AppSettings['codeLineNumbers'],
         pandocPath: getVal('set-pandoc-path'),
         autoSave: getChecked('set-auto-save'),
+        versionHistory: getChecked('set-version-history'),
+        versionHistoryMax: Number(getVal('set-version-history-max')) || 20,
+        checkForUpdates: getChecked('set-check-updates'),
         defaultLineEnding: getVal('set-line-ending') === 'crlf' ? 'crlf' : 'lf',
         pdfPageSize: (getVal('set-pdf-page-size') || 'A4') as AppSettings['pdfPageSize'],
         textReplacements: parseTextReplacements(

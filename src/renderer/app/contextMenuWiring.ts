@@ -7,12 +7,28 @@ import { installTooltips } from '../ui/tooltip';
 import { baseNameOf, notify, copyText } from './util';
 import type { AppContext } from './context';
 
+const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const isUnder = (p: string, dir: string) =>
+  p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
+
+/** Points open tabs at the new location of a renamed or moved file or folder. */
+export function retargetTabPaths(ctx: AppContext, oldPath: string, newPath: string): void {
+  for (const t of ctx.tabs) {
+    if (!t.filePath) continue;
+    if (samePath(t.filePath, oldPath)) {
+      t.filePath = newPath;
+      t.title = baseNameOf(newPath);
+    } else if (isUnder(t.filePath, oldPath)) {
+      t.filePath = newPath + t.filePath.slice(oldPath.length);
+    }
+  }
+  ctx.tabsApi.syncWindowContext(ctx.tabsApi.getActiveTab());
+  ctx.tabsApi.renderTabs();
+}
+
 export function installAppContextMenus(ctx: AppContext): void {
   const { tabs, closedTabs } = ctx;
   // ---- HTML context menus (replaces the native menu and its "Inspect Element") & tooltips ----
-  const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const isUnder = (p: string, dir: string) =>
-    p.toLowerCase().startsWith(`${dir.toLowerCase()}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
   installTooltips();
   installContextMenus({
     editor: ctx.editor,
@@ -38,19 +54,7 @@ export function installAppContextMenus(ctx: AppContext): void {
     openFolder: () => void ctx.sidebar.triggerOpenFolder(),
     showSidebarSearch: () => ctx.actions.dispatchView('sidebar:search'),
     showSidebarFiles: () => ctx.actions.dispatchView('sidebar:files'),
-    onPathRenamed: (oldPath, newPath) => {
-      for (const t of tabs) {
-        if (!t.filePath) continue;
-        if (samePath(t.filePath, oldPath)) {
-          t.filePath = newPath;
-          t.title = baseNameOf(newPath);
-        } else if (isUnder(t.filePath, oldPath)) {
-          t.filePath = newPath + t.filePath.slice(oldPath.length);
-        }
-      }
-      ctx.tabsApi.syncWindowContext(ctx.tabsApi.getActiveTab());
-      ctx.tabsApi.renderTabs();
-    },
+    onPathRenamed: (oldPath, newPath) => retargetTabPaths(ctx, oldPath, newPath),
     onPathTrashed: (path) => {
       let affected = false;
       for (const t of tabs) {

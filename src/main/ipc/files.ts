@@ -10,7 +10,7 @@ import { t } from '../../shared/i18n';
 import { encodeText } from '../../shared/textEncoding';
 import { hashBytes, writeFileAtomic } from '../fsSafe';
 import { logError } from '../log';
-import { isPlainFileName } from '../pathPolicy';
+import { isPlainFileName, moveIntoDirTarget } from '../pathPolicy';
 import {
   isTrustedSender,
   handleIpc,
@@ -32,6 +32,7 @@ import {
 } from '../documents';
 import { setWatchedFiles } from '../watchers';
 import { state } from '../state';
+import { recordSavedVersion, seedVersionHistory } from './history';
 
 /**
  * True when `target` is `source` under a name that differs only in letter case, on a file
@@ -125,6 +126,8 @@ export function registerFileIpc(): void {
         bytes = new TextEncoder().encode(outContent);
       }
 
+      // Replacing a document for the first time: keep what was on disk as its first version
+      if (!pickedInDialog || known) await seedVersionHistory(targetPath, known?.encoding);
       diskStates.markSelfWrite(win.id, targetPath);
       try {
         await writeFileAtomic(targetPath, bytes);
@@ -158,6 +161,7 @@ export function registerFileIpc(): void {
       state.windowActivePaths.set(win.id, targetPath);
       win.setTitle(windowTitle(basename(targetPath)));
       noteRecentFile(targetPath);
+      void recordSavedVersion(targetPath, outContent);
       return { filePath: targetPath, encoding: usedEncoding, encodingFallback: usedEncoding !== wantedEncoding };
     }
   );
@@ -341,6 +345,41 @@ export function registerFileIpc(): void {
       }
       return { filePath: target };
     } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  // Sidebar drag and drop: moves a file or folder into another folder, keeping its name
+  handleIpc('file:movePathInto', async (evt, payload: { srcPath: string; destDir: string }) => {
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const srcPath = payload?.srcPath;
+    const destDir = payload?.destDir;
+    if (typeof srcPath !== 'string' || typeof destDir !== 'string') return { error: t('file.changeCancelled') };
+    const plan = moveIntoDirTarget(srcPath, destDir);
+    if ('refused' in plan) return plan.refused === 'same' ? { filePath: srcPath } : { error: t('file.moveIntoSelf') };
+    // Both ends come from the page: each must be inside what this window may change
+    if (!win || !(await allowPathChange(win, srcPath)) || !(await allowPathChange(win, destDir))) {
+      return { error: t('file.changeCancelled') };
+    }
+    let isDir: boolean;
+    try {
+      isDir = (await stat(srcPath)).isDirectory();
+      if (!(await stat(destDir)).isDirectory()) return { error: t('file.targetNotFound') };
+    } catch {
+      return { error: t('file.targetNotFound') };
+    }
+    const target = plan.target;
+    if (existsSync(target)) return { error: t('file.nameExists', { name: basename(target) }) };
+    try {
+      diskStates.markSelfWrite(win.id, srcPath);
+      await rename(srcPath, target);
+      diskStates.movePath(win.id, srcPath, target);
+      pathGrants.movePath(win.id, srcPath, target);
+      if (state.windowActivePaths.get(win.id) === srcPath) state.windowActivePaths.set(win.id, target);
+      if (!isDir) grantWritePath(win, target);
+      return { filePath: target };
+    } catch (err) {
+      // Another drive (EXDEV) or a locked file: nothing was moved
       return { error: err instanceof Error ? err.message : String(err) };
     }
   });

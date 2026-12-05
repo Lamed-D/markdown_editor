@@ -160,6 +160,11 @@ export interface EditorAPI {
   createFolder: (parentPath: string, name: string) => Promise<{ dirPath?: string; error?: string }>;
   renamePath: (filePath: string, newName: string) => Promise<{ filePath?: string; error?: string }>;
   duplicatePath: (filePath: string) => Promise<{ filePath?: string; error?: string }>;
+  /** Moves a file or folder into `destDir` (sidebar drag and drop). */
+  movePathInto: (srcPath: string, destDir: string) => Promise<{ filePath?: string; error?: string }>;
+  // ---- Version history ----
+  listHistory: (filePath: string) => Promise<Array<{ id: string; time: number; size: number }>>;
+  readHistory: (filePath: string, id: string) => Promise<string | null>;
   openFileInNewWindow: (filePath: string) => Promise<void>;
   // ---- Image / graphic file actions ----
   moveImage: (src: string) => Promise<{ src?: string; absPath?: string; error?: string } | null>;
@@ -320,6 +325,9 @@ const api: EditorAPI = {
   createFolder: (parentPath, name) => ipcRenderer.invoke('folder:createDir', { parentPath, name }),
   renamePath: (filePath, newName) => ipcRenderer.invoke('file:renamePath', { filePath, newName }),
   duplicatePath: (filePath) => ipcRenderer.invoke('file:duplicatePath', filePath),
+  movePathInto: (srcPath, destDir) => ipcRenderer.invoke('file:movePathInto', { srcPath, destDir }),
+  listHistory: (filePath) => ipcRenderer.invoke('history:list', filePath),
+  readHistory: (filePath, id) => ipcRenderer.invoke('history:read', { filePath, id }),
   openFileInNewWindow: (filePath) => ipcRenderer.invoke('window:openFile', filePath),
   moveImage: (src) => ipcRenderer.invoke('image:moveTo', src),
   saveImageAs: (src) => ipcRenderer.invoke('image:saveAs', src),

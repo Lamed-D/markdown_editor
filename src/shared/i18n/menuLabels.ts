@@ -31,6 +31,8 @@ export const MENU_LABELS_EN: Readonly<Record<string, string>> = {
   '다른 이름으로 저장...': 'Save As...',
   '모두 저장': 'Save All',
   '자동 저장': 'Auto Save',
+  '버전 기록...': 'Version History...',
+  '업데이트 확인...': 'Check for Updates...',
   '디스크에서 다시 불러오기': 'Reload from Disk',
   '인코딩 지정하여 다시 열기': 'Reopen with Encoding',
   '파일 위치 열기': 'Reveal in File Explorer',

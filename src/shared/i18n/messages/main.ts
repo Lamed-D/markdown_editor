@@ -8,6 +8,14 @@ export const ko = {
   'app.windowTitle': '{name} - 마크다운 편집기',
 
   'dialog.ok': '확인',
+  'update.title': '업데이트 확인',
+  'update.available': '새 버전 {version}이(가) 나왔습니다.',
+  'update.current': '지금 쓰는 버전은 {version}입니다. 릴리스 페이지에서 새 버전을 내려받을 수 있습니다.',
+  'update.openPage': '릴리스 페이지 열기',
+  'update.later': '나중에',
+  'update.upToDate': '최신 버전({version})을 쓰고 있습니다.',
+  'update.failed': '업데이트 정보를 가져오지 못했습니다.',
+  'file.moveIntoSelf': '폴더를 자기 자신이나 그 안의 폴더로 옮길 수 없습니다.',
   'dialog.cancel': '취소',
 
   'about.title': '마크다운 편집기 정보',
@@ -137,6 +145,14 @@ export const en: Messages<typeof ko> = {
   'app.windowTitle': '{name} - Markdown Editor',
 
   'dialog.ok': 'OK',
+  'update.title': 'Check for Updates',
+  'update.available': 'Version {version} is available.',
+  'update.current': 'You are using version {version}. The new version can be downloaded from the release page.',
+  'update.openPage': 'Open Release Page',
+  'update.later': 'Later',
+  'update.upToDate': 'You are using the latest version ({version}).',
+  'update.failed': 'Could not get update information.',
+  'file.moveIntoSelf': 'A folder cannot be moved into itself or one of its own folders.',
   'dialog.cancel': 'Cancel',
 
   'about.title': 'About Markdown Editor',

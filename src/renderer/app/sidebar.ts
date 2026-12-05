@@ -11,6 +11,10 @@ import { findMatchesInDoc, updateSearchQuery } from '../editor/plugins/searchPlu
 import { baseNameOf, escapeHtml, notify } from './util';
 import { FILE_VIEW_MODE_STORAGE_KEY } from './session';
 import type { AppContext, SidebarApi } from './context';
+import { retargetTabPaths } from './contextMenuWiring';
+
+/** Drag data type of a sidebar item (its path), so OS file drops are told apart. */
+const TREE_ITEM_MIME = 'application/x-md-editor-path';
 
 export function createSidebar(ctx: AppContext): SidebarApi {
   const { fileSortOpts } = ctx;
@@ -41,6 +45,62 @@ export function createSidebar(ctx: AppContext): SidebarApi {
     }
   };
 
+  // ---- Drag a file or folder onto a folder (or the empty tree area = the opened folder) ----
+  const moveIntoFolder = async (srcPath: string, destDir: string) => {
+    const res = await window.editorAPI?.movePathInto?.(srcPath, destDir);
+    if (!res) return;
+    if (res.error) {
+      notify(t('sidebar.moveFailed'), res.error);
+      return;
+    }
+    if (res.filePath && res.filePath !== srcPath) {
+      if (collapsedDirs.has(srcPath)) {
+        collapsedDirs.delete(srcPath);
+        collapsedDirs.add(res.filePath);
+      }
+      retargetTabPaths(ctx, srcPath, res.filePath);
+      await refreshFolderTree();
+    }
+  };
+  const isTreeDrag = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes(TREE_ITEM_MIME));
+  const clearDropMarks = () =>
+    sidebarEl?.querySelectorAll('.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
+  const makeDraggable = (row: HTMLElement, path: string) => {
+    row.draggable = true;
+    row.addEventListener('dragstart', (e) => {
+      e.dataTransfer?.setData(TREE_ITEM_MIME, path);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    row.addEventListener('dragend', clearDropMarks);
+  };
+  const makeDropTarget = (el: HTMLElement, dirPath: () => string | null) => {
+    el.addEventListener('dragover', (e) => {
+      if (!isTreeDrag(e) || !dirPath()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      if (!el.classList.contains('is-drop-target')) {
+        clearDropMarks();
+        el.classList.add('is-drop-target');
+      }
+    });
+    el.addEventListener('dragleave', (e) => {
+      if (!el.contains(e.relatedTarget as Node | null)) el.classList.remove('is-drop-target');
+    });
+    el.addEventListener('drop', (e) => {
+      const src = e.dataTransfer?.getData(TREE_ITEM_MIME);
+      const dest = dirPath();
+      clearDropMarks();
+      if (!isTreeDrag(e) || !src || !dest) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void moveIntoFolder(src, dest);
+    });
+  };
+  // The whole Files pane (also the empty space below the tree) stands for the opened folder
+  const filesPaneEl = document.getElementById('sidebar-pane-files') ?? fileTreeHostEl;
+  if (filesPaneEl) makeDropTarget(filesPaneEl, () => (ctx.fileViewMode === 'tree' ? ctx.currentFolderRoot : null));
+
   const renderFileTreeNodes = (nodes: FileTreeNode[], depth: number): HTMLElement => {
     const ul = document.createElement('ul');
     ul.className = 'file-tree-list';
@@ -53,6 +113,8 @@ export function createSidebar(ctx: AppContext): SidebarApi {
       row.style.paddingLeft = `${8 + depth * 14}px`;
       row.dataset.path = node.path;
       row.dataset.kind = node.isDirectory ? 'dir' : 'file';
+      makeDraggable(row, node.path);
+      if (node.isDirectory) makeDropTarget(row, () => node.path);
       const nameSpan = document.createElement('span');
       nameSpan.className = 'file-tree-name';
       nameSpan.textContent = node.name;

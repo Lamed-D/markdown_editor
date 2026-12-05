@@ -49,7 +49,7 @@ import { extractFrontMatterProperty } from '../../shared/htmlSanitize';
 import type { AppSettings, TextReplacementRule } from '../../shared/settings';
 import { parseDocument, parseMarkdown } from './markdown/parser';
 import { serializeDocument, serializeMarkdown } from './markdown/serializer';
-import { setPreserveSingleLineBreak } from '../../core/markdown';
+import { setPreserveSingleLineBreak, sourceSnapshotOf } from '../../core/markdown';
 import { clearMathCache, resetMathNumbers, setMathAutoNumbering } from './math/mathjaxEngine';
 import {
   CodeBlockView,
@@ -72,7 +72,7 @@ import {
   expandMarkSourceAtSelection
 } from './plugins/rawMarkEditPlugin';
 import { createImageAlignPlugin } from './plugins/imageAlignPlugin';
-import { createSourceSnapshotPlugin, getSourceSnapshot } from './plugins/sourceSnapshotPlugin';
+import { createSourceSnapshotPlugin, getSourceSnapshot, sourceSnapshotKey } from './plugins/sourceSnapshotPlugin';
 import { findBlockSourceTarget, openBlockSourceEditor } from './blockSourceEditor';
 import { createSearchPlugin } from './plugins/searchPlugin';
 import { editorSchema } from './schema';
@@ -93,6 +93,8 @@ export interface MarkdownEditorController {
   view: EditorView;
   getMarkdown: () => string;
   setMarkdown: (md: string) => void;
+  /** Replaces the whole document as one undoable edit (restoring a saved version). */
+  replaceMarkdown: (md: string) => void;
   getStats: () => DocumentStats;
   getHeadings: () => HeadingItem[];
   scrollToPos: (pos: number) => void;
@@ -923,6 +925,13 @@ export function createMarkdownEditor(
         plugins: view.state.plugins
       });
       view.updateState(nextState);
+    },
+    replaceMarkdown: (md: string) => {
+      const nextDoc = parseDocument(md);
+      const tr = view.state.tr
+        .replaceWith(0, view.state.doc.content.size, nextDoc.content)
+        .setMeta(sourceSnapshotKey, { snapshot: sourceSnapshotOf(nextDoc) });
+      view.dispatch(tr.scrollIntoView());
     },
     getStats: (): DocumentStats => {
       const text = view.state.doc.textBetween(0, view.state.doc.content.size, '\n', '\n');

@@ -24,6 +24,8 @@ import { registerImageIpc } from './ipc/images';
 import { registerEditIpc } from './ipc/edit';
 import { registerAppIpc } from './ipc/app';
 import { registerExportIpc } from './ipc/export';
+import { registerHistoryIpc } from './ipc/history';
+import { scheduledUpdateCheck } from './updates';
 import { state } from './state';
 
 export type { FileTreeNode, FolderSearchHit } from './documents';
@@ -38,6 +40,7 @@ registerImageIpc();
 registerEditIpc();
 registerAppIpc();
 registerExportIpc();
+registerHistoryIpc();
 
 app.whenReady().then(async () => {
   registerMdlocalProtocol();
@@ -65,6 +68,8 @@ app.whenReady().then(async () => {
     state.mainWindow = createWindow();
   }
   warnAboutSettingsBackup();
+  // After the window is up, so a slow network never delays startup
+  setTimeout(() => void scheduledUpdateCheck(), 5000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       state.mainWindow = createWindow();

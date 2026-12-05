@@ -9,6 +9,7 @@ import { getLocale, t } from '../../shared/i18n';
 import { normalizeThemeId, type LineEnding } from '../../shared/settings';
 import type { EditorAction } from '../editor/createEditor';
 import { showPromptDialog } from '../promptDialog';
+import { showHistoryDialog } from '../historyDialog';
 import { texToMathML } from '../editor/math/mathjaxEngine';
 import { autoIndentActiveCodeBlock } from '../editor/nodeviews/codeBlockView';
 import { getLastActiveMath } from '../editor/nodeviews/mathView';
@@ -204,6 +205,31 @@ export function createMenuActions(ctx: AppContext): MenuActionsApi {
           if (!(await ctx.tabsApi.saveTab(t, false))) break;
         }
         if (tabs.some((t) => t.id === startId)) ctx.tabsApi.switchToTab(startId);
+        break;
+      }
+      case 'versionHistory': {
+        const api = window.editorAPI;
+        const path = tab.filePath;
+        if (!path || !api?.listHistory) {
+          notify(t('history.title'), t('history.unsaved'));
+          break;
+        }
+        ctx.source.ensureRenderedView();
+        // Versions are stored as saved (maybe CRLF); the editor works with LF
+        const toLf = (text: string) => ctx.tabsApi.normalizeIncoming(text).content;
+        const restored = await showHistoryDialog({
+          list: () => api.listHistory(path),
+          read: async (id) => {
+            const text = await api.readHistory(path, id);
+            return text === null ? null : toLf(text);
+          },
+          current: () => ctx.tabsApi.getCurrentMarkdown()
+        });
+        // Not written to disk: the tab becomes modified and the restore can be undone
+        if (restored !== null && ctx.activeTabId === tab.id) {
+          ctx.editor.replaceMarkdown(restored);
+          ctx.outline.renderOutline();
+        }
         break;
       }
       case 'reloadFromDisk': {

@@ -29,6 +29,7 @@ import {
 } from './documents';
 import { ensureThemesDir, refreshUserThemes } from './themes';
 import { importDocumentWithPandoc } from './pandoc';
+import { checkForUpdatesInteractive } from './updates';
 import { state } from './state';
 
 /** Built-in accelerator per menu label, recorded while the menu template is built. */
@@ -220,6 +221,10 @@ export function buildMenu(): void {
         withAcc('디스크에서 다시 불러오기', undefined, {
           enabled: ui.hasFile,
           click: () => sendAction('reloadFromDisk')
+        }),
+        withAcc('버전 기록...', undefined, {
+          enabled: ui.hasFile,
+          click: () => sendAction('versionHistory')
         }),
         {
           label: '인코딩 지정하여 다시 열기',
@@ -762,6 +767,7 @@ export function buildMenu(): void {
           click: () => shell.showItemInFolder(getSettingsPath())
         },
         { type: 'separator' },
+        { label: '업데이트 확인...', click: () => void checkForUpdatesInteractive() },
         { label: '정보', click: () => showAboutDialog() }
       ]
     }

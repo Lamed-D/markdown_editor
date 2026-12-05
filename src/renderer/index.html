@@ -289,6 +289,18 @@
                   <input id="set-auto-save" type="checkbox" />
                   <span data-i18n="settings.autoSave">자동 저장 (경로가 있는 문서를 편집 후 1.5초 뒤 저장)</span>
                 </label>
+                <label class="settings-check">
+                  <input id="set-version-history" type="checkbox" />
+                  <span data-i18n="settings.versionHistory">저장할 때마다 버전 기록 남기기 (파일 → 버전 기록)</span>
+                </label>
+                <label class="settings-row">
+                  <span data-i18n="settings.versionHistoryMax">문서마다 보관할 버전 수</span>
+                  <input id="set-version-history-max" type="number" min="1" max="200" value="20" />
+                </label>
+                <label class="settings-check">
+                  <input id="set-check-updates" type="checkbox" />
+                  <span data-i18n="settings.checkForUpdates">하루 한 번 새 버전 확인 (GitHub, 알림만 함)</span>
+                </label>
                 <label class="settings-row">
                   <span data-i18n="settings.lineEnding">새 문서의 줄 끝</span>
                   <select id="set-line-ending">

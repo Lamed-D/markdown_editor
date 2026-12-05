@@ -596,6 +596,13 @@ body {
   font-weight: 600;
 }
 
+/* Sidebar drag and drop: the folder an item would be moved into */
+.file-tree-row.is-drop-target,
+#sidebar-pane-files.is-drop-target {
+  outline: 2px dashed var(--accent-color);
+  outline-offset: -2px;
+}
+
 .outline-list {
   display: flex;
   flex-direction: column;

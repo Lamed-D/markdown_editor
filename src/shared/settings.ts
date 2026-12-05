@@ -57,6 +57,12 @@ export interface AppSettings {
   visibleBr: boolean;
   /** Auto-save documents that already have a file path . */
   autoSave: boolean;
+  /** Keep a copy of every saved version (File → Version History). */
+  versionHistory: boolean;
+  /** Versions kept per document (1–200); older ones are deleted. */
+  versionHistoryMax: number;
+  /** Look for a newer release on GitHub once a day (only tells; nothing is installed). */
+  checkForUpdates: boolean;
   /** Line ending used for new documents; opened files keep their detected ending. */
   defaultLineEnding: LineEnding;
   /** File name (without `.css`) of a user theme in `<userData>/themes`, or '' for built-in. */
@@ -111,6 +117,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   indentFirstLine: false,
   visibleBr: false,
   autoSave: false,
+  versionHistory: true,
+  versionHistoryMax: 20,
+  checkForUpdates: false,
   defaultLineEnding: 'lf',
   customTheme: '',
   pdfPageSize: 'A4',
@@ -247,6 +256,12 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
     indentFirstLine: typeof raw.indentFirstLine === 'boolean' ? raw.indentFirstLine : DEFAULT_SETTINGS.indentFirstLine,
     visibleBr: typeof raw.visibleBr === 'boolean' ? raw.visibleBr : DEFAULT_SETTINGS.visibleBr,
     autoSave: typeof raw.autoSave === 'boolean' ? raw.autoSave : DEFAULT_SETTINGS.autoSave,
+    versionHistory: typeof raw.versionHistory === 'boolean' ? raw.versionHistory : DEFAULT_SETTINGS.versionHistory,
+    versionHistoryMax:
+      typeof raw.versionHistoryMax === 'number' && Number.isFinite(raw.versionHistoryMax)
+        ? Math.min(200, Math.max(1, Math.round(raw.versionHistoryMax)))
+        : DEFAULT_SETTINGS.versionHistoryMax,
+    checkForUpdates: typeof raw.checkForUpdates === 'boolean' ? raw.checkForUpdates : DEFAULT_SETTINGS.checkForUpdates,
     defaultLineEnding: raw.defaultLineEnding === 'crlf' ? 'crlf' : 'lf',
     customTheme: typeof raw.customTheme === 'string' && isSafeThemeName(raw.customTheme) ? raw.customTheme : '',
     pdfPageSize: PDF_PAGE_SIZES.includes(raw.pdfPageSize as PdfPageSize)
