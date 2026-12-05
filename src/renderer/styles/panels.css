@@ -627,3 +627,80 @@
     display: none !important;
   }
 }
+
+/* Version history dialog */
+.prompt-dialog.history-dialog {
+  width: min(860px, 94vw);
+}
+
+.history-body {
+  display: flex;
+  gap: 12px;
+  height: min(60vh, 520px);
+}
+
+.history-list {
+  flex: 0 0 210px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+
+.history-item {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.history-item:hover {
+  background: var(--surface-hover);
+}
+
+.history-item[aria-selected='true'] {
+  background: var(--accent-color);
+  color: var(--on-accent, #ffffff);
+}
+
+.history-empty {
+  padding: 10px;
+  font-size: 0.85rem;
+  color: var(--muted-color);
+}
+
+.history-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 0.85rem;
+}
+
+.history-diff-stats {
+  color: var(--muted-color);
+  margin-bottom: 6px;
+}
+
+.history-diff {
+  margin: 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.history-diff-line.is-add {
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.history-diff-line.is-del {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.history-diff-gap {
+  color: var(--muted-color);
+}
