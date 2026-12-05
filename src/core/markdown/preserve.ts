@@ -122,7 +122,7 @@ function definitionLines(gap: string): string[] {
 export function serializeMarkdownPreserving(doc: DocNode, snapshot?: SourceSnapshot): string {
   const whole = docSources.get(doc);
   if (whole !== undefined) return whole;
-  return serializeMarkdownPreservingWithMap(doc, snapshot).markdown;
+  return assembleWithMap(doc, snapshot, false).markdown;
 }
 
 /**
@@ -174,7 +174,11 @@ function lighterEscapes(node: DocNode, strict: string, snap: SourceSnapshot): st
   return a && b && a.eq(b) ? light : strict;
 }
 
-function assembleWithMap(doc: DocNode, snapshot?: SourceSnapshot): { markdown: string; blocks: SerializedBlock[] } {
+function assembleWithMap(
+  doc: DocNode,
+  snapshot?: SourceSnapshot,
+  withMap = true
+): { markdown: string; blocks: SerializedBlock[] } {
   const normalized = serializeMarkdownDocWithMap(doc);
   const { markdown, blocks } = normalized;
   const infos: Array<BlockSource | undefined> = [];
@@ -209,6 +213,7 @@ function assembleWithMap(doc: DocNode, snapshot?: SourceSnapshot): { markdown: s
   const orphans: string[] = [];
   const outBlocks: SerializedBlock[] = [];
   let out = '';
+  let cursor = 0;
 
   const first = infos[0];
   if (first && first.snap === snap && first.index === 0) out += snap.prefix;
@@ -221,12 +226,20 @@ function assembleWithMap(doc: DocNode, snapshot?: SourceSnapshot): { markdown: s
     const body = own ? own.text : lighterEscapes(tops[k].node, piece.body, snap);
     const shift = out.length - starts[k];
     const top = tops[k];
-    const inTop = (b: SerializedBlock) => b.pos >= top.pos && b.pos < top.pos + top.node.nodeSize;
-    if (body === piece.body) {
+    // `blocks` is in document order: walk it once (a scan per top-level block was quadratic
+    // and cost most of every keystroke in a long document)
+    const topEnd = top.pos + top.node.nodeSize;
+    while (cursor < blocks.length && blocks[cursor].pos < top.pos) cursor++;
+    const firstInTop = cursor;
+    while (cursor < blocks.length && blocks[cursor].pos < topEnd) cursor++;
+    if (!withMap) {
+      // Saving: only the text is needed
+    } else if (body === piece.body) {
       // Same text as the normalized form: every nested block range carries over.
-      for (const b of blocks)
-        if (inTop(b))
-          outBlocks.push({ ...b, from: b.from + shift, to: Math.min(b.to + shift, out.length + body.length) });
+      for (let b = firstInTop; b < cursor; b++) {
+        const blk = blocks[b];
+        outBlocks.push({ ...blk, from: blk.from + shift, to: Math.min(blk.to + shift, out.length + body.length) });
+      }
     } else {
       outBlocks.push({ pos: top.pos, node: top.node, from: out.length, to: out.length + body.length });
     }
