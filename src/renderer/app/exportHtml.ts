@@ -345,8 +345,9 @@ async function embedFontFaces(css: string, text: string): Promise<string> {
     const range = /unicode-range:\s*([^;]+);?/i.exec(face)?.[1] ?? null;
     let replacement = '';
     if (unicodeRangeHits(range, codePoints)) {
-      const urls = [...face.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map((m) => m[1]);
-      let next = face;
+      // Keep only the first source (woff2): every browser that reads it skips the fallbacks.
+      let next = face.replace(/(src:\s*url\([^)]*\)(?:\s*format\([^)]*\))?)[^;}]*/i, '$1');
+      const urls = [...next.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map((m) => m[1]);
       let ok = true;
       for (const url of urls) {
         if (url.startsWith('data:')) continue;
@@ -388,9 +389,12 @@ function printCss(pdf: PdfExportOptions): string {
 /* print layout (PDF export) */
 html, body { background: ${pdf.printBackground ? 'var(--bg-color, #fff)' : '#fff'} !important; }
 #write { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+#write .pm-front-matter-wrap, #write .pm-front-matter, #write pre[data-front-matter] { display: none !important; }
 #write img, #write video, #write canvas, figure.md-diagram svg { max-width: 100% !important; height: auto !important; }
 #write mjx-container[display="true"] { max-width: 100%; overflow-x: hidden; }
 #write pre, #write pre code { white-space: pre-wrap !important; overflow-wrap: anywhere; word-break: break-word; overflow: visible !important; }
+/* A wrapped numbered line continues after the number column, not under it */
+#write pre.md-code-numbered .line { padding-left: 5ch; text-indent: -5ch; }
 #write table { max-width: 100%; }
 #write table td, #write table th { overflow-wrap: anywhere; }
 #write thead { display: table-header-group; }

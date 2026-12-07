@@ -72,16 +72,22 @@ export interface GraphicPayload {
  * canvas that drew SVG with <foreignObject> (mermaid HTML labels), but capturing a page works.
  */
 export async function renderSvgToImage(payload: GraphicPayload, scale = 2): Promise<Electron.NativeImage> {
-  const w = Math.max(1, Math.ceil(payload.width * scale));
-  const h = Math.max(1, Math.ceil(payload.height * scale));
+  // Stay within what a GPU texture can hold for very large graphics.
+  const fit = Math.min(scale, 8000 / Math.max(1, payload.width), 8000 / Math.max(1, payload.height));
+  const w = Math.max(1, Math.ceil(payload.width * fit));
+  const h = Math.max(1, Math.ceil(payload.height * fit));
   const win = new BrowserWindow({
     show: false,
-    width: w,
-    height: h,
+    width: 100,
+    height: 100,
     useContentSize: true,
     frame: false,
+    // A window created larger than the screen is shrunk to it, which cut off the right or bottom
+    // of wide diagrams; growing it afterwards with this flag keeps the full size.
+    enableLargerThanScreen: true,
     webPreferences: { offscreen: true, javascript: false, sandbox: true }
   });
+  win.setBounds({ x: 0, y: 0, width: w, height: h });
   try {
     const bg = payload.background || 'transparent';
     const html =

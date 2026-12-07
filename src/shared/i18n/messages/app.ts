@@ -355,7 +355,6 @@ export const ko = {
   'exportDialog.enginePandoc': 'Pandoc (따로 설치 필요)',
   'exportDialog.embedFonts': '글꼴을 HTML 파일에 넣기 (다른 컴퓨터에서도 같은 모양)',
   'exportDialog.hint': '이 설정은 저장되어 [이전 설정으로 내보내기]에도 쓰입니다.',
-  'exportDialog.working': '{format} 만드는 중…',
   'settings.exportOptionsHint': '용지 크기·여백·글꼴 등은 파일 → 내보내기에서 형식을 고르면 나오는 창에서 정합니다.',
 
   'kb.pressKey': '키를 누르세요…',
@@ -723,7 +722,6 @@ export const en: Messages<typeof ko> = {
   'exportDialog.enginePandoc': 'Pandoc (must be installed separately)',
   'exportDialog.embedFonts': 'Embed fonts in the HTML file (looks the same on other computers)',
   'exportDialog.hint': 'These settings are remembered and used by Export with Previous Settings.',
-  'exportDialog.working': 'Creating {format}…',
   'settings.exportOptionsHint':
     'Paper size, margins, fonts and more are set in the window that opens when you pick a format under File → Export.',
 

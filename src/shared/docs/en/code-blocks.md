@@ -182,8 +182,10 @@ export function clamp(value: number, min: number, max: number): number {
 
 | Target | Line numbers | Highlighted lines | Title |
 | :--- | :---: | :---: | :---: |
-| PDF / print | ✅ as on screen | ✅ | ✅ |
+| PDF | ✅ (long lines wrap to the page width) | ✅ | ✅ |
+| Print | ✅ as on screen | ✅ | ✅ |
 | HTML export | ✅ drawn by CSS (copying the code leaves them out) | ✅ | ✅ caption above the block |
+| Word (.docx) export | ✅ number before each line | ✅ shaded line | ✅ caption above the block |
 | Copy as / save to Markdown | option text kept | option text kept | option text kept |
 | GitHub, GitLab, … | ignored (language colors only) | ignored | ignored |
 | Docusaurus, rehype-pretty-code, Expressive Code | mostly the same syntax | mostly the same syntax | mostly the same syntax |

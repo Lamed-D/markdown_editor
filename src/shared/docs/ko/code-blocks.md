@@ -182,8 +182,10 @@ export function clamp(value: number, min: number, max: number): number {
 
 | 대상 | 줄 번호 | 줄 강조 | 제목 |
 | :--- | :---: | :---: | :---: |
-| PDF / 인쇄 | ✅ 화면 그대로 | ✅ | ✅ |
+| PDF | ✅ (긴 줄은 용지 폭에 맞춰 줄바꿈) | ✅ | ✅ |
+| 인쇄 | ✅ 화면 그대로 | ✅ | ✅ |
 | HTML 내보내기 | ✅ CSS로 표시(복사해도 번호는 안 딸려 옴) | ✅ | ✅ 블록 위 제목 |
+| Word(.docx) 내보내기 | ✅ 줄 앞 번호 | ✅ 줄 음영 | ✅ 블록 위 제목 |
 | 마크다운으로 복사 / 저장 | 옵션 문자열 그대로 | 옵션 문자열 그대로 | 옵션 문자열 그대로 |
 | GitHub·GitLab 등 | 무시됨 (언어 색상만 적용) | 무시됨 | 무시됨 |
 | Docusaurus · rehype-pretty-code · Expressive Code | 대부분 같은 문법 지원 | 대부분 같은 문법 지원 | 대부분 같은 문법 지원 |

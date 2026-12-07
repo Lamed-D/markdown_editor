@@ -417,9 +417,55 @@ function lengthPx(value: string | null): number {
   }
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** How far a MathJax SVG reaches below the baseline (`vertical-align: -0.566ex`), in px. */
+function descentOf(svg: SVGSVGElement): number {
+  return Math.max(0, -lengthPx(/vertical-align:\s*([^;]+)/.exec(svg.getAttribute('style') ?? '')?.[1] ?? null));
+}
+
 /**
- * Measures `markup` (which holds one `<svg>`) in a hidden host with black text, and returns a
- * standalone SVG with explicit pixel size and no `currentColor`.
+ * Joins the pieces MathJax 4 draws a breakable inline formula as (one `<svg>` per segment) into
+ * one SVG, each piece placed where the browser drew it.
+ */
+function joinSvgPieces(pieces: SVGSVGElement[], alt: string): ExportGraphic | null {
+  const rects = pieces.map((p) => p.getBoundingClientRect());
+  const left = Math.min(...rects.map((r) => r.left));
+  const top = Math.min(...rects.map((r) => r.top));
+  const width = round2(Math.max(...rects.map((r) => r.right)) - left);
+  const height = round2(Math.max(...rects.map((r) => r.bottom)) - top);
+  if (!(width > 0) || !(height > 0)) return null;
+  const serializer = new XMLSerializer();
+  const parts = pieces.map((piece, i) => {
+    const r = rects[i];
+    const vb = piece.viewBox?.baseVal;
+    const inner = Array.from(piece.childNodes)
+      .map((n) => serializer.serializeToString(n))
+      .join('');
+    const fit =
+      vb && vb.width > 0 && vb.height > 0
+        ? ` scale(${r.width / vb.width} ${r.height / vb.height}) translate(${-vb.x} ${-vb.y})`
+        : '';
+    return `<g transform="translate(${round2(r.left - left)} ${round2(r.top - top)})${fit}">${inner}</g>`;
+  });
+  const baseline = rects[0].bottom - descentOf(pieces[0]);
+  const descent = round2(Math.max(0, top + height - baseline));
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="color:#000000">` +
+    `${parts.join('')}</svg>`;
+  return {
+    svg: svg.replace(/currentColor/g, '#000000'),
+    width,
+    height,
+    ...(descent ? { descent } : {}),
+    alt
+  };
+}
+
+/**
+ * Measures `markup` (which holds an `<svg>`, or several for a broken inline formula) in a hidden
+ * host with black text, and returns a standalone SVG with explicit pixel size and no `currentColor`.
+ * SVGs sized relative to their container (mermaid's `width="100%"`) get their natural size.
  */
 export function measureSvg(markup: string, alt: string): ExportGraphic | null {
   const host = document.createElement('div');
@@ -429,20 +475,28 @@ export function measureSvg(markup: string, alt: string): ExportGraphic | null {
   host.innerHTML = markup;
   document.body.appendChild(host);
   try {
-    const svg = host.querySelector('svg');
-    if (!svg) return null;
-    svg.style.removeProperty('max-width');
-    const rect = svg.getBoundingClientRect();
+    const pieces = Array.from(host.querySelectorAll('svg')).filter((s) => !s.parentElement?.closest('svg'));
+    if (pieces.length === 0) return null;
+    pieces.forEach((p) => p.style.removeProperty('max-width'));
+    if (pieces.length > 1) return joinSvgPieces(pieces, alt);
+    const svg = pieces[0];
     const viewBox = svg.viewBox?.baseVal;
-    let width = rect.width || lengthPx(svg.getAttribute('width')) || viewBox?.width || 0;
-    let height = rect.height || lengthPx(svg.getAttribute('height')) || viewBox?.height || 0;
+    const widthAttr = svg.getAttribute('width') ?? '';
+    const relative = !widthAttr || widthAttr.includes('%');
+    let width: number;
+    let height: number;
+    if (relative && viewBox && viewBox.width > 0 && viewBox.height > 0) {
+      width = viewBox.width;
+      height = viewBox.height;
+    } else {
+      const rect = svg.getBoundingClientRect();
+      width = rect.width || lengthPx(widthAttr) || viewBox?.width || 0;
+      height = rect.height || lengthPx(svg.getAttribute('height')) || viewBox?.height || 0;
+    }
     if (!width || !height) return null;
-    width = Math.round(width * 100) / 100;
-    height = Math.round(height * 100) / 100;
-    const descent = Math.max(
-      0,
-      -lengthPx(/vertical-align:\s*([^;]+)/.exec(svg.getAttribute('style') ?? '')?.[1] ?? null)
-    );
+    width = round2(width);
+    height = round2(height);
+    const descent = descentOf(svg);
     const clone = svg.cloneNode(true) as SVGSVGElement;
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
@@ -456,7 +510,7 @@ export function measureSvg(markup: string, alt: string): ExportGraphic | null {
       svg: text,
       width,
       height,
-      ...(descent ? { descent: Math.round(descent * 100) / 100 } : {}),
+      ...(descent ? { descent: round2(descent) } : {}),
       alt,
       ...(/<foreignObject/i.test(text) ? { rasterOnly: true } : {})
     };
