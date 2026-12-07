@@ -4,7 +4,6 @@
  */
 import { redo as cmRedo, undo as cmUndo } from '@codemirror/commands';
 import { EditorView as CMView } from '@codemirror/view';
-import type { PandocExportFormat } from '../../preload/index';
 import { getLocale, t } from '../../shared/i18n';
 import { normalizeThemeId, type LineEnding } from '../../shared/settings';
 import type { EditorAction } from '../editor/createEditor';
@@ -15,13 +14,14 @@ import { autoIndentActiveCodeBlock } from '../editor/nodeviews/codeBlockView';
 import { getLastActiveMath } from '../editor/nodeviews/mathView';
 import { stepSearchMatch } from '../editor/plugins/searchPlugin';
 import { formatReadingTime, baseNameOf, notify, copyText, writeRichClipboard } from './util';
-import { cleanExportFragment, stripPresentation, buildWordHtml, buildExportHtml } from './exportHtml';
+import { cleanExportFragment, stripPresentation, buildWordHtml } from './exportHtml';
+import { createExportRunner } from './exportRunner';
 import type { AppContext, MenuActionsApi } from './context';
 
 export function createMenuActions(ctx: AppContext): MenuActionsApi {
   const { tabs, closedTabs } = ctx;
   const { writeEl, sidebarSearchInput, searchPanelEl, wordCountPopover } = ctx.els;
-  let lastExportKind: string | null = null;
+  const exporter = createExportRunner(ctx);
 
   const dispatchFormat = (command: string) => {
     if (ctx.isSourceMode) ctx.source.toggleSourceMode();
@@ -288,21 +288,7 @@ export function createMenuActions(ctx: AppContext): MenuActionsApi {
         await showProperties();
         break;
       case 'exportPrevious':
-        if (lastExportKind) {
-          // Re-run through the same path the menu uses
-          const kind = lastExportKind;
-          ctx.source.ensureRenderedView();
-          if (kind === 'html') await window.editorAPI?.exportHtml(tab.title, buildExportHtml(writeEl, tab.title));
-          else if (kind === 'pdf') await window.editorAPI?.exportPdf(tab.title);
-          else
-            await window.editorAPI?.exportPandoc(
-              tab.title,
-              ctx.tabsApi.getCurrentMarkdown(),
-              kind as PandocExportFormat
-            );
-        } else {
-          notify(t('notify.exportPrevious'), t('notify.noPreviousExport'));
-        }
+        await exporter.exportPrevious();
         break;
       case 'lineEnding': {
         const next: LineEnding = arg === 'crlf' ? 'crlf' : 'lf';
@@ -478,15 +464,7 @@ export function createMenuActions(ctx: AppContext): MenuActionsApi {
     window.editorAPI?.onMenuViewAction(dispatchView);
     window.editorAPI?.onMenuExport(async (kind) => {
       if (ctx.isSourceMode) ctx.source.toggleSourceMode();
-      const tab = ctx.tabsApi.getActiveTab();
-      lastExportKind = kind;
-      if (kind === 'html') {
-        await window.editorAPI?.exportHtml(tab.title, buildExportHtml(writeEl, tab.title));
-      } else if (kind === 'pdf') {
-        await window.editorAPI?.exportPdf(tab.title);
-      } else {
-        await window.editorAPI?.exportPandoc(tab.title, ctx.tabsApi.getCurrentMarkdown(), kind as PandocExportFormat);
-      }
+      await exporter.exportFromMenu(kind);
     });
   };
 

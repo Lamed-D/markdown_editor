@@ -15,6 +15,10 @@ import { getTargetWindow } from '../windows';
 import { execFileAsync, getPandocCommand, importDocumentWithPandoc } from '../pandoc';
 import { LOCAL_IMAGE_MIME } from '../mdlocal';
 import { state } from '../state';
+import { normalizeExportOptions, type ExportDoc } from '../../shared/exportModel';
+import { buildDocx } from '../export/docxBuilder';
+import { createDocxAssets } from '../export/assets';
+import { renderPdf } from '../export/pdfExport';
 
 export type PandocExportFormat = 'docx' | 'epub' | 'latex' | 'rtf' | 'mediawiki' | 'odt';
 
@@ -65,6 +69,13 @@ async function showExportError(win: BrowserWindow, filePath: string, err: unknow
   return msg;
 }
 
+/** Default save path: the document's folder (when saved) and its name with `ext`. */
+function defaultExportPath(win: BrowserWindow, title: string, ext: string): string {
+  const activeFile = state.windowActivePaths.get(win.id);
+  const name = `${title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.${ext}`;
+  return activeFile ? join(dirname(activeFile), name) : name;
+}
+
 /** Pandoc export targets; the display name is `t('exportFormat.<format>')` (translated at use time). */
 const PANDOC_FORMATS: Record<PandocExportFormat, { ext: string; target: string }> = {
   docx: { ext: 'docx', target: 'docx' },
@@ -94,25 +105,48 @@ export function registerExportIpc(): void {
     }
   });
 
-  handleIpc('export:pdf', async (evt, payload: { title: string }) => {
+  handleIpc('export:pdf', async (evt, payload: { title: string; html?: string; options?: unknown }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
     if (!win) return null;
     const result = await dialog.showSaveDialog(win, {
-      defaultPath: (() => {
-        const activeFile = state.windowActivePaths.get(win.id);
-        const name = `${payload.title.replace(/\.[^.]+$/, '') || t('file.defaultName')}.pdf`;
-        return activeFile ? join(dirname(activeFile), name) : name;
-      })(),
+      defaultPath: defaultExportPath(win, payload.title, 'pdf'),
       filters: [{ name: t('filter.pdf'), extensions: ['pdf'] }]
     });
     if (result.canceled || !result.filePath) return null;
     try {
-      const pdfBuffer = await win.webContents.printToPDF({
-        printBackground: true,
-        pageSize: state.cachedSettings.pdfPageSize,
-        generateDocumentOutline: true
-      });
+      let pdfBuffer: Buffer;
+      if (typeof payload.html === 'string') {
+        const options = normalizeExportOptions({ pdf: payload.options }).pdf;
+        pdfBuffer = await renderPdf(payload.html, options, payload.title.replace(/\.[^.]+$/, ''));
+      } else {
+        // Older callers: print the app window itself
+        pdfBuffer = await win.webContents.printToPDF({
+          printBackground: true,
+          pageSize: state.cachedSettings.pdfPageSize,
+          generateDocumentOutline: true
+        });
+      }
       await writeFile(result.filePath, pdfBuffer);
+      return { filePath: result.filePath };
+    } catch (err) {
+      return { error: await showExportError(win, result.filePath, err) };
+    }
+  });
+
+  handleIpc('export:docx', async (evt, payload: { title: string; doc: ExportDoc; options?: unknown }) => {
+    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+    if (!win) return null;
+    if (!payload?.doc || !Array.isArray(payload.doc.blocks)) return { error: 'invalid document' };
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: defaultExportPath(win, payload.title, 'docx'),
+      filters: [{ name: t('exportFormat.docx'), extensions: ['docx'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+    try {
+      const options = normalizeExportOptions({ docx: payload.options }).docx;
+      const assets = createDocxAssets(state.windowActivePaths.get(win.id) ?? null);
+      const buffer = await buildDocx(payload.doc, options, assets);
+      await writeFile(result.filePath, buffer);
       return { filePath: result.filePath };
     } catch (err) {
       return { error: await showExportError(win, result.filePath, err) };

@@ -13,6 +13,7 @@ import { lightHighlight } from '../editor/nodeviews/codeBlockView';
 
 interface TokenStyle {
   color?: string;
+  css?: string;
   bold?: boolean;
   italic?: boolean;
 }
@@ -31,6 +32,7 @@ export function fallbackColor(value: unknown): string | undefined {
 
 const STYLES: TokenStyle[] = lightHighlight.specs.map((spec) => ({
   color: fallbackColor(spec.color),
+  css: typeof spec.color === 'string' ? spec.color : undefined,
   bold: spec.fontWeight === 'bold' || undefined,
   italic: spec.fontStyle === 'italic' || undefined
 }));
@@ -69,6 +71,7 @@ export async function highlightCode(code: string, language: string): Promise<Exp
     if (!buf) return;
     const run: ExportTextRun = { type: 'text', text: buf };
     if (cur?.color) run.color = cur.color;
+    if (cur?.css) run.cssColor = cur.css;
     if (cur?.bold) run.bolder = true;
     if (cur?.italic) run.slanted = true;
     line.push(run);

@@ -3,6 +3,7 @@
  * settings (`conf.user.json`), Pandoc, and native menu IPC APIs to the renderer via `contextBridge`.
  */
 
+import type { DocxExportOptions, ExportDoc, PdfExportOptions } from '../shared/exportModel';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextMenuPayload, FileTreeNode, FolderSearchHit, PandocExportFormat } from '../main/index';
 import type { HelpGuideId } from '../shared/helpGuides';
@@ -80,7 +81,17 @@ export interface EditorAPI {
   revealInFolder: (targetPath: string) => Promise<void>;
   /** Resolves to null when cancelled; `error` is set (and already shown to the user) on failure. */
   exportHtml: (title: string, html: string) => Promise<{ filePath?: string; error?: string } | null>;
-  exportPdf: (title: string) => Promise<{ filePath?: string; error?: string } | null>;
+  /** `html` is the standalone export document; without it the window itself is printed (older callers). */
+  exportPdf: (
+    title: string,
+    html?: string,
+    options?: PdfExportOptions
+  ) => Promise<{ filePath?: string; error?: string } | null>;
+  exportDocx: (
+    title: string,
+    doc: ExportDoc,
+    options: DocxExportOptions
+  ) => Promise<{ filePath?: string; error?: string } | null>;
   checkPandoc: () => Promise<{ available: boolean; version?: string }>;
   exportPandoc: (
     title: string,
@@ -205,7 +216,10 @@ const api: EditorAPI = {
     ipcRenderer.invoke('folder:search', { rootPath, query, caseSensitive, regex }),
   revealInFolder: (targetPath: string) => ipcRenderer.invoke('folder:reveal', targetPath),
   exportHtml: (title: string, html: string) => ipcRenderer.invoke('export:html', { title, html }),
-  exportPdf: (title: string) => ipcRenderer.invoke('export:pdf', { title }),
+  exportPdf: (title: string, html?: string, options?: PdfExportOptions) =>
+    ipcRenderer.invoke('export:pdf', { title, html, options }),
+  exportDocx: (title: string, doc: ExportDoc, options: DocxExportOptions) =>
+    ipcRenderer.invoke('export:docx', { title, doc, options }),
   checkPandoc: () => ipcRenderer.invoke('pandoc:check'),
   exportPandoc: (title: string, markdown: string, format: PandocExportFormat) =>
     ipcRenderer.invoke('export:pandoc', { title, markdown, format }),

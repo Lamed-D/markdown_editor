@@ -1,6 +1,7 @@
 /**
  * @fileoverview Settings modal: filling the form from the current settings and saving it.
  */
+import { PAPER_SIZES, type PaperSize } from '../../shared/exportModel';
 import { resolveLocale, t } from '../../shared/i18n';
 import {
   mergeAppSettings,
@@ -76,7 +77,7 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
     setVal('set-version-history-max', String(ctx.currentSettings.versionHistoryMax));
     setChecked('set-check-updates', ctx.currentSettings.checkForUpdates);
     setVal('set-line-ending', ctx.currentSettings.defaultLineEnding);
-    setVal('set-pdf-page-size', ctx.currentSettings.pdfPageSize);
+    setVal('set-pdf-page-size', ctx.currentSettings.exportOptions.pdf.page.paper);
     const trEl = document.getElementById('set-text-replacements') as HTMLTextAreaElement | null;
     if (trEl) trEl.value = ctx.currentSettings.textReplacements.map((r) => `${r.from} => ${r.to}`).join('\n');
     const kbEl = document.getElementById('set-keybinding-json') as HTMLTextAreaElement | null;
@@ -170,7 +171,7 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
         versionHistoryMax: Number(getVal('set-version-history-max')) || 20,
         checkForUpdates: getChecked('set-check-updates'),
         defaultLineEnding: getVal('set-line-ending') === 'crlf' ? 'crlf' : 'lf',
-        pdfPageSize: (getVal('set-pdf-page-size') || 'A4') as AppSettings['pdfPageSize'],
+        ...pdfPaperSettings(ctx.currentSettings, getVal('set-pdf-page-size')),
         textReplacements: parseTextReplacements(
           (document.getElementById('set-text-replacements') as HTMLTextAreaElement | null)?.value ?? ''
         ),
@@ -214,4 +215,17 @@ export function parseTextReplacements(raw: string): AppSettings['textReplacement
       return from ? { from, to } : null;
     })
     .filter((r): r is { from: string; to: string } => r !== null);
+}
+
+/** The PDF paper picked in Settings → Export: the export options' paper, and the legacy setting when it has the size. */
+function pdfPaperSettings(
+  current: AppSettings,
+  value: string
+): Pick<AppSettings, 'exportOptions'> & Partial<Pick<AppSettings, 'pdfPageSize'>> {
+  const paper = (PAPER_SIZES as readonly string[]).includes(value) ? (value as PaperSize) : 'A4';
+  const pdf = { ...current.exportOptions.pdf, page: { ...current.exportOptions.pdf.page, paper } };
+  const legacy = ['A4', 'A3', 'A5', 'Letter', 'Legal'].includes(paper)
+    ? { pdfPageSize: paper as AppSettings['pdfPageSize'] }
+    : {};
+  return { exportOptions: { ...current.exportOptions, pdf }, ...legacy };
 }

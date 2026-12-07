@@ -59,7 +59,7 @@ function imageFilters(): Electron.FileFilter[] {
   return [{ name: t('filter.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
 }
 
-interface GraphicPayload {
+export interface GraphicPayload {
   svg: string;
   width: number;
   height: number;
@@ -71,7 +71,7 @@ interface GraphicPayload {
  * Rasterizes an SVG (diagram / math) in a hidden offscreen window. Chromium refuses to export a
  * canvas that drew SVG with <foreignObject> (mermaid HTML labels), but capturing a page works.
  */
-async function renderSvgToImage(payload: GraphicPayload, scale = 2): Promise<Electron.NativeImage> {
+export async function renderSvgToImage(payload: GraphicPayload, scale = 2): Promise<Electron.NativeImage> {
   const w = Math.max(1, Math.ceil(payload.width * scale));
   const h = Math.max(1, Math.ceil(payload.height * scale));
   const win = new BrowserWindow({

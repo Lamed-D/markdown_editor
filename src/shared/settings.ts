@@ -4,6 +4,11 @@
  */
 
 import { t } from './i18n';
+import { DEFAULT_EXPORT_OPTIONS, normalizeExportOptions, type ExportOptions } from './exportModel';
+
+/** Formats of File → Export that the "Export with Previous Settings" item can repeat. */
+export const EXPORT_KINDS = ['html', 'pdf', 'docx', 'epub', 'latex', 'rtf', 'odt', 'mediawiki'] as const;
+export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 /** Code block line numbers (설정 → 마크다운 확장 → 코드 블록 줄 번호). */
 export type CodeLineNumberMode = 'off' | 'code' | 'all';
@@ -67,7 +72,12 @@ export interface AppSettings {
   defaultLineEnding: LineEnding;
   /** File name (without `.css`) of a user theme in `<userData>/themes`, or '' for built-in. */
   customTheme: string;
+  /** Legacy PDF paper setting; the PDF export options' paper starts from it. */
   pdfPageSize: PdfPageSize;
+  /** Options of the export dialog (paper, margins, fonts …), per format. */
+  exportOptions: ExportOptions;
+  /** Format last exported, for File → Export → Export with Previous Settings ('' = none yet). */
+  lastExport: ExportKind | '';
   showStatusBar: boolean;
   showToolbar: boolean;
   /** Tab bar above the document (View → Tab Bar). */
@@ -123,6 +133,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultLineEnding: 'lf',
   customTheme: '',
   pdfPageSize: 'A4',
+  exportOptions: DEFAULT_EXPORT_OPTIONS,
+  lastExport: '',
   showStatusBar: true,
   showToolbar: true,
   showTabBar: true,
@@ -130,6 +142,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const PDF_PAGE_SIZES: readonly PdfPageSize[] = ['A4', 'A3', 'A5', 'Letter', 'Legal'];
+
+/** Export options from settings.json; older files only had `pdfPageSize`, which seeds the PDF paper. */
+export function migrateExportOptions(raw: unknown, legacyPdfPageSize: unknown): ExportOptions {
+  if (raw === undefined && PDF_PAGE_SIZES.includes(legacyPdfPageSize as PdfPageSize)) {
+    return normalizeExportOptions({
+      pdf: { ...DEFAULT_EXPORT_OPTIONS.pdf, page: { ...DEFAULT_EXPORT_OPTIONS.pdf.page, paper: legacyPdfPageSize } }
+    });
+  }
+  return normalizeExportOptions(raw);
+}
 
 /** Detects the dominant line ending of a text (`crlf` when any CRLF is present). */
 export function detectLineEnding(text: string): LineEnding {
@@ -267,6 +289,8 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
     pdfPageSize: PDF_PAGE_SIZES.includes(raw.pdfPageSize as PdfPageSize)
       ? (raw.pdfPageSize as PdfPageSize)
       : DEFAULT_SETTINGS.pdfPageSize,
+    exportOptions: migrateExportOptions(raw.exportOptions, raw.pdfPageSize),
+    lastExport: EXPORT_KINDS.includes(raw.lastExport as ExportKind) ? (raw.lastExport as ExportKind) : '',
     showStatusBar: typeof raw.showStatusBar === 'boolean' ? raw.showStatusBar : DEFAULT_SETTINGS.showStatusBar,
     showToolbar: typeof raw.showToolbar === 'boolean' ? raw.showToolbar : DEFAULT_SETTINGS.showToolbar,
     showTabBar: typeof raw.showTabBar === 'boolean' ? raw.showTabBar : DEFAULT_SETTINGS.showTabBar,

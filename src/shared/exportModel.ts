@@ -28,6 +28,8 @@ export interface ExportTextRun {
   href?: string;
   /** Text colour as `#rrggbb` (syntax-highlighted code). */
   color?: string;
+  /** The same colour as a CSS value that themes can override (`var(--cm-keyword, #770088)`); HTML only. */
+  cssColor?: string;
   bolder?: boolean;
   /** Italic from syntax highlighting (code only). */
   slanted?: boolean;
