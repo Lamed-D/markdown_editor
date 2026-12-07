@@ -520,7 +520,7 @@ export function measureSvg(markup: string, alt: string): ExportGraphic | null {
 }
 
 /** Default graphic renderers: MathJax and the diagram engine, measured in the live document. */
-export const browserGraphics: Pick<ExportModelDeps, 'renderMath' | 'renderDiagram'> = {
+export const browserGraphics: Required<Pick<ExportModelDeps, 'renderMath' | 'renderDiagram'>> = {
   async renderMath(tex, display) {
     const res = await renderMathToSvgHtml(tex, display);
     if (res.error || !/<svg/i.test(res.html)) return null;

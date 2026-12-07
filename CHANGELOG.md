@@ -3,15 +3,15 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-07
 
 ### Export
 - **Word files without Pandoc, editable in Word.** **File → Export → Word** now writes the .docx itself. Headings use Word's Heading 1–6 styles (navigation pane, table of contents), lists use Word numbering (an ordered list that starts at 3 starts at 3), task items are check boxes you can click in Word, tables are Word tables whose header row repeats on every page, footnotes are Word footnotes and `[toc]` is a Word table of contents with page numbers. Code keeps the editor's colours, line numbers and highlighted lines; callouts are shaded boxes; links inside the document work. Images keep their set width and are scaled down to the page; math and diagrams are pictures (vector in Word 2016 and later). Latin and Korean fonts, font size, paper, margins and page numbers are options. Pandoc can still be chosen, and is still used for EPUB, LaTeX, RTF, ODT and MediaWiki.
 - **PDF page setup.** Paper size (A3, A4, A5, B4 and B5 (JIS), Letter, Legal, Tabloid, or a custom size in mm), portrait or landscape, margins (Word's presets or custom), scale, and a header/footer with page numbers (and the title). Text, code, tables, images and diagrams always fit the page width: long code lines wrap instead of being cut off.
 - **PDFs are light even with a dark theme**, and no longer show the app window's look: the PDF is printed from the export document. "Current theme" is still an option.
-- **PDF and HTML links work.** The `[toc]` entries and footnote references jump to their heading or note (and back), and headings get GitHub-style anchors. Headings stay with the text after them, pictures and code blocks are not split across pages, `
-ewpage` or `<!-- pagebreak -->` starts a new page, and starting every Heading 1 on a new page is an option. The YAML front matter is left out of the PDF.
+- **PDF and HTML links work.** The `[toc]` entries and footnote references jump to their heading or note (and back), and headings get GitHub-style anchors. Headings stay with the text after them, pictures and code blocks are not split across pages, `\newpage` or `<!-- pagebreak -->` starts a new page, and starting every Heading 1 on a new page is an option. The YAML front matter is left out of the PDF.
 - **HTML export keeps code colours**, and long code blocks export completely (only the lines on screen were exported before). The document font can be embedded, so the page looks the same on other computers.
+- **Export progress at the bottom of the window.** While an export runs, a bar shows what it is doing: preparing the document, drawing math and diagrams, waiting for the save dialog, adding pictures (n / total), making the PDF or saving the file, with **Cancel**. The taskbar button shows the same progress. When it is done, **Saved: file name** opens the file or shows it in its folder.
 - **An options window for HTML, PDF and Word** shows a page preview with the text width. The options and the format are remembered, so **Export with Previous Settings** repeats the last export without asking, also after a restart.
 
 ### Fixed

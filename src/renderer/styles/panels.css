@@ -784,3 +784,113 @@
 .history-diff-gap {
   color: var(--muted-color);
 }
+
+/* Export toast: progress (bar + cancel) and "saved" (open / show in folder) */
+.export-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 12px 8px 14px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.94);
+  color: #f8fafc;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.28);
+  transform: translateX(-50%);
+  animation: export-toast-in 0.15s ease-out;
+}
+
+@keyframes export-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+.export-toast-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.export-toast-btn {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid rgba(248, 250, 252, 0.35);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-toast-btn:hover:not(:disabled),
+.export-toast-btn:focus-visible {
+  background: rgba(248, 250, 252, 0.16);
+}
+
+.export-toast-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.export-toast-btn[hidden] {
+  display: none;
+}
+
+.export-toast-close {
+  padding: 1px 7px;
+  border-color: transparent;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.export-toast-track {
+  flex: none;
+  width: 140px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(248, 250, 252, 0.22);
+  overflow: hidden;
+}
+
+.export-toast-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: #60a5fa;
+  transition: width 0.2s ease;
+}
+
+.export-toast.is-indeterminate .export-toast-bar {
+  width: 35%;
+  animation: export-toast-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes export-toast-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .export-toast {
+    animation: none;
+  }
+
+  .export-toast.is-indeterminate .export-toast-bar {
+    width: 100%;
+    opacity: 0.55;
+    animation: none;
+  }
+}

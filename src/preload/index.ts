@@ -4,13 +4,20 @@
  */
 
 import type { DocxExportOptions, ExportDoc, PdfExportOptions } from '../shared/exportModel';
+import type { ExportProgressInfo } from '../main/export/progress';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextMenuPayload, FileTreeNode, FolderSearchHit, PandocExportFormat } from '../main/index';
 import type { HelpGuideId } from '../shared/helpGuides';
 import type { AppSettings } from '../shared/settings';
 import type { ShortcutEntry } from '../shared/shortcuts';
 
-export type { ContextMenuPayload, FileTreeNode, FolderSearchHit, PandocExportFormat };
+export type { ContextMenuPayload, ExportProgressInfo, FileTreeNode, FolderSearchHit, PandocExportFormat };
+
+export interface ExportResult {
+  filePath?: string;
+  error?: string;
+  cancelled?: boolean;
+}
 
 export interface OpenedFile {
   filePath: string;
@@ -79,26 +86,22 @@ export interface EditorAPI {
     regex?: boolean
   ) => Promise<FolderSearchHit[]>;
   revealInFolder: (targetPath: string) => Promise<void>;
-  /** Resolves to null when cancelled; `error` is set (and already shown to the user) on failure. */
-  exportHtml: (title: string, html: string) => Promise<{ filePath?: string; error?: string } | null>;
+  /**
+   * Resolves to null when the save dialog is cancelled and to `{ cancelled }` when the export is;
+   * `error` is set (and already shown to the user) on failure.
+   */
+  exportHtml: (title: string, html: string) => Promise<ExportResult | null>;
   /** `html` is the standalone export document; without it the window itself is printed (older callers). */
-  exportPdf: (
-    title: string,
-    html?: string,
-    options?: PdfExportOptions
-  ) => Promise<{ filePath?: string; error?: string } | null>;
-  exportDocx: (
-    title: string,
-    doc: ExportDoc,
-    options: DocxExportOptions
-  ) => Promise<{ filePath?: string; error?: string } | null>;
+  exportPdf: (title: string, html?: string, options?: PdfExportOptions) => Promise<ExportResult | null>;
+  exportDocx: (title: string, doc: ExportDoc, options: DocxExportOptions) => Promise<ExportResult | null>;
   checkPandoc: () => Promise<{ available: boolean; version?: string }>;
-  exportPandoc: (
-    title: string,
-    markdown: string,
-    format: PandocExportFormat
-  ) => Promise<{ filePath?: string; error?: string } | null>;
+  exportPandoc: (title: string, markdown: string, format: PandocExportFormat) => Promise<ExportResult | null>;
   importPandoc: () => Promise<OpenedFile | null>;
+  /** Stops the running export of this window at its next step. */
+  cancelExport: () => Promise<boolean>;
+  /** Opens a file this session exported. */
+  openExported: (filePath: string) => Promise<boolean>;
+  onExportProgress: (cb: (info: ExportProgressInfo) => void) => void;
   getSettings: () => Promise<AppSettings>;
   saveSettings: (next: Partial<AppSettings>) => Promise<AppSettings>;
   openSettingsFile: () => Promise<string>;
@@ -224,6 +227,11 @@ const api: EditorAPI = {
   exportPandoc: (title: string, markdown: string, format: PandocExportFormat) =>
     ipcRenderer.invoke('export:pandoc', { title, markdown, format }),
   importPandoc: () => ipcRenderer.invoke('import:pandoc'),
+  cancelExport: () => ipcRenderer.invoke('export:cancel'),
+  openExported: (filePath: string) => ipcRenderer.invoke('export:open', filePath),
+  onExportProgress: (cb) => {
+    ipcRenderer.on('export:progress', (_e, info: ExportProgressInfo) => cb(info));
+  },
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (next) => ipcRenderer.invoke('settings:save', next),
   openSettingsFile: () => ipcRenderer.invoke('settings:openFile'),

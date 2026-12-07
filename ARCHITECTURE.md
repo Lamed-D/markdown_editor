@@ -43,6 +43,7 @@ src/
 │   │   ├── exportModel.ts        # 문서 노드 → 내보내기 모델(ExportDoc) + 수식·다이어그램 SVG 측정
 │   │   ├── codeTokens.ts         # 화면 없이 코드 구문 색상 계산 (밝은 팔레트)
 │   │   ├── exportDialog.ts       # 내보내기 옵션 창 (용지·여백·글꼴, 페이지 미리보기)
+│   │   ├── exportProgress.ts     # 내보내기 진행 알림 (단계·진행 막대·취소, 저장 후 열기/폴더)
 │   │   └── exportRunner.ts       # 파일 → 내보내기 실행, 이전 설정으로 내보내기
 │   ├── historyDialog.ts          # 버전 기록 대화상자 (diff 미리보기, 되돌리기)
 ├── main/
@@ -57,7 +58,7 @@ src/
 │   ├── watchers.ts / themes.ts   # 외부 변경 감지 / 사용자 테마
 │   ├── pandoc.ts / mdlocal.ts    # Pandoc 가져오기 / mdlocal: 이미지 프로토콜
 │   ├── ipc/                      # 영역별 IPC 핸들러 (files, folders, images, export, edit, app, settings)
-│   ├── export/                   # docxBuilder(편집 가능한 Word), pdfExport(숨은 창 인쇄), assets·imageInfo(그림 읽기)
+│   ├── export/                   # docxBuilder(편집 가능한 Word), pdfExport(숨은 창 인쇄), assets·imageInfo(그림 읽기), progress(진행·취소·작업 표시줄)
 │   ├── history.ts                # 저장할 때마다 문서 버전 보관 (<userData>/history, 최근 N개)
 │   ├── updateCheck.ts            # GitHub 최신 릴리스 확인 (알림만, 자동 설치 없음)
 │   ├── pathPolicy.ts             # 경로 규칙 (폴더 안 여부, 파일 이름, 끌어서 이동 대상)
