@@ -42,6 +42,11 @@ let lineNumberMode: CodeLineNumberMode = 'code';
 /** Mounted code blocks, so a settings change can re-apply line numbers without a re-render. */
 const liveCodeBlocks = new Set<CodeBlockView>();
 
+/** The global line-number mode (설정 → 코드 블록 줄 번호), also followed by export. */
+export function getCodeLineNumberMode(): CodeLineNumberMode {
+  return lineNumberMode;
+}
+
 /** Sets the global line-number mode (설정 → 코드 블록 줄 번호) and refreshes open code blocks. */
 export function setCodeLineNumberMode(mode: CodeLineNumberMode): void {
   if (mode === lineNumberMode) return;
@@ -101,6 +106,11 @@ export function autoIndentActiveCodeBlock(whole: boolean): boolean {
   }
   cm.focus();
   return true;
+}
+
+/** Whether diagram code blocks render as pictures (also followed by export). */
+export function areDiagramsRendered(): boolean {
+  return diagramsEnabled;
 }
 
 export function setDiagramsRenderEnabled(enabled: boolean): void {
