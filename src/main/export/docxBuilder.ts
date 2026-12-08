@@ -33,10 +33,12 @@ import {
   Paragraph,
   type ParagraphChild,
   ShadingType,
+  Tab,
   Table,
   TableCell,
   TableOfContents,
   TableRow,
+  TabStopType,
   TextRun,
   WidthType
 } from 'docx';
@@ -79,13 +81,41 @@ type Child = Paragraph | Table | TableOfContents;
 const MM_PER_PX = 25.4 / 96;
 const TWIP_PER_PX = 15;
 
-/** GitHub alert colours: [accent, background]. */
+/** GitHub alert colours (and the study-note kinds): [accent, background]. */
 const CALLOUT_COLORS: Record<string, [string, string]> = {
   NOTE: ['0969DA', 'EEF6FF'],
   TIP: ['1A7F37', 'EEFBF1'],
   IMPORTANT: ['8250DF', 'F7F0FF'],
   WARNING: ['9A6700', 'FFF8E1'],
-  CAUTION: ['CF222E', 'FFEFEF']
+  CAUTION: ['CF222E', 'FFEFEF'],
+  SUMMARY: ['4D7C0F', 'F5FAE6'],
+  MEMO: ['BE185D', 'FDF0F6'],
+  CHECK: ['C2410C', 'FFF4E8'],
+  QUESTION: ['364FC7', 'EEF2FD']
+};
+
+/**
+ * Study document style (`meta.docStyle === 'study'`), as close as Word allows to the page look:
+ * orange square before section headings, lime table heads, a blue rule left of code, cards with
+ * a shaded badge. Everything else stays as in the default style.
+ */
+const STUDY = {
+  ink: '1F2328',
+  marker: 'FFB978',
+  lime: 'E6F29B',
+  rule: '3B5BDB',
+  codeBg: 'F5F6F8',
+  inlineCode: 'EAF0FD',
+  tableBorder: 'E3E5E8',
+  cardBorder: 'E3E5E8'
+} as const;
+
+/** Study cards: [left rule, background, badge fill]. */
+const STUDY_CALLOUT_COLORS: Record<string, [string, string, string]> = {
+  SUMMARY: [STUDY.cardBorder, 'FFFFFF', STUDY.lime],
+  MEMO: [STUDY.cardBorder, 'FFFFFF', 'FBD5D5'],
+  CHECK: ['FF9F43', 'FFF4E8', 'FFCB99'],
+  QUESTION: [STUDY.rule, 'E8EEFC', 'FFFFFF']
 };
 
 const BULLETS = ['•', '◦', '▪'];
@@ -132,12 +162,15 @@ class DocxWriter {
   private listInstance = 0;
   private readonly contentPx: number;
   private readonly bodyPx: number;
+  /** Study document style: see {@link STUDY}. */
+  private readonly study: boolean;
 
   constructor(
     private readonly doc: ExportDoc,
     private readonly opts: DocxExportOptions,
     private readonly assets: DocxAssets
   ) {
+    this.study = doc.meta.docStyle === 'study';
     this.contentPx = contentWidthMm(opts.page) / MM_PER_PX;
     this.bodyPx = (opts.fontSize * 96) / 72;
     doc.footnotes.forEach((f, i) => this.footnoteIds.set(f.label, i + 1));
@@ -304,6 +337,8 @@ class DocxWriter {
           HeadingLevel.HEADING_6
         ][block.level - 1];
         const children = await this.inline(block.content, ctx.widthPx);
+        // Study style: the orange square marker in front of section headings
+        if (this.study && block.level === 2) children.unshift(new TextRun({ text: '■ ', color: STUDY.marker }));
         const id = this.bookmarks.get(block.id);
         return [
           new Paragraph({
@@ -446,7 +481,8 @@ class DocxWriter {
     const columns = Math.max(1, ...block.rows.map((r) => r.reduce((n, c) => n + c.colspan, 0)));
     const totalTwips = Math.round((ctx.widthPx - ctx.indent / TWIP_PER_PX) * TWIP_PER_PX);
     const colTwips = Math.floor(totalTwips / columns);
-    const border = { style: BorderStyle.SINGLE, size: 4, color: 'BFBFBF' };
+    const border = { style: BorderStyle.SINGLE, size: 4, color: this.study ? STUDY.tableBorder : 'BFBFBF' };
+    const headFill = this.study ? STUDY.lime : 'F2F2F2';
     const rows: TableRow[] = [];
     let headerRun = true;
     for (const row of block.rows) {
@@ -464,8 +500,10 @@ class DocxWriter {
             columnSpan: cell.colspan > 1 ? cell.colspan : undefined,
             rowSpan: cell.rowspan > 1 ? cell.rowspan : undefined,
             width: { size: colTwips * cell.colspan, type: WidthType.DXA },
-            shading: cell.header ? { type: ShadingType.CLEAR, fill: 'F2F2F2', color: 'auto' } : undefined,
-            margins: { top: 60, bottom: 60, left: 100, right: 100 }
+            shading: cell.header ? { type: ShadingType.CLEAR, fill: headFill, color: 'auto' } : undefined,
+            margins: this.study
+              ? { top: 100, bottom: 100, left: 160, right: 160 }
+              : { top: 60, bottom: 60, left: 100, right: 100 }
           })
         );
       }
@@ -522,8 +560,27 @@ class DocxWriter {
   }
 
   private async callout(block: Extract<ExportBlock, { type: 'callout' }>, ctx: BlockContext): Promise<Table> {
-    const [accent, background] = CALLOUT_COLORS[block.kind] ?? CALLOUT_COLORS.NOTE;
+    let [accent, background] = CALLOUT_COLORS[block.kind] ?? CALLOUT_COLORS.NOTE;
+    const studyCard = this.study ? STUDY_CALLOUT_COLORS[block.kind] : undefined;
+    if (studyCard) [accent, background] = studyCard;
     const widthTwips = Math.round(ctx.widthPx * TWIP_PER_PX - ctx.indent);
+    const cellMargin = 200;
+    const small = Math.round(this.opts.fontSize * 2 * 0.8);
+    // Head line: badge, card title, and the `§` reference against a right tab stop
+    const head: TextRun[] = [
+      studyCard
+        ? new TextRun({
+            text: ` ${block.title} `,
+            bold: true,
+            size: small,
+            shading: { type: ShadingType.CLEAR, fill: studyCard[2], color: 'auto' }
+          })
+        : new TextRun({ text: block.title, bold: true, color: accent })
+    ];
+    if (block.heading) head.push(new TextRun({ text: `  ${block.heading}`, bold: true, color: STUDY.ink }));
+    if (block.reference) {
+      head.push(new TextRun({ children: [new Tab(), block.reference], color: '8C959F', size: small }));
+    }
     const inner: BlockContext = { indent: 0, widthPx: ctx.widthPx - 40, listDepth: 0 };
     const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
     const body = await this.blocks(block.blocks, inner);
@@ -546,12 +603,15 @@ class DocxWriter {
             new TableCell({
               width: { size: widthTwips, type: WidthType.DXA },
               shading: { type: ShadingType.CLEAR, fill: background, color: 'auto' },
-              margins: { top: 100, bottom: 100, left: 200, right: 200 },
+              margins: { top: 100, bottom: 100, left: cellMargin, right: cellMargin },
               children: [
                 new Paragraph({
                   keepNext: true,
                   spacing: { after: 60 },
-                  children: [new TextRun({ text: block.title, bold: true, color: accent })]
+                  tabStops: block.reference
+                    ? [{ type: TabStopType.RIGHT, position: Math.max(0, widthTwips - 2 * cellMargin) }]
+                    : undefined,
+                  children: head
                 }),
                 ...(body as (Paragraph | Table)[])
               ]
@@ -586,8 +646,9 @@ class DocxWriter {
     const font = { ascii: o.font, hAnsi: o.font, cs: o.font, eastAsia: o.eastAsiaFont };
     const codeFont = { ascii: o.codeFont, hAnsi: o.codeFont, cs: o.codeFont, eastAsia: o.eastAsiaFont };
     const half = (pt: number) => Math.round(pt * 2);
+    const study = this.study;
     const heading = (pt: number, color: string, before: number) => ({
-      run: { font, size: half(pt), bold: true, color },
+      run: { font, size: half(pt), bold: true, color: study ? STUDY.ink : color },
       paragraph: { spacing: { before, after: 120 }, keepNext: true, keepLines: true }
     });
 
@@ -610,7 +671,18 @@ class DocxWriter {
             run: { font, size: half(o.fontSize), language: { value: 'en-US', eastAsia: 'ko-KR' } },
             paragraph: { spacing: { after: 120, line: 288 } }
           },
-          heading1: heading(o.fontSize + 7, '1F3864', 360),
+          heading1: study
+            ? {
+                ...heading(o.fontSize + 7, '1F3864', 360),
+                // A heavy rule above each chapter title
+                paragraph: {
+                  spacing: { before: 360, after: 160 },
+                  keepNext: true,
+                  keepLines: true,
+                  border: { top: { style: BorderStyle.SINGLE, size: 18, color: STUDY.ink, space: 8 } }
+                }
+              }
+            : heading(o.fontSize + 7, '1F3864', 360),
           heading2: heading(o.fontSize + 4, '2F5496', 280),
           heading3: heading(o.fontSize + 2, '2F5496', 240),
           heading4: heading(o.fontSize + 1, '2F5496', 200),
@@ -639,13 +711,20 @@ class DocxWriter {
             run: { font: codeFont, size: half(Math.max(6, o.fontSize - 1.5)), noProof: true },
             paragraph: {
               spacing: { before: 0, after: 0, line: 240 },
-              shading: { type: ShadingType.CLEAR, fill: 'F6F8FA', color: 'auto' },
-              border: {
-                top: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 },
-                bottom: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 },
-                left: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 },
-                right: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 }
-              }
+              shading: { type: ShadingType.CLEAR, fill: study ? STUDY.codeBg : 'F6F8FA', color: 'auto' },
+              border: study
+                ? {
+                    top: { style: BorderStyle.SINGLE, size: 4, color: STUDY.codeBg, space: 4 },
+                    bottom: { style: BorderStyle.SINGLE, size: 4, color: STUDY.codeBg, space: 4 },
+                    left: { style: BorderStyle.SINGLE, size: 18, color: STUDY.rule, space: 8 },
+                    right: { style: BorderStyle.SINGLE, size: 4, color: STUDY.codeBg, space: 4 }
+                  }
+                : {
+                    top: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 },
+                    bottom: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 },
+                    left: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 },
+                    right: { style: BorderStyle.SINGLE, size: 4, color: 'E1E4E8', space: 4 }
+                  }
             }
           },
           {
@@ -674,7 +753,7 @@ class DocxWriter {
             run: {
               font: codeFont,
               size: half(Math.max(6, o.fontSize - 1)),
-              shading: { type: ShadingType.CLEAR, fill: 'EFF1F3', color: 'auto' },
+              shading: { type: ShadingType.CLEAR, fill: study ? STUDY.inlineCode : 'EFF1F3', color: 'auto' },
               noProof: true
             }
           },
@@ -709,10 +788,30 @@ class DocxWriter {
             ? {
                 default: new Footer({
                   children: [
-                    new Paragraph({
-                      alignment: AlignmentType.CENTER,
-                      children: [new TextRun({ children: [PageNumber.CURRENT], size: half(o.fontSize - 1.5) })]
-                    })
+                    study
+                      ? // Study style: document title at the left, "n / N" at the right
+                        new Paragraph({
+                          tabStops: [
+                            { type: TabStopType.RIGHT, position: convertMillimetersToTwip(contentWidthMm(o.page)) }
+                          ],
+                          children: [
+                            new TextRun({
+                              children: [
+                                this.doc.meta.title ?? this.doc.title,
+                                new Tab(),
+                                PageNumber.CURRENT,
+                                ' / ',
+                                PageNumber.TOTAL_PAGES
+                              ],
+                              size: half(o.fontSize - 2.5),
+                              color: '808080'
+                            })
+                          ]
+                        })
+                      : new Paragraph({
+                          alignment: AlignmentType.CENTER,
+                          children: [new TextRun({ children: [PageNumber.CURRENT], size: half(o.fontSize - 1.5) })]
+                        })
                   ]
                 })
               }

@@ -2,7 +2,14 @@
  * @fileoverview Turns the rendered editor surface into standalone / clipboard HTML (export, copy
  * as HTML, copy to Word, copy without theme), and into the print document the PDF export renders.
  */
-import type { ExportCodeLine, ExportTextRun, HtmlExportOptions, PdfExportOptions } from '../../shared/exportModel';
+import type {
+  DocStyle,
+  ExportCodeLine,
+  ExportTextRun,
+  HtmlExportOptions,
+  PdfExportOptions
+} from '../../shared/exportModel';
+import { parseDocStyle } from '../../shared/exportModel';
 import { createSlugger, slugify } from '../../shared/exportModel';
 import { getLocale, t } from '../../shared/i18n';
 import { parseCodeMeta } from '../editor/codeBlockMeta';
@@ -27,7 +34,9 @@ const EDITOR_ONLY_SELECTORS = [
   '.pm-inline-math-editor',
   '.pm-marker-widget',
   '[data-marker-widget]',
-  'input.pm-fences-lang-input'
+  'input.pm-fences-lang-input',
+  // The study cover lives in the front matter box; only the standalone export lifts it out.
+  '.pm-cover'
 ];
 
 /** A code block as the export model sees it, in document order (see {@link codeBlocksFromMarkdown}). */
@@ -380,6 +389,29 @@ export interface StandaloneHtmlOptions {
   pdf?: PdfExportOptions;
   /** Markdown of the document (code highlighting, light diagrams). */
   markdown?: string;
+  /** Document style to lay the page out with; defaults to the one the editor shows. */
+  docStyle?: DocStyle;
+  /** Study style: handwriting font for titles; defaults to the editor's. */
+  studyHandwriting?: boolean;
+}
+
+/**
+ * Lifts the study-style cover page (`.pm-cover`, drawn inside the front matter box) out of the
+ * front matter as `.md-cover`, so it prints while the YAML box stays hidden. Covers are dropped
+ * when empty or when `keep` is false (the default style has no cover page).
+ */
+export function liftCoverPage(root: HTMLElement, keep = true): HTMLElement {
+  root.querySelectorAll<HTMLElement>('.pm-cover').forEach((cover) => {
+    const wrap = cover.closest('.pm-front-matter-wrap');
+    if (!keep || cover.hidden || !cover.childElementCount) {
+      cover.remove();
+      return;
+    }
+    cover.className = 'md-cover';
+    cover.removeAttribute('hidden');
+    if (wrap) wrap.before(cover);
+  });
+  return root;
 }
 
 const LIGHT_THEME_ID = 'default';
@@ -406,6 +438,11 @@ html, body { background: ${pdf.printBackground ? 'var(--bg-color, #fff)' : '#fff
 #write .md-page-break { break-before: page; page-break-before: always; height: 0; margin: 0; border: 0; }
 #write a { text-decoration: none; }
 ${pdf.h1PageBreak ? '#write h1:not(:first-child) { break-before: page; page-break-before: always; }' : ''}
+/* study style: a printed page's own type size (the screen size is for reading on screen), and a
+   chapter title that opens a page starts at its top */
+#write[data-doc-style='study'] { font-size: 10.5pt; }
+#write[data-doc-style='study'] .md-page-break + h1, #write[data-doc-style='study'] > h1:first-child { margin-top: 0; }
+#write[data-doc-style='study'] .md-cover { min-height: 60vh; }
 `;
 }
 
@@ -422,8 +459,16 @@ export async function buildStandaloneHtml(
   const themeMode = options.pdf?.theme ?? options.html?.theme ?? 'current';
   const light = themeMode === 'light';
   const codeBlocks = options.markdown !== undefined ? await codeBlocksFromMarkdown(options.markdown, light) : undefined;
-  const clone = linkExportFragment(cleanExportFragment(writeEl.cloneNode(true) as HTMLElement, { codeBlocks }));
+  const docStyle = options.docStyle ?? parseDocStyle(writeEl.getAttribute('data-doc-style')) ?? 'default';
+  const lifted = liftCoverPage(writeEl.cloneNode(true) as HTMLElement, docStyle === 'study');
+  const clone = linkExportFragment(cleanExportFragment(lifted, { codeBlocks }));
   clone.removeAttribute('style');
+  const handOff =
+    options.studyHandwriting !== undefined
+      ? !options.studyHandwriting
+      : writeEl.getAttribute('data-study-hand') === 'off';
+  const writeAttrs =
+    docStyle === 'default' ? '' : ` data-doc-style="${docStyle}"${handOff ? ' data-study-hand="off"' : ''}`;
   clone.classList.remove('is-focus-mode', 'is-typewriter-mode', 'is-readonly-mode');
   const theme = light ? LIGHT_THEME_ID : (document.documentElement.getAttribute('data-theme') ?? 'default');
   const userTheme = light ? null : document.documentElement.getAttribute('data-user-theme');
@@ -459,12 +504,13 @@ nav.md-toc .md-toc-title { font-weight: bold; margin-bottom: 0.4em; }
 nav.md-toc ul { list-style: none; margin: 0; padding: 0; }
 nav.md-toc li { margin: 0.15em 0; }
 a.md-footnote-ref, a.md-footnote-back { text-decoration: none; }
+#write[data-doc-style] .pm-front-matter-wrap { display: none; }
 ${fontSize}
 ${options.pdf ? printCss(options.pdf) : ''}
 </style>
 </head>
 <body>
-<div id="write" class="write">
+<div id="write" class="write"${writeAttrs}>
 ${clone.innerHTML}
 </div>
 </body>

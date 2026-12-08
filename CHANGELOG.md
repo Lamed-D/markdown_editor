@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Study notes style
+- **A "Study notes" document style** for study guides, on screen and in HTML, PDF and Word exports: a heavy rule above Heading 1, an orange marker before Heading 2, lime table headers, code with a blue rule, inline code pills, `==highlight==` as a highlighter band and a two-column `[toc]`. Choose it in **Settings → Document style**, per export in the export window, or with `style: study` in the front matter (it then travels with the file). The color theme is unchanged, and dark themes get dark card colors.
+- **Study cards.** New callouts `[!SUMMARY]`, `[!MEMO]`, `[!CHECK]` and `[!QUESTION]` (Insert menu, toolbar, right-click menu). Their marker line is the card title, in a handwriting font (Gaegu, can be turned off); a trailing `§1.3` is shown top right. `[!KIND|text]` changes the badge text of any callout. GitHub's five callouts read as before.
+- **Title page.** `cover: true` with `eyebrow`, `title` (split lines with `|`) and `subtitle` in the front matter draws a title page. In the PDF, the footer shows the document title on the left and `page / total` on the right.
+
+### Fixed
+- **Typing `> [!NOTE] ` key by key left a plain quote.** The `> ` turned into a quote first, so the callout marker typed after it was never recognized. It now becomes a callout.
+
 ## [0.3.0] - 2026-12-07
 
 ### Export

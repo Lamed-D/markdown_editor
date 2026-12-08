@@ -110,7 +110,17 @@ export type ExportBlock =
       lines: ExportCodeLine[];
     }
   | { type: 'quote'; blocks: ExportBlock[] }
-  | { type: 'callout'; kind: string; title: string; blocks: ExportBlock[] }
+  | {
+      type: 'callout';
+      kind: string;
+      /** Badge text: the custom `[!KIND|label]` or the localized kind name. */
+      title: string;
+      /** Card title of the study-note kinds (`[!SUMMARY] heading`), '' when none. */
+      heading?: string;
+      /** Section reference shown at the top right (`§1.3`), '' when none. */
+      reference?: string;
+      blocks: ExportBlock[];
+    }
   | { type: 'hr' }
   | { type: 'toc'; title: string; entries: ExportTocEntry[] }
   | { type: 'math'; graphic: ExportGraphic | null; tex: string }
@@ -123,6 +133,8 @@ export interface ExportMeta {
   subject?: string;
   keywords?: string;
   description?: string;
+  /** Document style the export is laid out with (absent = default). */
+  docStyle?: DocStyle;
 }
 
 export interface ExportFootnote {
@@ -209,6 +221,20 @@ export function contentWidthMm(page: PageSetup): number {
 // ---------------------------------------------------------------------------
 
 export type ExportThemeMode = 'light' | 'current';
+
+/** Document styles (see `docStyle.ts`): a layout layer on top of the colour theme. */
+export const DOC_STYLES = ['default', 'study'] as const;
+export type DocStyle = (typeof DOC_STYLES)[number];
+/** Export option: `current` follows the document (front matter `style:`) or the app setting. */
+export type DocStyleMode = 'current' | DocStyle;
+const DOC_STYLE_MODES: readonly DocStyleMode[] = ['current', ...DOC_STYLES];
+
+/** Reads a document style name; anything unknown is null. */
+export function parseDocStyle(value: unknown): DocStyle | null {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().toLowerCase();
+  return (DOC_STYLES as readonly string[]).includes(v) ? (v as DocStyle) : null;
+}
 export type PdfHeaderFooter = 'none' | 'pageNumber' | 'titleAndPage';
 
 export interface PdfExportOptions {
@@ -220,6 +246,7 @@ export interface PdfExportOptions {
   printBackground: boolean;
   /** Start every level-1 heading on a new page. */
   h1PageBreak: boolean;
+  docStyle: DocStyleMode;
 }
 
 export interface DocxExportOptions {
@@ -234,12 +261,14 @@ export interface DocxExportOptions {
   pageNumbers: boolean;
   /** 'builtin' = the app's own editable DOCX; 'pandoc' = the external Pandoc converter. */
   engine: 'builtin' | 'pandoc';
+  docStyle: DocStyleMode;
 }
 
 export interface HtmlExportOptions {
   theme: ExportThemeMode;
   /** Embed the document font files as data URIs so the page looks the same on other computers. */
   embedFonts: boolean;
+  docStyle: DocStyleMode;
 }
 
 export interface ExportOptions {
@@ -264,7 +293,8 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
     headerFooter: 'pageNumber',
     theme: 'light',
     printBackground: true,
-    h1PageBreak: false
+    h1PageBreak: false,
+    docStyle: 'current'
   },
   docx: {
     page: DEFAULT_PAGE_SETUP,
@@ -273,9 +303,10 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
     codeFont: 'Consolas',
     fontSize: 11,
     pageNumbers: true,
-    engine: 'builtin'
+    engine: 'builtin',
+    docStyle: 'current'
   },
-  html: { theme: 'current', embedFonts: true }
+  html: { theme: 'current', embedFonts: true, docStyle: 'current' }
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -334,7 +365,8 @@ export function normalizeExportOptions(raw: unknown): ExportOptions {
       headerFooter: pick(pdf.headerFooter, ['none', 'pageNumber', 'titleAndPage'] as const, d.pdf.headerFooter),
       theme: pick(pdf.theme, ['light', 'current'] as const, d.pdf.theme),
       printBackground: bool(pdf.printBackground, d.pdf.printBackground),
-      h1PageBreak: bool(pdf.h1PageBreak, d.pdf.h1PageBreak)
+      h1PageBreak: bool(pdf.h1PageBreak, d.pdf.h1PageBreak),
+      docStyle: pick(pdf.docStyle, DOC_STYLE_MODES, d.pdf.docStyle)
     },
     docx: {
       page: normalizePageSetup(docx.page, d.docx.page),
@@ -343,11 +375,13 @@ export function normalizeExportOptions(raw: unknown): ExportOptions {
       codeFont: fontName(docx.codeFont, d.docx.codeFont),
       fontSize: num(docx.fontSize, d.docx.fontSize, 6, 36),
       pageNumbers: bool(docx.pageNumbers, d.docx.pageNumbers),
-      engine: pick(docx.engine, ['builtin', 'pandoc'] as const, d.docx.engine)
+      engine: pick(docx.engine, ['builtin', 'pandoc'] as const, d.docx.engine),
+      docStyle: pick(docx.docStyle, DOC_STYLE_MODES, d.docx.docStyle)
     },
     html: {
       theme: pick(html.theme, ['light', 'current'] as const, d.html.theme),
-      embedFonts: bool(html.embedFonts, d.html.embedFonts)
+      embedFonts: bool(html.embedFonts, d.html.embedFonts),
+      docStyle: pick(html.docStyle, DOC_STYLE_MODES, d.html.docStyle)
     }
   };
 }

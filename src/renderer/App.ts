@@ -15,6 +15,9 @@ import '@fontsource/open-sans/400.css';
 import '@fontsource/open-sans/400-italic.css';
 import '@fontsource/open-sans/600.css';
 import '@fontsource/open-sans/700.css';
+// Handwriting face of the study document style (cover and card titles); loaded per unicode-range.
+import '@fontsource/gaegu/400.css';
+import '@fontsource/gaegu/700.css';
 import './styles/editor.css';
 import './styles/markers.css';
 import { DEFAULT_SETTINGS, mergeAppSettings, normalizeThemeId, themeLabel } from '../shared/settings';

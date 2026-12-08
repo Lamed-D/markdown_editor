@@ -7,3 +7,5 @@
 @import './document.css';
 @import './panels.css';
 @import './menus.css';
+/* Document styles last: they layer on top of every theme and document rule */
+@import './study.css';

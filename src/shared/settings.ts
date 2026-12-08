@@ -4,7 +4,13 @@
  */
 
 import { t } from './i18n';
-import { DEFAULT_EXPORT_OPTIONS, normalizeExportOptions, type ExportOptions } from './exportModel';
+import {
+  DEFAULT_EXPORT_OPTIONS,
+  normalizeExportOptions,
+  parseDocStyle,
+  type DocStyle,
+  type ExportOptions
+} from './exportModel';
 
 /** Formats of File → Export that the "Export with Previous Settings" item can repeat. */
 export const EXPORT_KINDS = ['html', 'pdf', 'docx', 'epub', 'latex', 'rtf', 'odt', 'mediawiki'] as const;
@@ -30,6 +36,10 @@ export interface TextReplacementRule {
 export interface AppSettings {
   language: LanguageSetting;
   theme: ThemeId;
+  /** Document style (보기 → 문서 스타일); a document's front matter `style:` overrides it. */
+  documentStyle: DocStyle;
+  /** Study style: handwriting font (Gaegu) for the cover title and card titles. */
+  studyHandwriting: boolean;
   fontSize: number;
   fontFamily: FontFamilyPreset;
   enableDiagrams: boolean;
@@ -102,6 +112,8 @@ export function themeLabel(id: ThemeId): string {
 export const DEFAULT_SETTINGS: AppSettings = {
   language: 'auto',
   theme: 'default',
+  documentStyle: 'default',
+  studyHandwriting: true,
   fontSize: 16,
   fontFamily: 'default',
   enableDiagrams: true,
@@ -228,6 +240,9 @@ export function mergeAppSettings(raw: Partial<AppSettings> | null | undefined): 
   return {
     language: raw.language === 'ko' || raw.language === 'en' ? raw.language : 'auto',
     theme: normalizeThemeId(raw.theme),
+    documentStyle: parseDocStyle(raw.documentStyle) ?? DEFAULT_SETTINGS.documentStyle,
+    studyHandwriting:
+      typeof raw.studyHandwriting === 'boolean' ? raw.studyHandwriting : DEFAULT_SETTINGS.studyHandwriting,
     fontSize:
       typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize)
         ? Math.min(28, Math.max(12, Math.round(raw.fontSize)))

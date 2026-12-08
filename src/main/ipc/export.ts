@@ -121,42 +121,48 @@ export function registerExportIpc(): void {
     }
   });
 
-  handleIpc('export:pdf', async (evt, payload: { title: string; html?: string; options?: unknown }) => {
-    const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
-    if (!win) return null;
-    const progress = startExportProgress(win, evt.sender);
-    try {
-      progress.step('save');
-      const result = await dialog.showSaveDialog(win, {
-        defaultPath: defaultExportPath(win, payload.title, 'pdf'),
-        filters: [{ name: t('filter.pdf'), extensions: ['pdf'] }]
-      });
-      if (result.canceled || !result.filePath) return null;
+  handleIpc(
+    'export:pdf',
+    async (evt, payload: { title: string; html?: string; options?: unknown; documentTitle?: unknown }) => {
+      const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();
+      if (!win) return null;
+      const progress = startExportProgress(win, evt.sender);
       try {
-        progress.step('print');
-        let pdfBuffer: Buffer;
-        if (typeof payload.html === 'string') {
-          const options = normalizeExportOptions({ pdf: payload.options }).pdf;
-          pdfBuffer = await renderPdf(payload.html, options, payload.title.replace(/\.[^.]+$/, ''));
-        } else {
-          // Older callers: print the app window itself
-          pdfBuffer = await win.webContents.printToPDF({
-            printBackground: true,
-            pageSize: state.cachedSettings.pdfPageSize,
-            generateDocumentOutline: true
-          });
+        progress.step('save');
+        const result = await dialog.showSaveDialog(win, {
+          defaultPath: defaultExportPath(win, payload.title, 'pdf'),
+          filters: [{ name: t('filter.pdf'), extensions: ['pdf'] }]
+        });
+        if (result.canceled || !result.filePath) return null;
+        try {
+          progress.step('print');
+          let pdfBuffer: Buffer;
+          if (typeof payload.html === 'string') {
+            const options = normalizeExportOptions({ pdf: payload.options }).pdf;
+            // The page footer shows the document's own title when the renderer sends one.
+            const docTitle =
+              typeof payload.documentTitle === 'string' ? payload.documentTitle.trim().slice(0, 200) : '';
+            pdfBuffer = await renderPdf(payload.html, options, docTitle || payload.title.replace(/\.[^.]+$/, ''));
+          } else {
+            // Older callers: print the app window itself
+            pdfBuffer = await win.webContents.printToPDF({
+              printBackground: true,
+              pageSize: state.cachedSettings.pdfPageSize,
+              generateDocumentOutline: true
+            });
+          }
+          if (progress.cancelled) return { cancelled: true };
+          progress.step('write');
+          await writeFile(result.filePath, pdfBuffer);
+          return exported(result.filePath);
+        } catch (err) {
+          return { error: await showExportError(win, result.filePath, err) };
         }
-        if (progress.cancelled) return { cancelled: true };
-        progress.step('write');
-        await writeFile(result.filePath, pdfBuffer);
-        return exported(result.filePath);
-      } catch (err) {
-        return { error: await showExportError(win, result.filePath, err) };
+      } finally {
+        progress.end();
       }
-    } finally {
-      progress.end();
     }
-  });
+  );
 
   handleIpc('export:docx', async (evt, payload: { title: string; doc: ExportDoc; options?: unknown }) => {
     const win = BrowserWindow.fromWebContents(evt.sender) ?? getTargetWindow();

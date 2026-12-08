@@ -9,7 +9,7 @@
  */
 
 import { DocNode, Mark } from '../editor/model';
-import { startsInlineMarkup } from './parser';
+import { startsInlineMarkup, TITLED_CALLOUT_KINDS } from './parser';
 import { displayWidth, padToWidth } from './textWidth';
 
 export interface SerializeOptions {
@@ -431,8 +431,18 @@ export class MarkdownSerializerState {
         break;
       case 'callout': {
         const kind = String(node.attrs.kind ?? 'NOTE').toUpperCase();
+        // `|label` and a title only appear when set, so plain callouts serialize as before.
+        const label = String(node.attrs.label ?? '')
+          .replace(/[\]\n]/g, '')
+          .trim();
+        // A GitHub kind would read a title back as body text: only titled kinds write one.
+        const title = TITLED_CALLOUT_KINDS.has(kind)
+          ? String(node.attrs.title ?? '')
+              .replace(/\s+/g, ' ')
+              .trim()
+          : '';
         this.wrapBlock('> ', null, node, () => {
-          this.write(`[!${kind}]\n`);
+          this.write(`[!${kind}${label ? `|${label}` : ''}]${title ? ` ${title}` : ''}\n`);
           this.renderContent(node);
         });
         break;

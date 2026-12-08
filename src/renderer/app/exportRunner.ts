@@ -8,6 +8,7 @@
 import { languages } from '@codemirror/language-data';
 import type { ExportProgressInfo, ExportResult, PandocExportFormat } from '../../preload/index';
 import type { ExportOptions } from '../../shared/exportModel';
+import { frontMatterTitle, resolveDocStyle } from '../../shared/docStyle';
 import { EXPORT_KINDS, type ExportKind } from '../../shared/settings';
 import { t } from '../../shared/i18n';
 import { resolveCodeLanguage } from '../editor/codeLanguage';
@@ -96,6 +97,10 @@ export function createExportRunner(ctx: AppContext): ExportRunner {
     ctx.source.ensureRenderedView();
     const tab = ctx.tabsApi.getActiveTab();
     const markdown = ctx.tabsApi.getCurrentMarkdown();
+    // The export dialog's choice, else the document's front matter, else the app setting.
+    const formatOptions = kind === 'html' || kind === 'pdf' || kind === 'docx' ? options[kind] : null;
+    const docStyle = resolveDocStyle(markdown, ctx.currentSettings.documentStyle, formatOptions?.docStyle);
+    const styleOptions = { docStyle, studyHandwriting: ctx.currentSettings.studyHandwriting };
     progress(t('exportProgress.prepare'), null);
     // math and diagrams are drawn here, one by one: count them and stop between them when cancelled
     let drawn = 0;
@@ -111,13 +116,15 @@ export function createExportRunner(ctx: AppContext): ExportRunner {
     let res: ExportResult | null = null;
     try {
       if (kind === 'html') {
-        const html = await buildStandaloneHtml(writeEl, tab.title, { html: options.html, markdown });
+        const html = await buildStandaloneHtml(writeEl, tab.title, { html: options.html, markdown, ...styleOptions });
         if (cancelled) throw new ExportCancelled();
         res = await api.exportHtml(tab.title, html);
       } else if (kind === 'pdf') {
-        const html = await buildStandaloneHtml(writeEl, tab.title, { pdf: options.pdf, markdown });
+        const html = await buildStandaloneHtml(writeEl, tab.title, { pdf: options.pdf, markdown, ...styleOptions });
         if (cancelled) throw new ExportCancelled();
-        res = await api.exportPdf(tab.title, html, options.pdf);
+        // The main process lays out the page footer for the resolved style.
+        const docTitle = docStyle === 'study' ? (frontMatterTitle(markdown) ?? undefined) : undefined;
+        res = await api.exportPdf(tab.title, html, { ...options.pdf, docStyle }, docTitle);
       } else if (kind === 'docx' && options.docx.engine === 'builtin') {
         const doc = await buildExportDoc(markdown, tab.title, {
           renderMath: counted(browserGraphics.renderMath),
@@ -126,6 +133,7 @@ export function createExportRunner(ctx: AppContext): ExportRunner {
           diagrams: areDiagramsRendered(),
           isKnownLanguage: (lang) => Boolean(resolveCodeLanguage(languages, lang))
         });
+        if (docStyle !== 'default') doc.meta.docStyle = docStyle;
         if (cancelled) throw new ExportCancelled();
         res = await api.exportDocx(tab.title, doc, options.docx);
       } else {

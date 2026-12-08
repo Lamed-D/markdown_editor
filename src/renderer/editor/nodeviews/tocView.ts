@@ -68,6 +68,7 @@ export class TocView implements NodeView {
     for (const h of headings) {
       const li = document.createElement('li');
       li.className = 'pm-toc-item';
+      li.setAttribute('data-toc-level', String(h.level - minLevel + 1));
       li.style.paddingLeft = `${(h.level - minLevel) * 16}px`;
 
       const link = document.createElement('button');

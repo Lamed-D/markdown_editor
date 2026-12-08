@@ -124,6 +124,20 @@ const themeOptions = () => [
   { value: 'current', label: t('exportDialog.themeCurrent') }
 ];
 
+/** Document style choice, shared by the three formats ('current' = the document / app setting). */
+const docStyleField = (visible?: (v: Values) => boolean): FieldDef => ({
+  name: 'docStyle',
+  label: t('exportDialog.docStyle'),
+  kind: 'select',
+  wide: true,
+  options: [
+    { value: 'current', label: t('exportDialog.docStyleCurrent') },
+    { value: 'default', label: t('docStyle.default') },
+    { value: 'study', label: t('docStyle.study') }
+  ],
+  ...(visible ? { visible } : {})
+});
+
 const LATIN_FONTS = ['Calibri', 'Arial', 'Segoe UI', 'Times New Roman', 'Cambria', 'Georgia', 'Aptos'];
 const CJK_FONTS = ['맑은 고딕', '나눔고딕', '바탕', '굴림', '돋움', 'Noto Sans KR', 'Pretendard'];
 const CODE_FONTS = ['Consolas', 'Cascadia Mono', 'D2Coding', 'Courier New', 'JetBrains Mono'];
@@ -132,6 +146,7 @@ function fieldsFor(format: DialogFormat): FieldDef[] {
   if (format === 'html') {
     return [
       { name: 'theme', label: t('exportDialog.theme'), kind: 'select', options: themeOptions(), wide: true },
+      docStyleField(),
       { name: 'embedFonts', label: t('exportDialog.embedFonts'), kind: 'checkbox', wide: true }
     ];
   }
@@ -150,6 +165,7 @@ function fieldsFor(format: DialogFormat): FieldDef[] {
         ]
       },
       { name: 'theme', label: t('exportDialog.theme'), kind: 'select', options: themeOptions(), wide: true },
+      docStyleField(),
       { name: 'printBackground', label: t('exportDialog.printBackground'), kind: 'checkbox', wide: true },
       { name: 'h1PageBreak', label: t('exportDialog.h1PageBreak'), kind: 'checkbox', wide: true }
     ];
@@ -185,6 +201,7 @@ function fieldsFor(format: DialogFormat): FieldDef[] {
       step: 0.5,
       visible: builtin
     },
+    docStyleField(builtin),
     { name: 'pageNumbers', label: t('exportDialog.pageNumbers'), kind: 'checkbox', wide: true, visible: builtin }
   ];
 }
@@ -205,7 +222,7 @@ function pageValues(page: PageSetup): Values {
 }
 
 function initialValues(format: DialogFormat, o: ExportOptions): Values {
-  if (format === 'html') return { theme: o.html.theme, embedFonts: o.html.embedFonts };
+  if (format === 'html') return { theme: o.html.theme, embedFonts: o.html.embedFonts, docStyle: o.html.docStyle };
   if (format === 'pdf') {
     const p = o.pdf;
     return {
@@ -214,7 +231,8 @@ function initialValues(format: DialogFormat, o: ExportOptions): Values {
       headerFooter: p.headerFooter,
       theme: p.theme,
       printBackground: p.printBackground,
-      h1PageBreak: p.h1PageBreak
+      h1PageBreak: p.h1PageBreak,
+      docStyle: p.docStyle
     };
   }
   const d = o.docx;
@@ -225,7 +243,8 @@ function initialValues(format: DialogFormat, o: ExportOptions): Values {
     eastAsiaFont: d.eastAsiaFont,
     codeFont: d.codeFont,
     fontSize: String(d.fontSize),
-    pageNumbers: d.pageNumbers
+    pageNumbers: d.pageNumbers,
+    docStyle: d.docStyle
   };
 }
 
@@ -243,7 +262,7 @@ function pageFrom(v: Values): unknown {
 /** Applies the dialog values for `format` onto `base` (validated). */
 export function applyDialogValues(format: DialogFormat, base: ExportOptions, v: Values): ExportOptions {
   const next: Record<string, unknown> = { ...base };
-  if (format === 'html') next.html = { theme: v.theme, embedFonts: v.embedFonts };
+  if (format === 'html') next.html = { theme: v.theme, embedFonts: v.embedFonts, docStyle: v.docStyle };
   else if (format === 'pdf')
     next.pdf = {
       page: pageFrom(v),
@@ -251,7 +270,8 @@ export function applyDialogValues(format: DialogFormat, base: ExportOptions, v: 
       headerFooter: v.headerFooter,
       theme: v.theme,
       printBackground: v.printBackground,
-      h1PageBreak: v.h1PageBreak
+      h1PageBreak: v.h1PageBreak,
+      docStyle: v.docStyle
     };
   else
     next.docx = {
@@ -261,7 +281,8 @@ export function applyDialogValues(format: DialogFormat, base: ExportOptions, v: 
       eastAsiaFont: v.eastAsiaFont,
       codeFont: v.codeFont,
       fontSize: v.fontSize,
-      pageNumbers: v.pageNumbers
+      pageNumbers: v.pageNumbers,
+      docStyle: v.docStyle
     };
   return normalizeExportOptions(next);
 }

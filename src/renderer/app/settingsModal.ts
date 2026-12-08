@@ -57,6 +57,8 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
     setVal('set-theme', ctx.currentSettings.theme);
     setVal('set-font-family', ctx.currentSettings.fontFamily);
     setVal('set-font-size', String(ctx.currentSettings.fontSize));
+    setVal('set-doc-style', ctx.currentSettings.documentStyle);
+    setChecked('set-study-handwriting', ctx.currentSettings.studyHandwriting);
     setChecked('set-final-newline', ctx.currentSettings.insertFinalNewline);
     setChecked('set-spellcheck', ctx.currentSettings.spellcheckEnabled);
     setVal('set-spell-languages', ctx.currentSettings.spellcheckLanguages.join(', '));
@@ -152,6 +154,8 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
         ...(pickedTheme !== ctx.currentSettings.theme ? { customTheme: '' } : {}),
         fontFamily: getVal('set-font-family') as AppSettings['fontFamily'],
         fontSize: Number(getVal('set-font-size')) || 16,
+        documentStyle: getVal('set-doc-style') === 'study' ? 'study' : 'default',
+        studyHandwriting: getChecked('set-study-handwriting'),
         insertFinalNewline: getChecked('set-final-newline'),
         spellcheckEnabled: getChecked('set-spellcheck'),
         spellcheckLanguages: normalizeSpellcheckLanguages(getVal('set-spell-languages')),

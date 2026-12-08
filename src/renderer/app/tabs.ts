@@ -50,6 +50,8 @@ export function createTabs(ctx: AppContext): TabsApi {
       dirtyIndicator.textContent = tab.dirty ? t('status.unsaved') : '';
     }
     void window.editorAPI?.setWindowContext(tab.title, tab.filePath);
+    // The document style can come from the front matter (`style: study`): follow the active tab.
+    if (tab === getActiveTab()) ctx.view?.syncDocStyle(tab.content);
     syncUiState();
   };
 

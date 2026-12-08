@@ -309,7 +309,11 @@ function insertMenu(ctx: EditorMenuContext): MenuEntry {
         item(t('ctx.insert.calloutTip'), () => f('callout:TIP')),
         item(t('ctx.insert.calloutImportant'), () => f('callout:IMPORTANT')),
         item(t('ctx.insert.calloutWarning'), () => f('callout:WARNING')),
-        item(t('ctx.insert.calloutCaution'), () => f('callout:CAUTION'))
+        item(t('ctx.insert.calloutCaution'), () => f('callout:CAUTION')),
+        item(t('ctx.insert.calloutSummary'), () => f('callout:SUMMARY')),
+        item(t('ctx.insert.calloutMemo'), () => f('callout:MEMO')),
+        item(t('ctx.insert.calloutCheck'), () => f('callout:CHECK')),
+        item(t('ctx.insert.calloutQuestion'), () => f('callout:QUESTION'))
       ]),
       sep(),
       item(t('ctx.insert.footnote'), () => actions.action('insertFootnote')),

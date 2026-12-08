@@ -7,7 +7,7 @@ import { BrowserWindow } from 'electron';
 import { unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { pageMarginsMm, pageSizeMm, type PdfExportOptions } from '../../shared/exportModel';
+import { pageMarginsMm, pageSizeMm, type DocStyleMode, type PdfExportOptions } from '../../shared/exportModel';
 
 const MM_PER_INCH = 25.4;
 
@@ -15,14 +15,27 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** Header and footer templates for Chromium's print (`pageNumber` / `totalPages` are filled in). */
+/**
+ * Header and footer templates for Chromium's print (`pageNumber` / `totalPages` are filled in).
+ * The study document style puts the title at the left of the footer and the page at the right.
+ */
 export function headerFooterTemplates(
   mode: PdfExportOptions['headerFooter'],
-  title: string
+  title: string,
+  docStyle: DocStyleMode = 'default'
 ): { headerTemplate: string; footerTemplate: string } | null {
   if (mode === 'none') return null;
   const box = 'font-size:8px;color:#808080;width:100%;padding:0 12mm;font-family:sans-serif;';
   const pages = '<span class="pageNumber"></span> / <span class="totalPages"></span>';
+  if (docStyle === 'study') {
+    // The title is already in the footer: no header line.
+    return {
+      headerTemplate: '<span></span>',
+      footerTemplate:
+        `<div style="${box}display:flex;justify-content:space-between;">` +
+        `<span>${escapeHtml(title)}</span><span>${pages}</span></div>`
+    };
+  }
   return {
     headerTemplate:
       mode === 'titleAndPage' ? `<div style="${box}text-align:left;">${escapeHtml(title)}</div>` : '<span></span>',
@@ -34,7 +47,7 @@ export function headerFooterTemplates(
 export function printOptions(options: PdfExportOptions, title: string): Electron.PrintToPDFOptions {
   const size = pageSizeMm(options.page);
   const margins = pageMarginsMm(options.page);
-  const templates = headerFooterTemplates(options.headerFooter, title);
+  const templates = headerFooterTemplates(options.headerFooter, title, options.docStyle);
   // Header / footer are drawn inside the margin: keep at least 10 mm for them.
   const minEdge = templates ? 10 : 0;
   const inch = (mm: number) => Math.round((mm / MM_PER_INCH) * 1000) / 1000;

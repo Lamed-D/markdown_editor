@@ -92,7 +92,13 @@ export interface EditorAPI {
    */
   exportHtml: (title: string, html: string) => Promise<ExportResult | null>;
   /** `html` is the standalone export document; without it the window itself is printed (older callers). */
-  exportPdf: (title: string, html?: string, options?: PdfExportOptions) => Promise<ExportResult | null>;
+  /** `documentTitle`: shown in the page footer instead of the file name (study style). */
+  exportPdf: (
+    title: string,
+    html?: string,
+    options?: PdfExportOptions,
+    documentTitle?: string
+  ) => Promise<ExportResult | null>;
   exportDocx: (title: string, doc: ExportDoc, options: DocxExportOptions) => Promise<ExportResult | null>;
   checkPandoc: () => Promise<{ available: boolean; version?: string }>;
   exportPandoc: (title: string, markdown: string, format: PandocExportFormat) => Promise<ExportResult | null>;
@@ -219,8 +225,8 @@ const api: EditorAPI = {
     ipcRenderer.invoke('folder:search', { rootPath, query, caseSensitive, regex }),
   revealInFolder: (targetPath: string) => ipcRenderer.invoke('folder:reveal', targetPath),
   exportHtml: (title: string, html: string) => ipcRenderer.invoke('export:html', { title, html }),
-  exportPdf: (title: string, html?: string, options?: PdfExportOptions) =>
-    ipcRenderer.invoke('export:pdf', { title, html, options }),
+  exportPdf: (title: string, html?: string, options?: PdfExportOptions, documentTitle?: string) =>
+    ipcRenderer.invoke('export:pdf', { title, html, options, documentTitle }),
   exportDocx: (title: string, doc: ExportDoc, options: DocxExportOptions) =>
     ipcRenderer.invoke('export:docx', { title, doc, options }),
   checkPandoc: () => ipcRenderer.invoke('pandoc:check'),

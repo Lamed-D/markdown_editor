@@ -551,7 +551,12 @@ export function buildMenu(): void {
             { label: '팁 (TIP)', click: () => sendMenuAction('menu:format', 'callout:TIP') },
             { label: '중요 (IMPORTANT)', click: () => sendMenuAction('menu:format', 'callout:IMPORTANT') },
             { label: '경고 (WARNING)', click: () => sendMenuAction('menu:format', 'callout:WARNING') },
-            { label: '주의 (CAUTION)', click: () => sendMenuAction('menu:format', 'callout:CAUTION') }
+            { label: '주의 (CAUTION)', click: () => sendMenuAction('menu:format', 'callout:CAUTION') },
+            { type: 'separator' },
+            { label: '정리 카드 (SUMMARY)', click: () => sendMenuAction('menu:format', 'callout:SUMMARY') },
+            { label: '필기 카드 (MEMO)', click: () => sendMenuAction('menu:format', 'callout:MEMO') },
+            { label: '점검 (CHECK)', click: () => sendMenuAction('menu:format', 'callout:CHECK') },
+            { label: '질문 (QUESTION)', click: () => sendMenuAction('menu:format', 'callout:QUESTION') }
           ]
         },
         { type: 'separator' },

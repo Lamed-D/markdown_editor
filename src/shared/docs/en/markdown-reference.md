@@ -25,6 +25,31 @@ Type one to six `#` characters at the start of a line, then press `Space`.
 > [!TIP]
 > Use this to highlight a helpful tip.
 
+- Study cards: `> [!SUMMARY]`, `> [!MEMO]`, `> [!CHECK]`, `> [!QUESTION]`. For these four, the text after the marker is the card's **title**; a trailing `§1.3` is shown top right as a section reference.
+- Badge text: `> [!SUMMARY|Big picture]` (works for every callout)
+
+> [!SUMMARY|Big picture] Classic programming vs machine learning §1.3
+> From writing the rules yourself to learning them from data and answers.
+
+> [!QUESTION]
+> What does the gap between training and test accuracy tell you?
+
+### Study notes style (document style)
+
+Choose **Study notes** as the **Document style** in Settings or in the export window, and a study-guide design is used on screen and in HTML, PDF and Word exports: a heavy rule above Heading 1, an orange square before Heading 2, lime table headers, code blocks with a blue rule, `==highlighter==` bands and handwritten card titles. The handwriting font (Gaegu) can be turned off in Settings.
+
+Set it in the front matter and the style travels with the file. `cover: true` adds a title page, and `|` in the title breaks the line. The PDF footer shows this title and the page number.
+
+```yaml
+---
+style: study
+cover: true
+eyebrow: Deep Learning with Python · 20 chapters
+title: Deep Learning | Study Guide
+subtitle: One book, in figures, notes and code.
+---
+```
+
 ### Lists & Task Lists
 
 - Unordered list: `- `, `* `, `+ ` (`Tab` to indent, `Shift+Tab` to outdent)

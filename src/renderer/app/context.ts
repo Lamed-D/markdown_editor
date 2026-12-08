@@ -186,6 +186,11 @@ export interface ViewApi {
   setChromePart(part: ChromePartName, visible: boolean): Promise<void>;
   getViewState(): AppViewState;
   applyAllSettings(settings: AppSettings): void;
+  /**
+   * Applies the document style to the editor surface (`#write[data-doc-style]`): the front
+   * matter `style:` of `markdown` (the active document) wins over the app setting.
+   */
+  syncDocStyle(markdown?: string): void;
   reloadTabFromDiskRef: { current: ((tab: EditorTab) => Promise<void>) | null };
   restoreSettings(): void;
   installModeBadges(): void;

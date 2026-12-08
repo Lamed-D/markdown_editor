@@ -25,7 +25,7 @@ import { parseCodeMeta, shouldShowLineNumbers, type CodeLineNumberMode } from '.
 import { isDiagramLanguage, renderDiagramToSvg } from '../editor/diagrams/diagramRenderer';
 import { renderMathToSvgHtml } from '../editor/math/mathjaxEngine';
 import { parseMarkdown } from '../editor/markdown/parser';
-import { calloutLabel } from '../editor/schema';
+import { calloutLabel, splitCalloutTitle } from '../editor/schema';
 import { exportCodeLines } from './codeTokens';
 
 export interface ExportModelDeps {
@@ -227,7 +227,16 @@ class ExportWalker {
         return { type: 'quote', blocks: await this.blockList(children(node)) };
       case 'callout': {
         const kind = String(node.attrs.kind ?? 'NOTE').toUpperCase();
-        return { type: 'callout', kind, title: calloutLabel(kind), blocks: await this.blockList(children(node)) };
+        const label = String(node.attrs.label ?? '').trim();
+        const { heading, ref } = splitCalloutTitle(String(node.attrs.title ?? ''));
+        return {
+          type: 'callout',
+          kind,
+          title: label || calloutLabel(kind),
+          ...(heading ? { heading } : {}),
+          ...(ref ? { reference: ref } : {}),
+          blocks: await this.blockList(children(node))
+        };
       }
       case 'horizontal_rule':
         return { type: 'hr' };
@@ -371,7 +380,8 @@ function frontMatterMeta(markdown: string): ExportMeta {
   const meta: ExportMeta = {};
   for (const key of ['title', 'author', 'subject', 'keywords', 'description'] as const) {
     const value = extractFrontMatterProperty(markdown, key);
-    if (value) meta[key] = value;
+    // A cover title may be split into lines with `|` (study style); metadata reads it as one line.
+    if (value) meta[key] = key === 'title' ? value.replace(/\s*\|\s*/g, ' ') : value;
   }
   return meta;
 }

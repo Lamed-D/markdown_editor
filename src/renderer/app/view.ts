@@ -3,6 +3,7 @@
  * view, focus / typewriter / read-only badges and applying settings.
  */
 import { t } from '../../shared/i18n';
+import { resolveDocStyle } from '../../shared/docStyle';
 import { mergeAppSettings, normalizeThemeId, type AppSettings } from '../../shared/settings';
 import { THEME_CHANGED_EVENT } from '../editor/nodeviews/codeBlockView';
 import type { AppContext, EditorTab, ViewApi } from './context';
@@ -116,6 +117,17 @@ export function createView(ctx: AppContext): ViewApi {
     sidebar: ctx.sidebarVisible
   });
 
+  let lastDocMarkdown: string | null = null;
+  const syncDocStyle = (markdown?: string) => {
+    if (markdown !== undefined) lastDocMarkdown = markdown;
+    const md = lastDocMarkdown ?? ctx.tabsApi.getActiveTab().content;
+    const style = resolveDocStyle(md, ctx.currentSettings.documentStyle);
+    if (style === 'default') writeEl.removeAttribute('data-doc-style');
+    else writeEl.setAttribute('data-doc-style', style);
+    if (ctx.currentSettings.studyHandwriting) writeEl.removeAttribute('data-study-hand');
+    else writeEl.setAttribute('data-study-hand', 'off');
+  };
+
   const applyAllSettings = (settings: AppSettings) => {
     const prevPreserve = ctx.currentSettings.preserveSingleLineBreak;
     ctx.currentSettings = mergeAppSettings(settings);
@@ -134,6 +146,7 @@ export function createView(ctx: AppContext): ViewApi {
     };
     writeEl.style.fontSize = `${ctx.currentSettings.fontSize}px`;
     writeEl.style.fontFamily = writeFontMap[ctx.currentSettings.fontFamily];
+    syncDocStyle();
     ctx.editor.applySettings(ctx.currentSettings);
     void applyCustomTheme(ctx.currentSettings.customTheme);
     applyChromeVisibility();
@@ -223,6 +236,7 @@ export function createView(ctx: AppContext): ViewApi {
     setChromePart,
     getViewState,
     applyAllSettings,
+    syncDocStyle,
     reloadTabFromDiskRef,
     restoreSettings,
     installModeBadges,

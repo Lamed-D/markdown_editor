@@ -230,6 +230,57 @@
   color: #b91c1c;
 }
 
+/* Study-note kinds in the default style (the study document style draws them as cards) */
+.pm-callout-summary {
+  border-left-color: #84cc16;
+  background: rgba(132, 204, 22, 0.09);
+}
+.pm-callout-summary > .pm-callout-title {
+  color: #4d7c0f;
+}
+
+.pm-callout-memo {
+  border-left-color: #ec4899;
+  background: rgba(236, 72, 153, 0.07);
+}
+.pm-callout-memo > .pm-callout-title {
+  color: #be185d;
+}
+
+.pm-callout-check {
+  border-left-color: #f97316;
+  background: rgba(249, 115, 22, 0.08);
+}
+.pm-callout-check > .pm-callout-title {
+  color: #c2410c;
+}
+
+.pm-callout-question {
+  border-left-color: #3b5bdb;
+  background: rgba(59, 91, 219, 0.08);
+}
+.pm-callout-question > .pm-callout-title {
+  color: #364fc7;
+}
+
+/* Head bar: badge (kind or `|label`), optional card title, optional `§` reference */
+.pm-callout-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+.pm-callout-heading {
+  color: var(--text-color);
+  font-size: 0.95rem;
+}
+.pm-callout-ref {
+  margin-left: auto;
+  color: var(--muted-color);
+  font-weight: 400;
+  font-family: var(--pm-monospace);
+  font-size: 0.78rem;
+}
+
 .pm-callout-body > p:first-child {
   margin-top: 0;
 }

@@ -281,6 +281,17 @@
                   <span data-i18n="settings.fontSize">글꼴 크기 (px)</span>
                   <input id="set-font-size" type="number" min="12" max="28" value="16" />
                 </label>
+                <label class="settings-row">
+                  <span data-i18n="settings.docStyle">문서 스타일</span>
+                  <select id="set-doc-style">
+                    <option value="default" data-i18n="docStyle.default">기본</option>
+                    <option value="study" data-i18n="docStyle.study">학습 노트</option>
+                  </select>
+                </label>
+                <label class="settings-check">
+                  <input id="set-study-handwriting" type="checkbox" />
+                  <span data-i18n="settings.studyHandwriting">학습 노트: 표지·카드 제목에 손글씨 글꼴 사용</span>
+                </label>
                 <label class="settings-check">
                   <input id="set-final-newline" type="checkbox" />
                   <span data-i18n="settings.finalNewline">저장 시 마지막 줄바꿈 추가</span>

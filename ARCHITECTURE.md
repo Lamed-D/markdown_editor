@@ -29,7 +29,7 @@ src/
 │   │   ├── math/mathjaxEngine.ts # MathJax 4 SVG 렌더러 & 캐시
 │   │   ├── nodeviews/            # CodeMirror 6, MathJax 4, Image, TOC, Front Matter, TableToolbar
 │   │   └── plugins/              # imeGuardPlugin, markerRevealPlugin, inputRules, searchPlugin
-│   ├── styles/                   # 테마 변수, 에디터·마커·콜아웃 CSS
+│   ├── styles/                   # 테마 변수, 에디터·마커·콜아웃 CSS (study.css: 학습 노트 문서 스타일, 맨 끝에 import)
 │   ├── App.ts                    # 시작 순서만 담당: 요소 조회, 공유 컨텍스트(ctx) 생성, 모듈 조립·설치
 │   ├── app/                      # App 기능 모듈 (createX(ctx) 형태, 서로 ctx로 호출)
 │   │   ├── context.ts            # AppContext, 탭 타입, 각 모듈 API 인터페이스
@@ -66,6 +66,7 @@ src/
 │   └── log.ts                    # <userData>/logs/main.log 기록
 ├── preload/index.ts              # contextBridge IPC 브리지 (샌드박스에서 실행)
 └── shared/
+    ├── docStyle.ts               # 문서 스타일(기본/학습 노트) 결정, 말머리 표지·제목 읽기
     ├── helpGuides.ts             # 내장 도움말 가이드 (ko/en, shared/docs/)
     ├── i18n/                     # UI 문자열 (ko/en)
     ├── settings.ts               # 설정 스키마·병합, 주석 허용 JSON 처리

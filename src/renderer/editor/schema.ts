@@ -21,6 +21,15 @@ export function calloutLabel(kind: string): string {
   return hasMessage(key) ? t(key) : kind;
 }
 
+/**
+ * Splits a callout title into its heading and a trailing section reference (`§1.3`, `§3.3~3.5`),
+ * which study-note cards show at the top right.
+ */
+export function splitCalloutTitle(title: string): { heading: string; ref: string } {
+  const m = /^(.*?)\s*(§\S+)$/u.exec(title.trim());
+  return m ? { heading: m[1], ref: m[2] } : { heading: title.trim(), ref: '' };
+}
+
 const baseTableNodes = tableNodes({
   tableGroup: 'block',
   cellContent: 'block+',
@@ -118,7 +127,8 @@ const nodes: Record<string, NodeSpec> = {
   },
 
   callout: {
-    attrs: { kind: { default: 'NOTE' } },
+    // label: custom badge text (`[!KIND|label]`); title: card title of the study-note kinds.
+    attrs: { kind: { default: 'NOTE' }, label: { default: '' }, title: { default: '' } },
     content: 'block+',
     group: 'block',
     defining: true,
@@ -126,19 +136,37 @@ const nodes: Record<string, NodeSpec> = {
       {
         tag: 'div[data-callout]',
         getAttrs(dom) {
-          return { kind: (dom as HTMLElement).getAttribute('data-callout') ?? 'NOTE' };
+          const el = dom as HTMLElement;
+          return {
+            kind: el.getAttribute('data-callout') ?? 'NOTE',
+            label: el.getAttribute('data-callout-label') ?? '',
+            title: el.getAttribute('data-callout-title') ?? ''
+          };
         }
       }
     ],
     toDOM(node) {
       const kind = String(node.attrs.kind ?? 'NOTE').toUpperCase();
+      const label = String(node.attrs.label ?? '');
+      const title = String(node.attrs.title ?? '');
+      const { heading, ref } = splitCalloutTitle(title);
+      // The whole head bar stays `.pm-callout-title` (double-click opens the block source).
+      const head: [string, ...unknown[]] = [
+        'div',
+        { class: 'pm-callout-title', contenteditable: 'false' },
+        ['span', { class: 'pm-callout-badge' }, label || calloutLabel(kind)]
+      ];
+      if (heading) head.push(['span', { class: 'pm-callout-heading' }, heading]);
+      if (ref) head.push(['span', { class: 'pm-callout-ref' }, ref]);
       return [
         'div',
         {
-          class: `pm-block pm-callout pm-callout-${kind.toLowerCase()}`,
-          'data-callout': kind
+          class: `pm-block pm-callout pm-callout-${kind.toLowerCase()}${title ? ' pm-callout-has-title' : ''}`,
+          'data-callout': kind,
+          ...(label ? { 'data-callout-label': label } : {}),
+          ...(title ? { 'data-callout-title': title } : {})
         },
-        ['div', { class: 'pm-callout-title', contenteditable: 'false' }, calloutLabel(kind)],
+        head,
         ['div', { class: 'pm-callout-body' }, 0]
       ];
     }

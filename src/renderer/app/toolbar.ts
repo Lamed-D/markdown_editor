@@ -146,7 +146,11 @@ export function createToolbar(ctx: AppContext): ToolbarApi {
             item(t('insert.calloutTip'), f('callout:TIP')),
             item(t('insert.calloutImportant'), f('callout:IMPORTANT')),
             item(t('insert.calloutWarning'), f('callout:WARNING')),
-            item(t('insert.calloutCaution'), f('callout:CAUTION'))
+            item(t('insert.calloutCaution'), f('callout:CAUTION')),
+            item(t('insert.calloutSummary'), f('callout:SUMMARY')),
+            item(t('insert.calloutMemo'), f('callout:MEMO')),
+            item(t('insert.calloutCheck'), f('callout:CHECK')),
+            item(t('insert.calloutQuestion'), f('callout:QUESTION'))
           ]),
           submenu(t('insert.diagrams'), [
             item('mermaid', f('diagram:mermaid')),

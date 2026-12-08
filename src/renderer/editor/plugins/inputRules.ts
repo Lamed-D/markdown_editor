@@ -253,19 +253,43 @@ function tocInputRule(nodeType: NodeType): InputRule {
   });
 }
 
+/**
+ * Typing `> ` already makes a blockquote, so `> [!NOTE] ` typed key by key never reaches
+ * {@link calloutInputRule}. `[!KIND] ` (or `[!KIND|label] `) at the start of a blockquote's first
+ * line turns that blockquote into the callout, as the parser would read it after saving.
+ */
+function calloutInQuoteRule(schema: Schema): InputRule {
+  return new InputRule(
+    /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|MEMO|CHECK|QUESTION)(?:\|([^\]\n]*))?\]\s$/i,
+    (state, match, start, end) => {
+      if (isImeComposing(state)) return null;
+      const $start = state.doc.resolve(start);
+      const depth = $start.depth;
+      if ($start.parent.type.name !== 'paragraph' || depth < 2) return null;
+      if ($start.node(depth - 1).type !== schema.nodes.blockquote || $start.index(depth - 1) !== 0) return null;
+      const quotePos = $start.before(depth - 1);
+      const attrs = { kind: match[1].toUpperCase(), label: (match[2] ?? '').trim(), title: '' };
+      return state.tr.delete(start, end).setNodeMarkup(quotePos, schema.nodes.callout, attrs);
+    }
+  );
+}
+
 function calloutInputRule(schema: Schema): InputRule {
-  return new InputRule(/^>\s\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s$/i, (state, match, start) => {
-    if (isImeComposing(state)) return null;
-    const $start = state.doc.resolve(start);
-    if ($start.parent.type.name !== 'paragraph') return null;
-    const kind = match[1].toUpperCase();
-    const blockStart = $start.before();
-    const blockEnd = $start.after();
-    const callout = schema.nodes.callout.create({ kind }, schema.nodes.paragraph.create());
-    const tr = state.tr.replaceWith(blockStart, blockEnd, callout);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 2)));
-    return tr;
-  });
+  return new InputRule(
+    /^>\s\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|MEMO|CHECK|QUESTION)\]\s$/i,
+    (state, match, start) => {
+      if (isImeComposing(state)) return null;
+      const $start = state.doc.resolve(start);
+      if ($start.parent.type.name !== 'paragraph') return null;
+      const kind = match[1].toUpperCase();
+      const blockStart = $start.before();
+      const blockEnd = $start.after();
+      const callout = schema.nodes.callout.create({ kind }, schema.nodes.paragraph.create());
+      const tr = state.tr.replaceWith(blockStart, blockEnd, callout);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 2)));
+      return tr;
+    }
+  );
 }
 
 function footnoteDefInputRule(nodeType: NodeType): InputRule {
@@ -334,6 +358,7 @@ export function createMarkdownInputRules(schema: Schema): Plugin {
     mathBlockRule(schema.nodes.math_block),
     tocInputRule(schema.nodes.toc),
     calloutInputRule(schema),
+    calloutInQuoteRule(schema),
     footnoteDefInputRule(schema.nodes.footnote_def),
     gfmTableRule(schema),
 

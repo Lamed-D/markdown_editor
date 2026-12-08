@@ -13,6 +13,7 @@ The project uses the following third-party open-source packages (matching the Co
 | mermaid (`mermaid`) | MIT | Diagram rendering | https://github.com/mermaid-js/mermaid |
 | DOMPurify (`dompurify`) | Apache-2.0 OR MPL-2.0 | Sanitizes HTML written inside documents before it is rendered | https://github.com/cure53/DOMPurify |
 | Open Sans (`@fontsource/open-sans`) | SIL Open Font License 1.1 | Default theme body font (bundled, offline) | https://github.com/fontsource/font-files |
+| Gaegu (`@fontsource/gaegu`) | SIL Open Font License 1.1 | Handwritten card titles of the Study notes style (bundled, offline) | https://github.com/fontsource/font-files |
 | electron-builder (`electron-builder`) | MIT | Windows installer / portable exe packaging | https://github.com/electron-userland/electron-builder |
 | Electron (`electron`) | MIT | Desktop application runtime | https://github.com/electron/electron |
 | electron-vite (`electron-vite`) | MIT | Electron Vite build tooling | https://github.com/alex8088/electron-vite |

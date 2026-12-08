@@ -13,7 +13,16 @@ import { displayWidth } from './textWidth';
 /** A letter or digit of any script (or `_`): `_` next to one is inside a word, not emphasis. */
 const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
 
-const CALLOUT_TAG_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+([\s\S]*))?$/i;
+/**
+ * `[!KIND]` or `[!KIND|label]` on the first line of a blockquote. GitHub kinds (NOTE … CAUTION)
+ * keep the rest of that line as body text; the study-note kinds (SUMMARY, MEMO, CHECK, QUESTION)
+ * read it as the card title, as Obsidian does.
+ */
+const CALLOUT_TAG_RE =
+  /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|MEMO|CHECK|QUESTION)(?:\|([^\]\n]*))?\](?:\s+([\s\S]*))?$/i;
+
+/** Callout kinds whose marker line carries a title instead of body text. */
+export const TITLED_CALLOUT_KINDS: ReadonlySet<string> = new Set(['SUMMARY', 'MEMO', 'CHECK', 'QUESTION']);
 
 interface LineListItem {
   indent: number;
@@ -977,7 +986,10 @@ function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean,
       const calloutMatch = CALLOUT_TAG_RE.exec(firstNonEmpty.trim());
       if (calloutMatch) {
         const kind = calloutMatch[1].toUpperCase();
-        const restFirst = calloutMatch[2] ?? '';
+        const label = (calloutMatch[2] ?? '').trim();
+        const titled = TITLED_CALLOUT_KINDS.has(kind);
+        const title = titled ? (calloutMatch[3] ?? '').trim() : '';
+        const restFirst = titled ? '' : (calloutMatch[3] ?? '');
         const firstIdx = quoteLines.indexOf(firstNonEmpty);
         const bodyLines = quoteLines.slice();
         if (restFirst) {
@@ -988,7 +1000,7 @@ function parseBlocks(lines: string[], schema: Schema, allowFrontMatter: boolean,
         const innerBlocks = parseBlocks(bodyLines, schema, false);
         blocks.push(
           schema.nodes.callout.create(
-            { kind },
+            { kind, label, title },
             innerBlocks.length > 0 ? innerBlocks : [schema.nodes.paragraph.create()]
           )
         );

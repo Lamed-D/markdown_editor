@@ -1,8 +1,10 @@
 /**
  * @fileoverview YAML Front Matter (`--- ... ---`) NodeView supporting collapsed preview
- * and click-to-edit expansion.
+ * and click-to-edit expansion. With `cover: true` it also draws the title page, which only the
+ * study document style shows (CSS) and the export lifts out of the front matter box.
  */
 
+import { frontMatterCover } from '../../../shared/docStyle';
 import { t } from '../../../shared/i18n';
 import { DocNode as PMNode, EditorView, NodeView, TextSelection } from '../../../core/editor';
 
@@ -13,6 +15,7 @@ export class FrontMatterView implements NodeView {
   private getPos: () => number | undefined;
   private textarea: HTMLTextAreaElement;
   private previewEl: HTMLElement;
+  private coverEl: HTMLElement;
   private editing = false;
 
   constructor(node: PMNode, view: EditorView, getPos: () => number | undefined) {
@@ -41,9 +44,11 @@ export class FrontMatterView implements NodeView {
 
     this.previewEl = document.createElement('div');
     this.previewEl.className = 'pm-front-matter-preview';
+    this.coverEl = document.createElement('div');
+    this.coverEl.className = 'pm-cover';
     this.renderPreview();
 
-    this.dom.append(header, this.previewEl, this.textarea, footer);
+    this.dom.append(this.coverEl, header, this.previewEl, this.textarea, footer);
     this.bindEvents();
   }
 
@@ -54,6 +59,7 @@ export class FrontMatterView implements NodeView {
   private renderPreview(): void {
     const raw = String(this.node.attrs.yaml ?? '').trim();
     this.previewEl.textContent = raw || t('frontMatter.empty');
+    renderCover(this.coverEl, raw);
   }
 
   private bindEvents(): void {
@@ -187,4 +193,34 @@ export class FrontMatterView implements NodeView {
   ignoreMutation(): boolean {
     return true;
   }
+}
+
+/**
+ * Fills `el` with the title page of a front matter that has `cover: true` (eyebrow line, title,
+ * subtitle), or empties it. Text only: the values are never parsed as HTML.
+ */
+export function renderCover(el: HTMLElement, yaml: string): void {
+  const cover = frontMatterCover(`---
+${yaml}
+---
+`);
+  el.replaceChildren();
+  el.hidden = !cover;
+  if (!cover) return;
+  const part = (cls: string, text: string) => {
+    const div = document.createElement('div');
+    div.className = cls;
+    div.textContent = text;
+    return div;
+  };
+  if (cover.eyebrow) el.append(part('pm-cover-eyebrow', cover.eyebrow));
+  const title = part('pm-cover-title', '');
+  // `title: 케라스 딥러닝 | 완독 가이드` → two lines, each with its own highlighter band.
+  for (const line of cover.title.split(/\s*\|\s*/)) {
+    const span = document.createElement('span');
+    span.textContent = line;
+    title.append(span);
+  }
+  el.append(title);
+  if (cover.subtitle) el.append(part('pm-cover-subtitle', cover.subtitle));
 }

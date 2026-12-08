@@ -1,0 +1,450 @@
+/*
+ * Study document style (보기 → 문서 스타일 → 학습 노트, or front matter `style: study`).
+ * A layout layer over the colour theme: every rule is scoped to `[data-doc-style='study']`
+ * (set on #write), so the default style and the themes are untouched. Export copies these rules
+ * with the rest of the app CSS, so the editor, HTML and PDF look the same.
+ */
+
+[data-doc-style='study'] {
+  --study-orange: #ffcb99;
+  --study-marker: #ffb978;
+  --study-lime: #e6f29b;
+  --study-lime-frame: #d4e86c;
+  --study-pink: #fbd5d5;
+  --study-pink-ink: #b42318;
+  --study-blue: #e8eefc;
+  --study-rule: #3b5bdb;
+  --study-check-bg: #fff4e8;
+  --study-check-rule: #ff9f43;
+  --study-code-bg: #f5f6f8;
+  --study-inline-code: #eaf0fd;
+  --study-card-border: #e3e5e8;
+  --study-card-bg: #ffffff;
+  --study-table-border: #e3e5e8;
+  --study-ink: #1f2328;
+  --study-band: var(--study-orange);
+  --study-hand-ink: #c9283a;
+  --study-sans: 'Pretendard', 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  --study-hand: 'Gaegu', var(--study-sans);
+
+  font-family: var(--study-sans);
+  line-height: 1.75;
+}
+
+/* Dark theme: same structure, darker fills */
+:root[data-theme='night'] [data-doc-style='study'] {
+  --study-orange: rgba(255, 168, 92, 0.42);
+  --study-marker: #f59f55;
+  --study-lime: #3d4a12;
+  --study-lime-frame: #6b7f1f;
+  --study-pink: #4c1d24;
+  --study-pink-ink: #fca5a5;
+  --study-blue: #1e2a4a;
+  --study-rule: #748ffc;
+  --study-check-bg: #3a2614;
+  --study-check-rule: #f59f55;
+  --study-code-bg: var(--code-bg);
+  --study-inline-code: #253150;
+  --study-card-border: var(--border-color);
+  --study-card-bg: var(--surface-color);
+  --study-table-border: var(--table-border);
+  --study-ink: var(--text-color);
+  --study-hand-ink: #ff8e8e;
+}
+
+/* Handwriting off (설정 → 손글씨 글꼴): titles use the body font, bold */
+[data-doc-style='study'][data-study-hand='off'] {
+  --study-hand: var(--study-sans);
+}
+
+/* ---------------------------------------------------------------- Headings */
+
+[data-doc-style='study'] h1 {
+  margin-top: 1.6em;
+  padding-top: 0.45em;
+  padding-bottom: 0;
+  border-top: 3px solid var(--study-ink);
+  border-bottom: none;
+  font-size: 2em;
+  letter-spacing: -0.01em;
+}
+
+[data-doc-style='study'] h2 {
+  position: relative;
+  padding-left: 1em;
+  padding-bottom: 0;
+  border-bottom: none;
+  font-size: 1.45em;
+}
+
+/* The orange square marker in front of every section heading */
+[data-doc-style='study'] h2::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.42em;
+  width: 0.55em;
+  height: 0.55em;
+  background: var(--study-marker);
+}
+
+[data-doc-style='study'] h3 {
+  font-size: 1.15em;
+}
+
+[data-doc-style='study'] h4 {
+  font-size: 1.05em;
+}
+
+/* ---------------------------------------------------------------- Text */
+
+[data-doc-style='study'] p {
+  margin: 0.7em 0;
+}
+
+[data-doc-style='study'] strong {
+  font-weight: 700;
+  color: var(--study-ink);
+}
+
+/* `==mark==`: a highlighter band over the lower half of the text */
+[data-doc-style='study'] mark {
+  padding: 0 1px;
+  border-radius: 0;
+  color: inherit;
+  background: linear-gradient(transparent 50%, var(--study-band) 50%);
+}
+
+[data-doc-style='study'] code.pm-inline-code,
+[data-doc-style='study'] :not(pre) > code {
+  padding: 0.1em 0.4em;
+  border-radius: 4px;
+  background: var(--study-inline-code);
+  font-size: 0.86em;
+}
+
+[data-doc-style='study'] blockquote {
+  border-left-color: var(--study-card-border);
+}
+
+/* Handwritten red notes: emphasis in summary / notes cards, and the line right under a chapter
+   title (`# 1장 …` followed by `*한 줄 요약*`) */
+[data-doc-style='study'] .pm-callout-summary em,
+[data-doc-style='study'] .pm-callout-memo em,
+[data-doc-style='study'] h1 + p em {
+  color: var(--study-hand-ink);
+  font-family: var(--study-hand);
+  font-size: 1.25em;
+  font-style: normal;
+  line-height: 1.3;
+}
+
+[data-doc-style='study'] h1 + p em {
+  font-size: 1.6em;
+}
+
+[data-doc-style='study'][data-study-hand='off'] .pm-callout-summary em,
+[data-doc-style='study'][data-study-hand='off'] .pm-callout-memo em,
+[data-doc-style='study'][data-study-hand='off'] h1 + p em {
+  font-size: 1em;
+  font-style: italic;
+}
+
+/* ---------------------------------------------------------------- Tables */
+
+[data-doc-style='study'] table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+[data-doc-style='study'] th,
+[data-doc-style='study'] td {
+  padding: 9px 14px;
+  border: 1px solid var(--study-table-border);
+}
+
+[data-doc-style='study'] th {
+  background: var(--study-lime);
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- Code */
+
+/* Editor (CodeMirror host) */
+[data-doc-style='study'] .pm-fences:not(.pm-diagram-block) {
+  border: none;
+  border-left: 3px solid var(--study-rule);
+  border-radius: 0 4px 4px 0;
+  background: var(--study-code-bg);
+  padding: 10px 8px 8px 10px;
+}
+
+/* Export (static <pre>) */
+[data-doc-style='study'] pre:not(.pm-diagram-error) {
+  margin: 1em 0;
+  padding: 12px 16px;
+  border: none;
+  border-left: 3px solid var(--study-rule);
+  border-radius: 0 4px 4px 0;
+  background: var(--study-code-bg);
+  font-size: 0.86em;
+  line-height: 1.6;
+}
+
+[data-doc-style='study'] .md-code-title {
+  border: none;
+  border-radius: 4px 4px 0 0;
+  background: var(--study-inline-code);
+}
+
+/* ---------------------------------------------------------------- Cards (callouts) */
+
+[data-doc-style='study'] .pm-callout {
+  margin: 1.4em 0;
+  padding: 14px 18px;
+  border: 1px solid var(--study-card-border);
+  border-radius: 10px;
+  background: var(--study-card-bg);
+}
+
+[data-doc-style='study'] .pm-callout-title {
+  align-items: center;
+  gap: 0.7em;
+  margin-bottom: 10px;
+  color: var(--study-ink);
+}
+
+[data-doc-style='study'] .pm-callout-badge {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--study-blue);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+[data-doc-style='study'] .pm-callout-heading {
+  font-family: var(--study-hand);
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.2;
+  background: linear-gradient(transparent 52%, var(--study-band) 52%);
+}
+
+[data-doc-style='study'][data-study-hand='off'] .pm-callout-heading {
+  font-size: 1.05rem;
+}
+
+/* GitHub kinds keep their colour as a left rule */
+[data-doc-style='study'] .pm-callout-note {
+  border-left: 4px solid #3b82f6;
+}
+[data-doc-style='study'] .pm-callout-tip {
+  border-left: 4px solid #16a34a;
+}
+[data-doc-style='study'] .pm-callout-important {
+  border-left: 4px solid #9333ea;
+}
+[data-doc-style='study'] .pm-callout-warning {
+  border-left: 4px solid #d97706;
+}
+[data-doc-style='study'] .pm-callout-caution {
+  border-left: 4px solid #dc2626;
+}
+
+/* SUMMARY — summary figure card: lime badge, figures in a lime frame */
+[data-doc-style='study'] .pm-callout-summary .pm-callout-badge {
+  background: var(--study-lime);
+}
+
+[data-doc-style='study'] .pm-callout-summary .pm-image img,
+[data-doc-style='study'] .pm-callout-summary img,
+[data-doc-style='study'] .pm-callout-summary .pm-diagram-preview,
+[data-doc-style='study'] .pm-callout-summary figure.md-diagram {
+  border: 2px solid var(--study-lime-frame);
+  border-radius: 10px;
+  padding: 6px;
+  background: var(--bg-color, #fff);
+}
+
+[data-doc-style='study'] .pm-callout-summary .pm-fences.pm-diagram-block {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+/* Card bullets: compact, slightly smaller than body text, with a middle dot */
+[data-doc-style='study'] .pm-callout-summary ul,
+[data-doc-style='study'] .pm-callout-memo ul {
+  margin: 0.4em 0;
+  padding-left: 1.2em;
+  font-size: 0.92em;
+  line-height: 1.55;
+  list-style: '·  ';
+}
+
+[data-doc-style='study'] .pm-callout-summary ul ul,
+[data-doc-style='study'] .pm-callout-memo ul ul {
+  margin: 0;
+  font-size: 1em;
+}
+
+[data-doc-style='study'] .pm-callout-summary li,
+[data-doc-style='study'] .pm-callout-memo li {
+  margin: 0;
+}
+
+[data-doc-style='study'] .pm-callout-summary li > p,
+[data-doc-style='study'] .pm-callout-memo li > p {
+  margin: 0.1em 0;
+}
+
+/* MEMO — handwritten notes card: pink badge */
+[data-doc-style='study'] .pm-callout-memo .pm-callout-badge {
+  background: var(--study-pink);
+  color: var(--study-pink-ink);
+}
+
+/* CHECK — a correction: orange fill and left rule */
+[data-doc-style='study'] .pm-callout-check {
+  border: none;
+  border-left: 4px solid var(--study-check-rule);
+  border-radius: 0 8px 8px 0;
+  background: var(--study-check-bg);
+}
+
+[data-doc-style='study'] .pm-callout-check .pm-callout-badge {
+  background: var(--study-orange);
+}
+
+/* QUESTION — self-check question: blue fill and left rule */
+[data-doc-style='study'] .pm-callout-question {
+  padding: 10px 16px;
+  border: none;
+  border-left: 4px solid var(--study-rule);
+  border-radius: 0 6px 6px 0;
+  background: var(--study-blue);
+}
+
+[data-doc-style='study'] .pm-callout-question .pm-callout-badge {
+  background: var(--study-card-bg);
+}
+
+/* A question without a title reads as one line: badge and text side by side */
+[data-doc-style='study'] .pm-callout-question:not(.pm-callout-has-title) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7em;
+}
+[data-doc-style='study'] .pm-callout-question:not(.pm-callout-has-title) > .pm-callout-title {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------- Table of contents */
+
+[data-doc-style='study'] .pm-toc-box,
+[data-doc-style='study'] nav.md-toc {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+[data-doc-style='study'] .pm-toc-title,
+[data-doc-style='study'] nav.md-toc .md-toc-title {
+  margin-bottom: 0.8em;
+  font-size: 1.9em;
+  font-weight: 700;
+}
+
+[data-doc-style='study'] .pm-toc-list,
+[data-doc-style='study'] nav.md-toc ul {
+  columns: 2;
+  column-gap: 2.5em;
+}
+
+[data-doc-style='study'] .pm-toc-item,
+[data-doc-style='study'] nav.md-toc li {
+  break-inside: avoid;
+}
+
+[data-doc-style='study'] .pm-toc-link,
+[data-doc-style='study'] nav.md-toc a {
+  color: var(--muted-color);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+/* Top level (chapters): bold, with room above */
+[data-doc-style='study'] .pm-toc-item[data-toc-level='1'],
+[data-doc-style='study'] nav.md-toc .md-toc-level-1 {
+  margin-top: 0.7em;
+}
+
+[data-doc-style='study'] .pm-toc-item[data-toc-level='1'] .pm-toc-link,
+[data-doc-style='study'] nav.md-toc .md-toc-level-1 a {
+  color: var(--study-ink);
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- Cover page */
+
+.pm-cover {
+  display: none;
+}
+
+/* Editor: inside the front matter box. Export: lifted out as .md-cover. */
+[data-doc-style='study'] .pm-cover:not([hidden]),
+[data-doc-style='study'] .md-cover {
+  display: block;
+  margin: 0.5em 0 2.5em;
+  font-family: var(--study-sans);
+}
+
+[data-doc-style='study'] .pm-cover-eyebrow {
+  margin-bottom: 1.6em;
+  color: var(--muted-color);
+  font-size: 0.95rem;
+}
+
+[data-doc-style='study'] .pm-cover-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15em;
+  margin-bottom: 1em;
+  color: var(--study-ink);
+  font-family: var(--study-hand);
+  font-size: 3.4rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+[data-doc-style='study'][data-study-hand='off'] .pm-cover-title {
+  font-size: 2.8rem;
+}
+
+[data-doc-style='study'] .pm-cover-title > span {
+  padding: 0 0.15em;
+  background: linear-gradient(transparent 42%, var(--study-band) 42%);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+[data-doc-style='study'] .pm-cover-subtitle {
+  font-size: 1.15rem;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+/* The front matter box sits under the cover; keep it small in the study style */
+[data-doc-style='study'] .pm-front-matter-wrap:has(> .pm-cover:not([hidden])) {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+[data-doc-style='study']
+  .pm-front-matter-wrap:has(> .pm-cover:not([hidden])):not(.pm-md-expand)
+  > .pm-front-matter-preview {
+  display: none;
+}

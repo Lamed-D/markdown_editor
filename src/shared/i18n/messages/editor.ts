@@ -104,6 +104,10 @@ export const ko = {
   'ctx.insert.calloutImportant': '중요 (IMPORTANT)',
   'ctx.insert.calloutWarning': '경고 (WARNING)',
   'ctx.insert.calloutCaution': '주의 (CAUTION)',
+  'ctx.insert.calloutSummary': '정리 카드 (SUMMARY)',
+  'ctx.insert.calloutMemo': '필기 카드 (MEMO)',
+  'ctx.insert.calloutCheck': '점검 (CHECK)',
+  'ctx.insert.calloutQuestion': '질문 (QUESTION)',
   'ctx.insert.footnote': '각주',
   'ctx.insert.hr': '수평선',
   'ctx.insert.toc': '목차',
@@ -289,7 +293,11 @@ export const ko = {
   'callout.TIP': '팁 (TIP)',
   'callout.IMPORTANT': '중요 (IMPORTANT)',
   'callout.WARNING': '주의 (WARNING)',
-  'callout.CAUTION': '경고 (CAUTION)'
+  'callout.CAUTION': '경고 (CAUTION)',
+  'callout.SUMMARY': '정리',
+  'callout.MEMO': '필기',
+  'callout.CHECK': '점검',
+  'callout.QUESTION': '질문'
 } as const;
 
 export const en: Messages<typeof ko> = {
@@ -386,6 +394,10 @@ export const en: Messages<typeof ko> = {
   'ctx.insert.calloutImportant': 'Important',
   'ctx.insert.calloutWarning': 'Warning',
   'ctx.insert.calloutCaution': 'Caution',
+  'ctx.insert.calloutSummary': 'Summary Card',
+  'ctx.insert.calloutMemo': 'Notes Card',
+  'ctx.insert.calloutCheck': 'Check',
+  'ctx.insert.calloutQuestion': 'Question',
   'ctx.insert.footnote': 'Footnote',
   'ctx.insert.hr': 'Horizontal Rule',
   'ctx.insert.toc': 'Table of Contents',
@@ -563,5 +575,9 @@ export const en: Messages<typeof ko> = {
   'callout.TIP': 'Tip',
   'callout.IMPORTANT': 'Important',
   'callout.WARNING': 'Warning',
-  'callout.CAUTION': 'Caution'
+  'callout.CAUTION': 'Caution',
+  'callout.SUMMARY': 'Summary',
+  'callout.MEMO': 'Notes',
+  'callout.CHECK': 'Check',
+  'callout.QUESTION': 'Question'
 };
