@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.1] - 2026-12-08
 
 ### Study notes style
 - **A "Study notes" document style** for study guides, on screen and in HTML, PDF and Word exports: a heavy rule above Heading 1, an orange marker before Heading 2, lime table headers, code with a blue rule, inline code pills, `==highlight==` as a highlighter band and a two-column `[toc]`. Choose it in **Settings → Document style**, per export in the export window, or with `style: study` in the front matter (it then travels with the file). The color theme is unchanged, and dark themes get dark card colors.
