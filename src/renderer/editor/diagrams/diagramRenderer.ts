@@ -5,6 +5,7 @@
 
 import { BoundedMap } from '../../../shared/boundedMap';
 import { t } from '../../../shared/i18n';
+import { DARK_THEMES, normalizeThemeId } from '../../../shared/settings';
 
 // Keyed by the full diagram source: without a limit every keystroke in a diagram adds an SVG
 const diagramCache = new BoundedMap<string, string>(200);
@@ -18,11 +19,11 @@ function enqueueMermaid<T>(job: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** True when the active theme has a dark editor background (built-in Night or a dark user theme). */
+/** True when the active theme has a dark editor background (a built-in dark theme or a dark user theme). */
 export function isDarkThemeActive(): boolean {
   if (typeof document === 'undefined') return false;
   const root = document.documentElement;
-  if (root.getAttribute('data-theme') === 'night') return true;
+  if (DARK_THEMES.has(normalizeThemeId(root.getAttribute('data-theme')))) return true;
   const host = document.getElementById('write') ?? document.body;
   if (!host || typeof getComputedStyle !== 'function') return false;
   const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(host).backgroundColor || '');

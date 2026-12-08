@@ -1,4 +1,5 @@
-/* Theme variables: the default palette and the built-in themes (newsprint, night, pixyll, whitey). */
+/* Theme variables: the default palette and the built-in themes (newsprint, night, pixyll, whitey,
+   and the pastel themes mint, lavender, blossom, sky, dusk). */
 :root {
   --bg-color: #ffffff;
   --surface-color: #f8f8f8;
@@ -92,4 +93,100 @@
 
 :root[data-theme='whitey'] .write {
   font-family: 'Vollkorn', 'Noto Serif KR', Palatino, Georgia, serif;
+}
+
+/* Mint: a pale green page with #C1F0C1 for hover and highlights, and deep green accents */
+:root[data-theme='mint'] {
+  --bg-color: #eefaee;
+  --surface-color: #e0f5e0;
+  --surface-hover: #c1f0c1;
+  --text-color: #1a3324;
+  --muted-color: #3d6650;
+  --border-color: #c1e8c1;
+  --code-bg: #e4f6e4;
+  --quote-border: #86cc94;
+  --quote-color: #3d6650;
+  --link-color: #1b6b3a;
+  --accent-color: #1b6b3a;
+  --table-border: #c1e8c1;
+}
+
+/* Lavender: pale violet paper with a purple accent */
+:root[data-theme='lavender'] {
+  --bg-color: #f3effb;
+  --surface-color: #e9e2f7;
+  --surface-hover: #ddd3f1;
+  --text-color: #2e2640;
+  --muted-color: #625679;
+  --border-color: #d6cbed;
+  --code-bg: #ece6f8;
+  --quote-border: #b9a6e0;
+  --quote-color: #5f5478;
+  --link-color: #6d3fc0;
+  --accent-color: #6d3fc0;
+  --table-border: #cfc1ea;
+}
+
+/* Blossom: blush pink paper with a rose accent */
+:root[data-theme='blossom'] {
+  --bg-color: #fdf1f2;
+  --surface-color: #f9e3e6;
+  --surface-hover: #f3d3d8;
+  --text-color: #3d2a2e;
+  --muted-color: #7a5860;
+  --border-color: #efd0d5;
+  --code-bg: #f8e6e9;
+  --quote-border: #e8a5b1;
+  --quote-color: #7a5960;
+  --link-color: #b02f52;
+  --accent-color: #b02f52;
+  --table-border: #ebc6cd;
+}
+
+/* Sky: airy light blue with an ocean-blue accent */
+:root[data-theme='sky'] {
+  --bg-color: #eef6fd;
+  --surface-color: #e0eefa;
+  --surface-hover: #cfe3f5;
+  --text-color: #1f2f40;
+  --muted-color: #50667c;
+  --border-color: #cbdff0;
+  --code-bg: #e3effa;
+  --quote-border: #8fbde6;
+  --quote-color: #4f6780;
+  --link-color: #1b65a8;
+  --accent-color: #1b65a8;
+  --table-border: #c2d8ec;
+}
+
+/* Dusk: a dark violet evening page with lilac accents (the pastel set's dark theme) */
+:root[data-theme='dusk'] {
+  --bg-color: #1e1b2e;
+  --surface-color: #262238;
+  --surface-hover: #312c47;
+  --text-color: #e6e1f5;
+  --muted-color: #a49cc0;
+  --border-color: #363050;
+  --code-bg: #252136;
+  --quote-border: #5d5488;
+  --quote-color: #a49cc0;
+  --link-color: #b79cff;
+  --accent-color: #b79cff;
+  /* Text on the accent: this accent is light, white on it is hard to read */
+  --on-accent: #1a1530;
+  --table-border: #403a5c;
+  --cm-keyword: #c792ea;
+  --cm-comment: #8a84a8;
+  --cm-string: #a6e3a1;
+  --cm-number: #f8bd96;
+  --cm-def: #89b4fa;
+  --cm-variable-2: #f9e2af;
+  --cm-builtin: #94e2d5;
+  --cm-type: #f9e2af;
+  --cm-property: #f38ba8;
+  --cm-operator: #89dceb;
+  --cm-tag: #a6e3a1;
+  --cm-atom: #89b4fa;
+  --cm-bracket: #bcb6d6;
+  --cm-meta: #bcb6d6;
 }

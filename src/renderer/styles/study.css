@@ -32,7 +32,8 @@
 }
 
 /* Dark theme: same structure, darker fills */
-:root[data-theme='night'] [data-doc-style='study'] {
+:root[data-theme='night'] [data-doc-style='study'],
+:root[data-theme='dusk'] [data-doc-style='study'] {
   --study-orange: rgba(255, 168, 92, 0.42);
   --study-marker: #f59f55;
   --study-lime: #3d4a12;

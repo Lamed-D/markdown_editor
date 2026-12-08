@@ -7,9 +7,11 @@ import {
   mergeAppSettings,
   normalizeSpellcheckLanguages,
   normalizeThemeId,
+  THEME_SWATCHES,
   type AppSettings,
   type LanguageSetting
 } from '../../shared/settings';
+import { THEME_CHANGED_EVENT } from '../editor/nodeviews/codeBlockView';
 import { systemLanguages } from './util';
 import type { AppContext, SettingsModalApi } from './context';
 
@@ -39,6 +41,49 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
       : '';
   };
 
+  /** Tints each theme option with its colors and shows the picked theme's colors beside the picker. */
+  const themePicker = document.getElementById('set-theme') as HTMLSelectElement | null;
+  const syncThemeSwatch = () => {
+    const swatch = document.getElementById('set-theme-swatch');
+    if (!themePicker || !swatch) return;
+    const { bg, accent } = THEME_SWATCHES[normalizeThemeId(themePicker.value)];
+    swatch.style.background = `linear-gradient(135deg, ${bg} 50%, ${accent} 50%)`;
+  };
+  themePicker?.querySelectorAll('option').forEach((opt) => {
+    const { bg, text } = THEME_SWATCHES[normalizeThemeId(opt.value)];
+    opt.style.backgroundColor = bg;
+    opt.style.color = text;
+  });
+
+  /**
+   * Live preview: the page takes the picked theme while the settings window is open. A user theme
+   * would paint over it, so it is switched off meanwhile. Closing the window in any way (Save,
+   * Cancel, ×, Escape) puts back the theme in the settings, which Save has just updated.
+   */
+  const showTheme = (theme: string) => {
+    const root = document.documentElement;
+    if (root.getAttribute('data-theme') === theme) return;
+    root.setAttribute('data-theme', theme);
+    window.dispatchEvent(new Event(THEME_CHANGED_EVENT));
+  };
+  const setUserThemeDisabled = (disabled: boolean) => {
+    const userCss = document.getElementById('user-theme-css') as HTMLStyleElement | null;
+    if (userCss) userCss.disabled = disabled;
+  };
+  themePicker?.addEventListener('change', () => {
+    syncThemeSwatch();
+    const picked = normalizeThemeId(themePicker.value);
+    setUserThemeDisabled(picked !== ctx.currentSettings.theme);
+    showTheme(picked);
+  });
+  if (settingsModal) {
+    new MutationObserver(() => {
+      if (!settingsModal.hidden) return;
+      setUserThemeDisabled(false);
+      showTheme(normalizeThemeId(ctx.currentSettings.theme));
+    }).observe(settingsModal, { attributes: true, attributeFilter: ['hidden'] });
+  }
+
   // Settings GUI Modal
   const openSettingsModal = async () => {
     if (!settingsModal) return;
@@ -55,6 +100,7 @@ export function createSettingsModal(ctx: AppContext): SettingsModalApi {
     };
     setVal('set-language', ctx.currentSettings.language ?? 'auto');
     setVal('set-theme', ctx.currentSettings.theme);
+    syncThemeSwatch();
     setVal('set-font-family', ctx.currentSettings.fontFamily);
     setVal('set-font-size', String(ctx.currentSettings.fontSize));
     setVal('set-doc-style', ctx.currentSettings.documentStyle);

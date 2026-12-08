@@ -148,6 +148,11 @@ describe('Extended syntax & editor features', () => {
   it('computes detailed document/selection stats and merges conf.user.json settings & 5 themes', () => {
     expect(normalizeThemeId('pixyll')).toBe('pixyll');
     expect(normalizeThemeId('whitey')).toBe('whitey');
+    for (const id of ['mint', 'lavender', 'blossom', 'sky'] as const) {
+      expect(normalizeThemeId(id)).toBe(id);
+    }
+    expect(normalizeThemeId('toString')).toBe('default');
+    expect(normalizeThemeId('unknown')).toBe('default');
     const merged = mergeAppSettings({
       theme: 'pixyll',
       fontSize: 18,
