@@ -80,6 +80,48 @@
   --ctx-active: rgba(154, 52, 18, 0.12);
 }
 
+/* Dusk: the dark pastel theme */
+:root[data-theme='dusk'] {
+  --ctx-bg: #262238;
+  --ctx-border: rgba(255, 255, 255, 0.08);
+  --ctx-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --ctx-hover: #363050;
+  --ctx-btn-border: #403a5c;
+  --ctx-active: rgba(183, 156, 255, 0.2);
+  --ctx-danger: #f87171;
+  --tip-bg: #2b2640;
+  --tip-text: #e6e1f5;
+  --tip-border: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme='mint'] {
+  --ctx-bg: #f5fcf5;
+  --ctx-hover: #c1f0c1;
+  --ctx-btn-border: #c1e8c1;
+  --ctx-active: rgba(27, 107, 58, 0.12);
+}
+
+:root[data-theme='lavender'] {
+  --ctx-bg: #f8f5fd;
+  --ctx-hover: #e9e2f7;
+  --ctx-btn-border: #d6cbed;
+  --ctx-active: rgba(109, 63, 192, 0.12);
+}
+
+:root[data-theme='blossom'] {
+  --ctx-bg: #fef6f7;
+  --ctx-hover: #f9e3e6;
+  --ctx-btn-border: #efd0d5;
+  --ctx-active: rgba(176, 47, 82, 0.12);
+}
+
+:root[data-theme='sky'] {
+  --ctx-bg: #f5faff;
+  --ctx-hover: #e0eefa;
+  --ctx-btn-border: #cbdff0;
+  --ctx-active: rgba(27, 101, 168, 0.12);
+}
+
 .ctx-menu {
   position: fixed;
   z-index: 2500;

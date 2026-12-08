@@ -1,6 +1,6 @@
 {
   "name": "markdown-editor",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "license": "MIT",
   "description": "Live-rendering Markdown viewer & editor for the desktop, powered by a self-implemented document/Markdown core, CodeMirror 6, MathJax 4, mermaid and Electron",
   "keywords": [

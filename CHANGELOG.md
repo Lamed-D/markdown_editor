@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-09
+
+### Themes
+- **Five new color themes.** Four light pastel themes: **Mint** (pale green, with `#C1F0C1` for hover and highlights), **Lavender**, **Blossom** (blush pink) and **Sky**. One dark theme, **Dusk** (deep violet with lilac accents), with its own code colors. Dark diagrams, code blocks and study cards apply to Dusk as they do to Night. Choose a theme in **View → Theme** or **Settings → Theme**. Body text, gray text and links on every new theme meet WCAG AA contrast (4.5:1 or more).
+- **See a theme before you choose it.** In **Settings → Theme**, a small dot next to the list shows the selected theme's page and accent colors, and each item in the list is drawn in its theme's colors. The window behind the settings switches to the theme as you pick it; **Cancel**, **×** or **Esc** puts back the theme you had. A user theme in use is set aside while you try built-in themes.
+
 ## [0.3.1] - 2026-12-08
 
 ### Study notes style

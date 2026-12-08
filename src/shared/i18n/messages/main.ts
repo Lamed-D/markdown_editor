@@ -33,6 +33,11 @@ export const ko = {
   'theme.night': '다크 (Night)',
   'theme.pixyll': '픽실 (Pixyll)',
   'theme.whitey': '화이티 (Whitey)',
+  'theme.mint': '민트 (Mint)',
+  'theme.lavender': '라벤더 (Lavender)',
+  'theme.blossom': '블로섬 (Blossom)',
+  'theme.sky': '스카이 (Sky)',
+  'theme.dusk': '더스크 (Dusk)',
   'theme.userTheme': '{name} (사용자 테마)',
   'theme.readme':
     '이 폴더에 .css 파일을 넣으면 [테마] 메뉴에 사용자 테마로 표시됩니다.\n' +
@@ -170,6 +175,11 @@ export const en: Messages<typeof ko> = {
   'theme.night': 'Dark (Night)',
   'theme.pixyll': 'Pixyll',
   'theme.whitey': 'Whitey',
+  'theme.mint': 'Mint',
+  'theme.lavender': 'Lavender',
+  'theme.blossom': 'Blossom',
+  'theme.sky': 'Sky',
+  'theme.dusk': 'Dusk',
   'theme.userTheme': '{name} (user theme)',
   'theme.readme':
     'Put .css files in this folder and they appear as user themes in the [Themes] menu.\n' +

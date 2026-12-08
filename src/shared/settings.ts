@@ -20,7 +20,8 @@ export type ExportKind = (typeof EXPORT_KINDS)[number];
 export type CodeLineNumberMode = 'off' | 'code' | 'all';
 export const CODE_LINE_NUMBER_MODES: readonly CodeLineNumberMode[] = ['off', 'code', 'all'];
 
-export type ThemeId = 'default' | 'newsprint' | 'night' | 'pixyll' | 'whitey';
+export type ThemeId =
+  'default' | 'newsprint' | 'night' | 'pixyll' | 'whitey' | 'mint' | 'lavender' | 'blossom' | 'sky' | 'dusk';
 export type FontFamilyPreset = 'default' | 'serif' | 'sansSerif' | 'monospace';
 export type ImageInsertAction = 'none' | 'copy' | 'upload';
 export type LineEnding = 'lf' | 'crlf';
@@ -101,8 +102,33 @@ export const THEME_LABELS: Record<ThemeId, string> = {
   newsprint: '세피아 (Newsprint)',
   night: '다크 (Night)',
   pixyll: '픽실 (Pixyll)',
-  whitey: '화이티 (Whitey)'
+  whitey: '화이티 (Whitey)',
+  mint: '민트 (Mint)',
+  lavender: '라벤더 (Lavender)',
+  blossom: '블로섬 (Blossom)',
+  sky: '스카이 (Sky)',
+  dusk: '더스크 (Dusk)'
 };
+
+/**
+ * Colors of each built-in theme for the small preview next to the theme picker
+ * (page background, body text, accent); keep in step with `styles/themes.css`.
+ */
+export const THEME_SWATCHES: Record<ThemeId, { bg: string; text: string; accent: string }> = {
+  default: { bg: '#ffffff', text: '#333333', accent: '#2563eb' },
+  newsprint: { bg: '#f3efe6', text: '#2f2a24', accent: '#9a3412' },
+  night: { bg: '#181a1f', text: '#e2e8f0', accent: '#60a5fa' },
+  pixyll: { bg: '#ffffff', text: '#333333', accent: '#0074d9' },
+  whitey: { bg: '#fcfcfc', text: '#222222', accent: '#4183c4' },
+  mint: { bg: '#eefaee', text: '#1a3324', accent: '#1b6b3a' },
+  lavender: { bg: '#f3effb', text: '#2e2640', accent: '#6d3fc0' },
+  blossom: { bg: '#fdf1f2', text: '#3d2a2e', accent: '#b02f52' },
+  sky: { bg: '#eef6fd', text: '#1f2f40', accent: '#1b65a8' },
+  dusk: { bg: '#1e1b2e', text: '#e6e1f5', accent: '#b79cff' }
+};
+
+/** Built-in themes with a dark page: diagrams and code use their dark colors. */
+export const DARK_THEMES: ReadonlySet<ThemeId> = new Set<ThemeId>(['night', 'dusk']);
 
 /** Theme name in the current UI language (`THEME_LABELS` stays Korean for compatibility). */
 export function themeLabel(id: ThemeId): string {
@@ -177,10 +203,9 @@ export function applyLineEnding(text: string, ending: LineEnding): string {
 }
 
 export function normalizeThemeId(value: unknown): ThemeId {
-  if (value === 'default' || value === 'newsprint' || value === 'night' || value === 'pixyll' || value === 'whitey') {
-    return value;
-  }
-  return 'default';
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(THEME_LABELS, value)
+    ? (value as ThemeId)
+    : 'default';
 }
 
 /** A user theme name is a plain file stem: no path separators or reserved characters. */
